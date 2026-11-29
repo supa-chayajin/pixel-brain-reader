@@ -33,9 +33,10 @@ import cloud.wafflecommons.pixelbrainreader.ui.games.GameChooserDialog
 /**
  * What an image shared to the app becomes (13.4, P5), the owner's choice: a photo note in the inbox
  * (X2, as before), or a game's own picture, kept next to its page and shown wherever the game shows.
- * "Game picture" then asks which game, each with its picture ([arts], by page path); leaving that
- * list comes back to the choice. [onDismiss]: neither. Never on a read-only device: a share ends
- * there before it gets here, and this asks nothing if it did.
+ * "Game picture" then asks which game, each with its picture ([arts], by page path), the game played
+ * last first ([lastPlayed], 13.5: FV9's order); leaving that list comes back to the choice.
+ * [onDismiss]: neither. Never on a read-only device: a share ends there before it gets here, and
+ * this asks nothing if it did.
  */
 @Composable
 fun SharedImageChooser(
@@ -43,7 +44,8 @@ fun SharedImageChooser(
     arts: Map<String, GameArt>,
     onPhotoNote: () -> Unit,
     onGamePicture: (GamePage) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    lastPlayed: String? = null
 ) {
     if (VaultWriteGate.readOnly) return
     var choosingGame by rememberSaveable { mutableStateOf(false) }
@@ -53,7 +55,8 @@ fun SharedImageChooser(
             arts = arts,
             onPick = { page, _ -> onGamePicture(page) },
             onDismiss = { choosingGame = false },
-            title = "Picture for"
+            title = "Picture for",
+            lastPlayed = lastPlayed
         )
         return
     }

@@ -33,8 +33,10 @@ import cloud.wafflecommons.pixelbrainreader.data.system.AppClock
 import cloud.wafflecommons.pixelbrainreader.ui.cancelAndAwait
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -43,10 +45,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -56,6 +60,7 @@ import org.junit.Before
 import org.junit.Test
 import java.io.File
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
@@ -547,6 +552,137 @@ class GamesLibraryTest {
         assertEquals(moved, GamesLibrary.linkedBack(moved, GameConsole.XBOX, "402049843", glass.path, previous = null))
     }
 
+    // --- 13.5: the favorites ----------------------------------------------------------------------------
+
+    private val lantern = GamePage(
+        "30_Areas/Games/Lantern_Bay/Lantern_Bay.md", "Lantern Bay", emptyList(), GameTemplate.OTHER, GameState.PAUSED, null, null
+    )
+
+    private fun starred(page: GamePage) = page.copy(favorite = true)
+
+    @Test
+    fun `a starred backlog or paused game shows once, in Favorites, and leaves the Backlog's count`() {
+        // Brick Wars (backlog) and Lantern Bay (paused) are starred; Tin Orchard (no star) stays.
+        val view = build(pages = listOf(ring, starred(bricks), orchard, starred(lantern)))
+
+        assertEquals(listOf(bricks.path, lantern.path), view.favorites.map { it.page.path })
+        // The Backlog's count is the rest only.
+        assertEquals(listOf(orchard.path), view.groups.getValue(GameGroup.BACKLOG).map { it.page.path })
+        // Each game once.
+        val shown = view.groups.values.flatten().map { it.page.path } + view.favorites.map { it.page.path }
+        assertEquals(4, shown.size)
+        assertEquals(shown.toSet().size, shown.size)
+        // A page without a state reads as the backlog, so a starred one is a favorite too.
+        val stateless = GamePage("30_Areas/Games/Ring_of_Ash_II/Ring_of_Ash_II.md", "Ring of Ash II", emptyList(), GameTemplate.OTHER, GameState.fromKey(null), null, null, favorite = true)
+        assertEquals(listOf(stateless.path), build(pages = listOf(stateless)).favorites.map { it.page.path })
+    }
+
+    @Test
+    fun `a starred game in Playing, Next or Done stays in its group`() {
+        val playing = starred(ring)
+        val next = starred(orchard.copy(state = GameState.NEXT))
+        val done = starred(bricks.copy(state = GameState.HUNDRED))
+
+        val view = build(pages = listOf(playing, next, done))
+
+        assertTrue(view.favorites.isEmpty())
+        assertEquals(listOf(playing), view.groups.getValue(GameGroup.PLAYING).map { it.page })
+        assertEquals(listOf(next), view.groups.getValue(GameGroup.NEXT).map { it.page })
+        assertEquals(listOf(done), view.groups.getValue(GameGroup.DONE).map { it.page })
+        // The tab marks them with a heart: their star is read, and the hint's "some favorite" is true.
+        val state = GamesUiState(today = today, rows = view.rows, groups = view.groups, pages = listOf(playing, next, done))
+        assertTrue(state.isFavorite(playing))
+        assertTrue(state.anyFavorite)
+        assertFalse(GamesUiState(today = today, pages = listOf(ring, orchard)).anyFavorite)
+    }
+
+    @Test
+    fun `favorites go by last played, then the never played from A to Z`() {
+        val tower = starred(glass.copy(state = GameState.BACKLOG))
+        val pages = listOf(starred(orchard), tower, starred(lantern), starred(bricks))
+        val sessions = listOf(
+            // Glass Tower and Lantern Bay played the same day: the later start comes first.
+            manual("manual:1:aaaaaaaa", "2026-11-20", "20:00", 30, tower.path),
+            manual("manual:2:bbbbbbbb", "2026-11-20", "22:00", 30, lantern.path)
+        )
+
+        val view = build(pages = pages, sessions = sessions)
+
+        // Then the never played, A to Z whatever the case.
+        assertEquals(listOf("Lantern Bay", "Glass Tower", "Brick Wars", "Tin Orchard"), view.favorites.map { it.page.title })
+        val lower = starred(orchard.copy(path = "30_Areas/Games/a/a.md", title = "brick Wars Classic"))
+        assertEquals(
+            listOf("Brick Wars", "brick Wars Classic", "Tin Orchard"),
+            build(pages = listOf(starred(orchard), lower, starred(bricks))).favorites.map { it.page.title }
+        )
+    }
+
+    @Test
+    fun `last played counts every session's start and both consoles`() {
+        // A session at 21:00 beats PlayStation's 20:00 the same day (19:00 UTC is 20:00 in Paris).
+        val sessions = GamesLibrary.row(
+            ring,
+            psn = listOf(psn("PPSA00001_00", "Ring of Ash", 3_600, lastPlayed = "2026-11-20T19:00:00Z")),
+            xbox = listOf(xbox("1915865634", "Ring of Ash", 60, lastPlayed = "2026-11-18T20:00:00Z")),
+            sessionMinutes = 30,
+            playedDays = listOf(LocalDate.of(2026, 11, 20)),
+            zone = zone,
+            playedAt = listOf(LocalDateTime.of(2026, 11, 20, 21, 0))
+        )
+        assertEquals(LocalDateTime.of(2026, 11, 20, 21, 0), sessions.lastPlayedAt)
+
+        // Xbox's later time wins over PlayStation's: 23:30 UTC on the 26th is 00:30 on the 27th in Paris.
+        val consoles = row(
+            ring,
+            psn = listOf(psn("PPSA00001_00", "Ring of Ash", 3_600, lastPlayed = "2026-11-20T19:00:00Z")),
+            xbox = listOf(xbox("1915865634", "Ring of Ash", 60, lastPlayed = "2026-11-26T23:30:00Z"))
+        )
+        assertEquals(LocalDateTime.of(2026, 11, 27, 0, 30), consoles.lastPlayedAt)
+        assertNull(row(bricks).lastPlayedAt)
+
+        // Through a load: every month's sessions, each at its start; one without a start counts at midnight.
+        val view = build(
+            pages = listOf(glass, orchard),
+            sessions = listOf(
+                manual("manual:1741978800000:aaaaaaaa", "2025-03-14", "20:00", 90, glass.path),
+                manual("manual:1795723200000:aaaaaaaa", "2026-11-20", "21:15", 30, glass.path),
+                GameSessionRecord(id = "manual:3:cccccccc", date = "2026-11-21", minutes = 20, source = GameSessionRecord.SOURCE_MANUAL, page = orchard.path)
+            )
+        )
+        assertEquals(LocalDateTime.of(2026, 11, 20, 21, 15), view.rows.first { it.page == glass }.lastPlayedAt)
+        assertEquals(LocalDateTime.of(2026, 11, 21, 0, 0), view.rows.first { it.page == orchard }.lastPlayedAt)
+    }
+
+    @Test
+    fun `a pending star moves the game at once and is dropped once read back`() {
+        val rows = listOf(row(orchard), row(bricks), row(glass))
+
+        // Tin Orchard starred, not read back yet: out of the Backlog at once.
+        val moved = GamesLibrary.sections(rows, pending = mapOf(orchard.path to true))
+        assertEquals(listOf(orchard.path), moved.favorites.map { it.page.path })
+        assertEquals(listOf(bricks.path), moved.groups.getValue(GameGroup.BACKLOG).map { it.page.path })
+        // A pending unstar wins over the page's own star too.
+        assertTrue(GamesLibrary.sections(listOf(row(starred(orchard))), pending = mapOf(orchard.path to false)).favorites.isEmpty())
+
+        // Kept while its page reads otherwise; dropped once it reads the value asked, or once the page is gone.
+        val asked = mapOf(orchard.path to true, bricks.path to false, "30_Areas/Games/Gone/Gone.md" to true)
+        assertEquals(mapOf(orchard.path to true), GamesLibrary.stillPendingFavorites(asked, listOf(orchard, bricks)))
+        assertEquals(emptyMap<String, Boolean>(), GamesLibrary.stillPendingFavorites(asked, listOf(starred(orchard), bricks)))
+        // Its save reached tick 4: a load from tick 4 on drops it whatever it reads; an older one keeps it.
+        val saved = mapOf(orchard.path to 4)
+        assertEquals(mapOf(orchard.path to true), GamesLibrary.stillPendingFavorites(asked, listOf(orchard, bricks), saved, loadedTick = 3))
+        assertEquals(emptyMap<String, Boolean>(), GamesLibrary.stillPendingFavorites(asked, listOf(orchard, bricks), saved, loadedTick = 4))
+
+        // The tab's state makes the same move, and a refused write takes it back.
+        val state = GamesUiState(today = today, rows = rows, pages = rows.map { it.page }).withFavoritePending(orchard.path, true)
+        assertTrue(state.isFavorite(orchard))
+        assertEquals(listOf(orchard.path), state.favorites.map { it.page.path })
+        val back = state.withoutFavoritePending(orchard.path)
+        assertFalse(back.isFavorite(orchard))
+        assertTrue(back.favorites.isEmpty())
+        assertEquals(listOf(bricks.path, orchard.path), back.groups.getValue(GameGroup.BACKLOG).map { it.page.path })
+    }
+
     // --- The console lines ----------------------------------------------------------------------------
 
     private fun psnLine(
@@ -792,5 +928,141 @@ class GamesTabViewModelTest {
 
         assertFalse(title.foldKey in vm.state.value.pendingHidden)
         assertEquals(GamesLines.LINKS_UNREADABLE, vm.messages.first().text)
+    }
+
+    // --- 13.5: a long-press stars a game ----------------------------------------------------------------
+
+    @Test
+    fun `a long-press stars at once, saves, and offers Undo`() = runTest(testDispatcher) {
+        coEvery { games.pages() } returns listOf(glass, orchard)
+        coEvery { games.setFavorite(any(), any(), any()) } returns true
+        val vm = viewModel()
+        backgroundScope.launch { vm.watch() }
+        assertEquals(listOf(orchard.path), vm.awaitState { !it.loading }.groups[GameGroup.BACKLOG].orEmpty().map { it.page.path })
+
+        vm.toggleFavorite(orchard)
+        // At once, before the write runs: Tin Orchard left the Backlog for Favorites.
+        val starred = vm.state.value
+        assertEquals(listOf(orchard.path), starred.favorites.map { it.page.path })
+        assertTrue(starred.groups[GameGroup.BACKLOG].orEmpty().isEmpty())
+        assertTrue(starred.isFavorite(orchard))
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { games.setFavorite(orchard.path, true, LocalDate.of(2026, 11, 27)) }
+        val message = vm.messages.first()
+        assertEquals("Tin Orchard added to favorites", message.text)
+        assertEquals(GamesUndo.Favorite(orchard, favorite = false), message.undo)
+    }
+
+    @Test
+    fun `Undo puts the star back as it was`() = runTest(testDispatcher) {
+        val starredOrchard = orchard.copy(favorite = true)
+        coEvery { games.pages() } returns listOf(glass, starredOrchard)
+        coEvery { games.setFavorite(any(), any(), any()) } returns true
+        val vm = viewModel()
+        backgroundScope.launch { vm.watch() }
+        assertEquals(listOf(orchard.path), vm.awaitState { !it.loading }.favorites.map { it.page.path })
+
+        // Unstarred by a long-press: back in the Backlog at once.
+        vm.toggleFavorite(starredOrchard)
+        assertTrue(vm.state.value.favorites.isEmpty())
+        advanceUntilIdle()
+        val message = vm.messages.first()
+        assertEquals("Tin Orchard removed from favorites", message.text)
+
+        // Undo: starred again at once, written, and no Undo of its own.
+        vm.undo(message.undo!!)
+        assertEquals(listOf(orchard.path), vm.state.value.favorites.map { it.page.path })
+        advanceUntilIdle()
+        coVerifyOrder {
+            games.setFavorite(orchard.path, false, any())
+            games.setFavorite(orchard.path, true, any())
+        }
+        assertNull(withTimeoutOrNull(1_000) { vm.messages.first() })
+    }
+
+    @Test
+    fun `a refused star comes back and says why`() = runTest(testDispatcher) {
+        coEvery { games.pages() } returns listOf(glass, orchard)
+        coEvery { games.setFavorite(any(), any(), any()) } returns false
+        val vm = viewModel()
+        backgroundScope.launch { vm.watch() }
+        vm.awaitState { !it.loading }
+        // links.json unreadable meanwhile: a star never touches it, so its notice would mislead.
+        coEvery { games.linksRead() } returns LinksRead(GameLinks(), readable = false)
+
+        vm.toggleFavorite(orchard)
+        advanceUntilIdle()
+
+        val state = vm.state.value
+        assertTrue(state.favorites.isEmpty())
+        assertTrue(state.pendingFavorites.isEmpty())
+        assertEquals(listOf(orchard.path), state.groups[GameGroup.BACKLOG].orEmpty().map { it.page.path })
+        val message = vm.messages.first()
+        assertEquals("Couldn't change the favorite of Tin Orchard", message.text)
+        assertNull(message.undo)
+    }
+
+    @Test
+    fun `a read-only device stars nothing`() = runTest(testDispatcher) {
+        VaultWriteGate.readOnly = true
+        val vm = viewModel()
+
+        vm.toggleFavorite(orchard)
+        advanceUntilIdle()
+
+        assertTrue(vm.state.value.pendingFavorites.isEmpty())
+        assertFalse(vm.state.value.isFavorite(orchard))
+        coVerify(exactly = 0) { games.setFavorite(any(), any(), any()) }
+    }
+
+    @Test
+    fun `a pending star outlasts a load that read its page before the save, then its page takes over`() = runTest(testDispatcher) {
+        val bricks = GamePage(
+            "30_Areas/Games/Brick_Wars/Brick_Wars.md", "Brick Wars", emptyList(), GameTemplate.LEGO, GameState.BACKLOG, null, null
+        )
+        coEvery { games.pages() } returns listOf(glass, orchard)
+        val write = CompletableDeferred<Unit>()
+        // The save ticks the games files once the page is on disk, as GamesRepository's does.
+        coEvery { games.setFavorite(any(), any(), any()) } coAnswers { write.await(); ticks.value = 2; true }
+        val vm = viewModel()
+        backgroundScope.launch { vm.watch() }
+        vm.awaitState { !it.loading }
+
+        vm.toggleFavorite(orchard)
+        // A sync's write while the star's own still runs: that load reads Tin Orchard unstarred.
+        coEvery { games.pages() } returns listOf(glass, orchard, bricks)
+        ticks.value = 1
+        val kept = vm.awaitState { it.pages.size == 3 }
+        assertEquals(listOf(orchard.path), kept.favorites.map { it.page.path })
+        assertEquals(mapOf(orchard.path to true), kept.pendingFavorites)
+
+        // Saved: the next load reads the page starred, and the star is the page's own.
+        coEvery { games.pages() } returns listOf(glass, orchard.copy(favorite = true), bricks)
+        write.complete(Unit)
+        val read = vm.awaitState { it.pendingFavorites.isEmpty() }
+        assertEquals(listOf(orchard.path), read.favorites.map { it.page.path })
+    }
+
+    @Test
+    fun `a star saved, then unstarred on its page before the tab reloads, follows its page`() = runTest(testDispatcher) {
+        coEvery { games.pages() } returns listOf(glass, orchard)
+        coEvery { games.setFavorite(any(), any(), any()) } coAnswers { ticks.value += 1; true }
+        val vm = viewModel()
+        val tab = backgroundScope.launch { vm.watch() }
+        vm.awaitState { !it.loading }
+
+        // Starred, and the tab left before its reload: no load reads the starred page back.
+        vm.toggleFavorite(orchard)
+        tab.cancel()
+        runCurrent()
+        assertEquals(mapOf(orchard.path to true), vm.state.value.pendingFavorites)
+
+        // Unstarred with the game page's heart, then back on the tab: its first load follows the page.
+        ticks.value += 1
+        backgroundScope.launch { vm.watch() }
+        val back = vm.awaitState { it.pendingFavorites.isEmpty() }
+        assertTrue(back.favorites.isEmpty())
+        assertEquals(listOf(orchard.path), back.groups[GameGroup.BACKLOG].orEmpty().map { it.page.path })
     }
 }

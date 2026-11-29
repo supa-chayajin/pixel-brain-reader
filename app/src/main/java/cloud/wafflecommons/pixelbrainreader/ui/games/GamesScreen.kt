@@ -5,6 +5,7 @@ package cloud.wafflecommons.pixelbrainreader.ui.games
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope
+import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
@@ -34,6 +36,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SportsEsports
@@ -59,6 +62,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.carousel.CarouselItemDrawInfo
 import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
 import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.runtime.Composable
@@ -73,12 +77,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -170,7 +178,8 @@ fun GamesScreen(
             onCreatePage = viewModel::createPage,
             onHide = viewModel::hide,
             onUnhide = viewModel::unhide,
-            onLinkOrphan = { relinking = it }
+            onLinkOrphan = { relinking = it },
+            onToggleFavorite = viewModel::toggleFavorite
         )
     }
 
@@ -195,9 +204,13 @@ fun GamesScreen(
 
     // The pickers show each game with its picture (13.4, P1).
     val arts = remember(state.rows) { state.rows.associate { it.page.path to it.art } }
+    // 13.5 (FV8, FV9): their hearts and their order follow a star not read back yet.
+    val pickerPages = remember(state.pages, state.pendingFavorites) {
+        state.pages.map { page -> state.pendingFavorites[page.path]?.let { page.copy(favorite = it) } ?: page }
+    }
     if (picking) {
         GameChooserDialog(
-            pages = state.pages,
+            pages = pickerPages,
             arts = arts,
             lastPlayed = state.lastPlayedPath,
             offerEarlier = true,
@@ -210,9 +223,10 @@ fun GamesScreen(
     }
     linking?.let { title ->
         GameChooserDialog(
-            pages = state.pages,
+            pages = pickerPages,
             arts = arts,
             title = "Link \"${title.name}\" to",
+            lastPlayed = state.lastPlayedPath,
             onPick = { page, _ ->
                 linking = null
                 viewModel.link(title, page)
@@ -222,9 +236,10 @@ fun GamesScreen(
     }
     relinking?.let { orphan ->
         GameChooserDialog(
-            pages = state.pages,
+            pages = pickerPages,
             arts = arts,
             title = "Link the sessions of \"${orphan.name}\" to",
+            lastPlayed = state.lastPlayedPath,
             onPick = { page, _ ->
                 relinking = null
                 viewModel.linkOrphan(orphan, page)
@@ -261,7 +276,9 @@ internal class GamesActions(
     val onHide: (UnlinkedTitle) -> Unit = {},
     val onUnhide: (UnlinkedTitle) -> Unit = {},
     /** A page that's gone: the page picker opens for its typed sessions. */
-    val onLinkOrphan: (OrphanedPage) -> Unit = {}
+    val onLinkOrphan: (OrphanedPage) -> Unit = {},
+    /** A long-press on a cover or a tile (13.5, FV3): the game starred, or unstarred when it is one. */
+    val onToggleFavorite: (GamePage) -> Unit = {}
 )
 
 /** The tab's lazy keys and test tags (13.4): each item's key is unique across the grid, and the device test scrolls to one. */
@@ -270,6 +287,18 @@ internal object GamesTags {
     const val NOW = "now"
     const val CAROUSEL = "carousel"
     const val ORPHANS = "orphans"
+
+    /** 13.5: the Favorites heading (no GameGroup is named so), its carousel and the hint shown before the first one. */
+    const val FAVORITES = "h:FAVORITES"
+    const val FAVORITES_CAROUSEL = "carousel:favorites"
+    const val FAVORITES_HINT = "favorites-hint"
+
+    /** 13.5 (FV10): the Backlog's key in the tab's saved folds (never a grid key), and the "Fold the backlog" row after its last cover. */
+    const val BACKLOG_FOLD = "fold:backlog"
+    const val BACKLOG_END = "backlog-end"
+
+    /** A Favorites tile's test tag (13.5): the carousel is one grid item, so a game drawn there never shares a page cell's key. */
+    fun favorite(path: String): String = "fav:$path"
 
     fun heading(group: GameGroup): String = "h:${group.name}"
 
@@ -290,21 +319,37 @@ internal object GamesTags {
  * The tab's content (13.4, P2): one lazy grid of covers, about 3 a row on a phone and 6 to 7 from
  * 840 dp, built only as it scrolls into view (the review's ui #7). Full-line items, in order: the
  * read-only notice, the game being played as a wide card (or Start a session), the console lines and
- * links.json's notice, the loading or empty state, each group under its count (Playing a carousel,
- * the others cells), the console folds (rows leaving at once on Hide), the Hidden folds and the
- * typed sessions of a page that's gone. The margins scroll with the grid; the floating bar still
- * hides on scroll (MainScreen's nested scroll).
+ * links.json's notice, the loading or empty state, each group under its count in the owner's order
+ * (13.5, FV2): Playing (a carousel), Next, Favorites (a carousel), the Backlog (folded at each fresh
+ * start, FV10) and Done, then the console folds (rows leaving at once on Hide), the Hidden folds and
+ * the typed sessions of a page that's gone. A long-press on a cover or a tile stars it (13.5, FV3),
+ * never on a read-only device. The margins scroll with the grid; the floating bar still hides on
+ * scroll (MainScreen's nested scroll).
  */
 @Composable
 internal fun GamesContent(state: GamesUiState, actions: GamesActions, modifier: Modifier = Modifier) {
+    // The folds open while the app runs (rotations, tab switches, a game's page), never in DataStore:
+    // the console folds and, since 13.5, the Backlog (GamesTags.BACKLOG_FOLD), all closed at a fresh start.
     var open by rememberSaveable { mutableStateOf(emptySet<String>()) }
     val toggle: (String) -> Unit = { key -> open = if (key in open) open - key else open + key }
+    val gridState = rememberLazyGridState()
+    // A read-only device stars nothing (default 4): no long-press, no TalkBack action, no hint.
+    val toggleFavorite: ((GamePage) -> Unit)? = if (state.readOnly) null else actions.onToggleFavorite
+    // FV11: folded from the row after its last cover, the grid goes back to the Backlog's heading when
+    // that heading has scrolled off above. Its cells leave in the same frame, and the grid would
+    // otherwise keep their index (past Done). A heading still on screen stays where it is.
+    val foldBacklogFromEnd: (Int) -> Unit = { cells ->
+        val end = gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == GamesTags.BACKLOG_END }?.index
+        val heading = end?.minus(cells + 1)
+        if (heading != null && heading >= 0 && gridState.firstVisibleItemIndex > heading) gridState.requestScrollToItem(heading)
+        toggle(GamesTags.BACKLOG_FOLD)
+    }
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         // A readable column on a wide window: centred at ContentMaxWidth, its margins inside the grid.
         val side = max(16.dp, (maxWidth - ContentMaxWidth) / 2 + 16.dp)
         LazyVerticalGrid(
             columns = GridCells.Adaptive(GamePictureSizes.CellMin),
-            state = rememberLazyGridState(),
+            state = gridState,
             contentPadding = PaddingValues(start = side, top = 16.dp, end = side, bottom = NavBarClearance),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             // The rows of a fold are one segmented list, 2 dp apart; every other block (and each row
@@ -357,22 +402,89 @@ internal fun GamesContent(state: GamesUiState, actions: GamesActions, modifier: 
             }
 
             GameGroup.entries.forEach { group ->
+                // 13.5 (FV2): the favorites sit between Next and the Backlog, exactly "above the backlog".
+                if (group == GameGroup.BACKLOG) {
+                    if (state.favorites.isNotEmpty()) {
+                        item(key = GamesTags.FAVORITES, span = FULL_LINE) {
+                            GroupHeading(
+                                "Favorites · ${state.favorites.size}",
+                                icon = Icons.Rounded.Favorite,
+                                modifier = Modifier.animateItem().testTag(GamesTags.FAVORITES)
+                            )
+                        }
+                        item(key = GamesTags.FAVORITES_CAROUSEL, span = FULL_LINE) {
+                            // FV5: Playing's big tiles; no heart inside (FV8: the heading says it).
+                            Box(Modifier.animateItem().padding(bottom = BLOCK_PAD)) {
+                                GamesCarousel(
+                                    rows = state.favorites,
+                                    today = state.today,
+                                    onOpen = actions.onOpenGame,
+                                    isFavorite = state::isFavorite,
+                                    badges = false,
+                                    onToggleFavorite = toggleFavorite,
+                                    tileTag = GamesTags::favorite
+                                )
+                            }
+                        }
+                    } else if (!state.readOnly && !state.loading && state.pages.isNotEmpty() && !state.anyFavorite) {
+                        // Default 3: where they will go, until the first one (writing devices only).
+                        item(key = GamesTags.FAVORITES_HINT, span = FULL_LINE) {
+                            EmptyHint(FAVORITES_HINT_TEXT, modifier = Modifier.animateItem().padding(bottom = BLOCK_PAD).testTag(GamesTags.FAVORITES_HINT))
+                        }
+                    }
+                }
                 val rows = state.groups[group].orEmpty()
                 if (rows.isEmpty()) return@forEach
-                item(key = GamesTags.heading(group), span = FULL_LINE) { GroupHeading("${group.label} · ${rows.size}") }
-                if (group == GameGroup.PLAYING) {
-                    // 13.2: the games being played as an expressive carousel; 13.4: of their covers.
-                    item(key = GamesTags.CAROUSEL, span = FULL_LINE) {
-                        Box(Modifier.padding(bottom = BLOCK_PAD)) { PlayingCarousel(rows, state.today, actions.onOpenGame) }
+                when (group) {
+                    GameGroup.PLAYING -> {
+                        item(key = GamesTags.heading(group), span = FULL_LINE) {
+                            GroupHeading("${group.label} · ${rows.size}", modifier = Modifier.animateItem().testTag(GamesTags.heading(group)))
+                        }
+                        // 13.2: the games being played as an expressive carousel; 13.4: of their covers.
+                        item(key = GamesTags.CAROUSEL, span = FULL_LINE) {
+                            Box(Modifier.animateItem().padding(bottom = BLOCK_PAD)) {
+                                GamesCarousel(
+                                    rows = rows,
+                                    today = state.today,
+                                    onOpen = actions.onOpenGame,
+                                    isFavorite = state::isFavorite,
+                                    badges = true,
+                                    onToggleFavorite = toggleFavorite
+                                )
+                            }
+                        }
                     }
-                } else {
-                    items(rows, key = { GamesTags.page(it.page.path) }, contentType = { CELL }) { row ->
-                        GameCell(
-                            row = row,
-                            onOpen = { actions.onOpenGame(row.page.path) },
-                            onOpenMap = { actions.onOpenMap(row.page.path) },
-                            modifier = Modifier.animateItem()
-                        )
+                    GameGroup.BACKLOG -> {
+                        // FV10–FV12: folded at each fresh start; open, its cells in their order (paused
+                        // first, then A to Z; default 1), then a row that folds it back. The count is the
+                        // games left once the favorites are out (FV1).
+                        val backlogOpen = GamesTags.BACKLOG_FOLD in open
+                        item(key = GamesTags.heading(group), span = FULL_LINE) {
+                            FoldingGroupHeading(
+                                text = "${group.label} · ${rows.size}",
+                                open = backlogOpen,
+                                onToggle = { toggle(GamesTags.BACKLOG_FOLD) },
+                                modifier = Modifier.animateItem().testTag(GamesTags.heading(group))
+                            )
+                        }
+                        if (backlogOpen) {
+                            gameCells(rows, state, actions, toggleFavorite)
+                            item(key = GamesTags.BACKLOG_END, span = FULL_LINE) {
+                                Box(Modifier.animateItem().fillMaxWidth().padding(bottom = BLOCK_PAD), contentAlignment = Alignment.Center) {
+                                    TextButton(onClick = { foldBacklogFromEnd(rows.size) }, shapes = ButtonDefaults.shapes()) {
+                                        Icon(Icons.Rounded.ExpandLess, contentDescription = null)
+                                        Text(FOLD_BACKLOG, modifier = Modifier.padding(start = 6.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    // Next, and Done always open (default 2).
+                    else -> {
+                        item(key = GamesTags.heading(group), span = FULL_LINE) {
+                            GroupHeading("${group.label} · ${rows.size}", modifier = Modifier.animateItem().testTag(GamesTags.heading(group)))
+                        }
+                        gameCells(rows, state, actions, toggleFavorite)
                     }
                 }
             }
@@ -516,23 +628,83 @@ private fun NowPlayingCard(state: GamesUiState, running: RunningGame, actions: G
     }
 }
 
-/** A group's heading with its count (13.4), 8 dp above what it heads. */
+/**
+ * A group's heading with its count (13.4), 8 dp above what it heads; [icon] (13.5: the Favorites'
+ * filled heart, FV6) before it, in the primary colour.
+ */
 @Composable
-private fun GroupHeading(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.titleLargeEmphasized,
-        modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp).semantics { heading() }
-    )
+private fun GroupHeading(text: String, modifier: Modifier = Modifier, icon: ImageVector? = null) {
+    Row(
+        modifier = modifier.fillMaxWidth().padding(bottom = 6.dp).semantics(mergeDescendants = true) { heading() },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (icon != null) Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        Text(text, style = MaterialTheme.typography.titleLargeEmphasized)
+    }
+}
+
+/**
+ * The Backlog's heading (13.5, FV10/FV11): the groups' big heading with a chevron, at least 48 dp
+ * tall; a tap folds or unfolds it, TalkBack reading the heading, its state and what a tap does.
+ * Folded, a block's space below it; open, its cells right under it. Only the Backlog folds (default 2).
+ */
+@Composable
+private fun FoldingGroupHeading(text: String, open: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier
+            .padding(bottom = if (open) 6.dp else BLOCK_PAD)
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(MaterialTheme.shapes.medium)
+            .clickable(role = Role.Button, onClickLabel = if (open) FOLD_BACKLOG else "Unfold the backlog", onClick = onToggle)
+            .semantics {
+                heading()
+                stateDescription = if (open) "Open" else "Folded"
+            }
+            .padding(end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(text, style = MaterialTheme.typography.titleLargeEmphasized, modifier = Modifier.weight(1f))
+        Icon(if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, contentDescription = null)
+    }
+}
+
+/** A group's covers (Next, Backlog, Done), each with its heart when starred and, on a writing device, its long-press. */
+private fun LazyGridScope.gameCells(
+    rows: List<GameRow>,
+    state: GamesUiState,
+    actions: GamesActions,
+    toggleFavorite: ((GamePage) -> Unit)?
+) {
+    items(rows, key = { GamesTags.page(it.page.path) }, contentType = { CELL }) { row ->
+        GameCell(
+            row = row,
+            favorite = state.isFavorite(row.page),
+            onOpen = { actions.onOpenGame(row.page.path) },
+            onOpenMap = { actions.onOpenMap(row.page.path) },
+            onToggleFavorite = toggleFavorite?.let { toggle -> { toggle(row.page) } },
+            modifier = Modifier.animateItem()
+        )
+    }
 }
 
 /**
  * One game of Next, Backlog or Done (13.4, P2): its square cover in the game's own shape, the title
  * under it, "Paused" or "100%" when so; the cell reads as one and opens the page. A map button sits
- * at the picture's top end when the page has maps, named with the game.
+ * at the picture's top end when the page has maps, named with the game. 13.5: a starred game's heart
+ * at the picture's top start (FV8); [onToggleFavorite] (null on a read-only device) on a long-press,
+ * and as TalkBack's action (default 7).
  */
 @Composable
-private fun GameCell(row: GameRow, onOpen: () -> Unit, onOpenMap: () -> Unit, modifier: Modifier = Modifier) {
+private fun GameCell(
+    row: GameRow,
+    favorite: Boolean,
+    onOpen: () -> Unit,
+    onOpenMap: () -> Unit,
+    onToggleFavorite: (() -> Unit)?,
+    modifier: Modifier = Modifier
+) {
     val caption = when (row.page.state) {
         GameState.PAUSED -> "Paused"
         GameState.HUNDRED -> "100%"
@@ -544,7 +716,9 @@ private fun GameCell(row: GameRow, onOpen: () -> Unit, onOpenMap: () -> Unit, mo
             .padding(bottom = BLOCK_PAD)
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.large)
-            .clickable(role = Role.Button, onClick = onOpen)
+            // The long-press's haptic is combinedClickable's own; TalkBack's way is the custom action.
+            .combinedClickable(role = Role.Button, onClick = onOpen, onLongClick = onToggleFavorite)
+            .favoriteAction(favorite, onToggleFavorite)
             .padding(bottom = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -552,6 +726,7 @@ private fun GameCell(row: GameRow, onOpen: () -> Unit, onOpenMap: () -> Unit, mo
         Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
             // The cell reads as its title: the initials would merge into it ("LB, Lantern Bay").
             GamePicture(row.art, Modifier.fillMaxSize().clearAndSetSemantics {}, contentDescription = null)
+            if (favorite) FavoriteBadge(Modifier.align(Alignment.TopStart).padding(4.dp))
             if (row.page.maps.isNotEmpty()) {
                 FilledTonalIconButton(
                     onClick = onOpenMap,
@@ -577,13 +752,24 @@ private fun GameCell(row: GameRow, onOpen: () -> Unit, onOpenMap: () -> Unit, mo
 }
 
 /**
- * The games being played (13.2, Material 3 Expressive): a multi-browse carousel of big tiles; 13.4:
- * each tile the game's cover over its tone, the title and facts on a tonal pill in that tone, fading
- * as the tile narrows so nothing is cut mid-word.
+ * A carousel of big tiles (13.2, Material 3 Expressive: the games being played; 13.5, FV5: the
+ * favorites too). 13.4: each tile the game's cover over its tone, the title and facts on a tonal
+ * pill in that tone, fading as the tile narrows so nothing is cut mid-word. 13.5: with [badges], a
+ * starred game's heart at the tile's top start (Playing; never in Favorites, whose heading says it:
+ * FV8); [onToggleFavorite] (null on a read-only device) on a long-press and as TalkBack's action
+ * (default 7). [tileTag]: each tile's test tag, by page path.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PlayingCarousel(rows: List<GameRow>, today: LocalDate, onOpen: (String) -> Unit) {
+private fun GamesCarousel(
+    rows: List<GameRow>,
+    today: LocalDate,
+    onOpen: (String) -> Unit,
+    isFavorite: (GamePage) -> Boolean,
+    badges: Boolean,
+    onToggleFavorite: ((GamePage) -> Unit)?,
+    tileTag: ((String) -> String)? = null
+) {
     val carousel = rememberCarouselState { rows.size }
     HorizontalMultiBrowseCarousel(
         state = carousel,
@@ -596,6 +782,8 @@ private fun PlayingCarousel(rows: List<GameRow>, today: LocalDate, onOpen: (Stri
         if (row != null) {
             val tone = toneFor(row.art.key)
             val info = carouselItemDrawInfo
+            val favorite = isFavorite(row.page)
+            val toggle = onToggleFavorite?.let { toggleOf -> { toggleOf(row.page) } }
             val facts = listOfNotNull(
                 row.page.template.label.takeIf { row.page.template.key.isNotEmpty() },
                 row.hours?.let { hours(it) },
@@ -604,10 +792,16 @@ private fun PlayingCarousel(rows: List<GameRow>, today: LocalDate, onOpen: (Stri
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .then(if (tileTag != null) Modifier.testTag(tileTag(row.page.path)) else Modifier)
                     .maskClip(MaterialTheme.shapes.extraLarge)
-                    .clickable(role = Role.Button) { onOpen(row.page.path) }
+                    // The long-press's haptic is combinedClickable's own; TalkBack's way is the custom action.
+                    .combinedClickable(role = Role.Button, onClick = { onOpen(row.page.path) }, onLongClick = toggle)
+                    .favoriteAction(favorite, toggle)
             ) {
                 GamePicture(row.art, Modifier.fillMaxSize().clearAndSetSemantics {}, shape = null, contentDescription = null)
+                if (badges && favorite) {
+                    FavoriteBadge(Modifier.align(Alignment.TopStart).padding(8.dp).fadesAsTileNarrows(info), size = 28.dp)
+                }
                 Surface(
                     shape = MaterialTheme.shapes.large,
                     color = tone.container,
@@ -615,10 +809,7 @@ private fun PlayingCarousel(rows: List<GameRow>, today: LocalDate, onOpen: (Stri
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .padding(12.dp)
-                        .graphicsLayer {
-                            val span = (info.maxSize - info.minSize).coerceAtLeast(1f)
-                            alpha = ((info.size - info.minSize) / span).coerceIn(0f, 1f)
-                        }
+                        .fadesAsTileNarrows(info)
                 ) {
                     Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                         Text(
@@ -827,6 +1018,41 @@ private fun Modifier.segmentEnd(index: Int, count: Int): Modifier = if (index ==
 private const val CELL = "cell"
 
 private val CAROUSEL_HEIGHT = 230.dp
+
+/** What a long-press does to a game (13.5, FV6): TalkBack's action, and the game page's heart. */
+internal fun favoriteActionLabel(favorite: Boolean): String = if (favorite) "Remove from favorites" else "Add to favorites"
+
+/**
+ * TalkBack's way to star (13.5, default 7): the long-press as a named custom action. The only one
+ * a target carries: its long-click keeps no label of its own, so the action isn't listed twice.
+ * Nothing when [toggle] is null (a read-only device).
+ */
+private fun Modifier.favoriteAction(favorite: Boolean, toggle: (() -> Unit)?): Modifier =
+    if (toggle == null) {
+        this
+    } else {
+        semantics {
+            customActions = listOf(
+                CustomAccessibilityAction(favoriteActionLabel(favorite)) {
+                    toggle()
+                    true
+                }
+            )
+        }
+    }
+
+/** A tile's pill and heart fade as the tile narrows (read at draw time, never in composition). */
+@OptIn(ExperimentalMaterial3Api::class)
+private fun Modifier.fadesAsTileNarrows(info: CarouselItemDrawInfo): Modifier = graphicsLayer {
+    val span = (info.maxSize - info.minSize).coerceAtLeast(1f)
+    alpha = ((info.size - info.minSize) / span).coerceIn(0f, 1f)
+}
+
+/** The row after the open Backlog's last cover, and what its heading's tap does while open (FV11). */
+private const val FOLD_BACKLOG = "Fold the backlog"
+
+/** Where the favorites will go, before the first one (13.5, default 3). */
+internal const val FAVORITES_HINT_TEXT = "Long-press a game in the backlog to add it to your favorites: they show here."
 
 internal fun hours(value: Double): String = when {
     value < 1.0 -> "${(value * 60).toInt()} min"

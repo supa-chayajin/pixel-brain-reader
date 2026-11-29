@@ -1,0 +1,167 @@
+package cloud.wafflecommons.pixelbrainreader.ui.games
+
+import androidx.lifecycle.SavedStateHandle
+import cloud.wafflecommons.pixelbrainreader.data.capture.PhotoReader
+import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
+import cloud.wafflecommons.pixelbrainreader.data.games.GameArtRules
+import cloud.wafflecommons.pixelbrainreader.data.games.GameLinks
+import cloud.wafflecommons.pixelbrainreader.data.games.GamePage
+import cloud.wafflecommons.pixelbrainreader.data.games.GameSessionController
+import cloud.wafflecommons.pixelbrainreader.data.games.GameSessionRecord
+import cloud.wafflecommons.pixelbrainreader.data.games.GamesConfig
+import cloud.wafflecommons.pixelbrainreader.data.games.GamesRepository
+import cloud.wafflecommons.pixelbrainreader.data.games.RunningGame
+import cloud.wafflecommons.pixelbrainreader.data.games.pictures.GamePictureSource
+import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
+import cloud.wafflecommons.pixelbrainreader.data.modes.Visibility
+import cloud.wafflecommons.pixelbrainreader.data.system.AppClock
+import cloud.wafflecommons.pixelbrainreader.ui.cancelAndAwait
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Test
+import java.time.LocalDate
+
+/**
+ * A game page's heart (13.5, FV3): shown at once, kept over a reload that read the page before the
+ * tap's save, and put back by a refused write unless tapped again since, over mocked repositories.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class GamePageViewModelTest {
+
+    private val testDispatcher = StandardTestDispatcher()
+    private val path = "30_Areas/Games/Tin_Orchard/Tin_Orchard.md"
+    private val ticks = MutableStateFlow(0)
+
+    /** The page on disk: what each load reads first. */
+    private var content = page(favorite = false)
+
+    private val games: GamesRepository = mockk()
+    private val controller: GameSessionController = mockk()
+    private val clock: AppClock = mockk()
+    private val pictures: GamePictureSource = mockk()
+    private val modes: ModesRepository = mockk()
+    private var viewModel: GamePageViewModel? = null
+
+    private fun page(favorite: Boolean) = """
+        ---
+        game_template: other
+        game_state: backlog
+        game_favorite: $favorite
+        ---
+        # Tin Orchard
+    """.trimIndent() + "\n"
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(testDispatcher)
+        VaultWriteGate.readOnly = false
+        every { games.changes } returns ticks
+        coEvery { games.pageContent(path) } answers { content }
+        coEvery { games.pages() } returns emptyList()
+        coEvery { games.links() } returns GameLinks()
+        coEvery { games.snapshot() } returns null
+        coEvery { games.allSessions() } returns emptyList()
+        every { games.resolver(any(), any()) } returns { _: GameSessionRecord -> null }
+        coEvery { games.history(any()) } returns emptyList()
+        coEvery { games.folderNotes(any()) } returns emptyList()
+        coEvery { games.config() } returns GamesConfig()
+        every { controller.running } returns MutableStateFlow<RunningGame?>(null)
+        every { clock.today } returns MutableStateFlow(LocalDate.of(2026, 11, 27))
+        coEvery { pictures.artFor(any<GamePage>()) } returns GameArtRules.initialsOnly("Tin Orchard")
+        every { modes.visibility } returns MutableStateFlow(Visibility())
+    }
+
+    @After
+    fun tearDown() {
+        viewModel?.cancelAndAwait(testDispatcher.scheduler)
+        Dispatchers.resetMain()
+        VaultWriteGate.readOnly = false
+    }
+
+    private fun viewModel(): GamePageViewModel {
+        val handle: SavedStateHandle = mockk()
+        every { handle.get<String>("page") } returns path
+        return GamePageViewModel(handle, games, controller, clock, pictures, mockk<PhotoReader>(), modes).also { viewModel = it }
+    }
+
+    private val GamePageViewModel.heart: Boolean? get() = state.value.page?.favorite
+
+    @Test
+    fun `a refused write puts the heart back and says so`() = runTest(testDispatcher) {
+        coEvery { games.setFavorite(path, any(), any()) } returns false
+        val vm = viewModel()
+        runCurrent()
+        assertEquals(false, vm.heart)
+
+        vm.setFavorite(true)
+        // At once, before the write runs.
+        assertEquals(true, vm.heart)
+        runCurrent()
+
+        assertEquals(false, vm.heart)
+        assertEquals("Couldn't save the favorite", vm.messages.first())
+    }
+
+    @Test
+    fun `a refused write after a second tap keeps the second tap's heart`() = runTest(testDispatcher) {
+        val refusal = CompletableDeferred<Unit>()
+        coEvery { games.setFavorite(path, true, any()) } coAnswers { refusal.await(); false }
+        coEvery { games.setFavorite(path, false, any()) } coAnswers { ticks.value += 1; true }
+        val vm = viewModel()
+        runCurrent()
+
+        vm.setFavorite(true)
+        runCurrent()
+        vm.setFavorite(false)
+        runCurrent()
+        refusal.complete(Unit)
+        runCurrent()
+
+        assertEquals(false, vm.heart)
+        assertEquals("Couldn't save the favorite", vm.messages.first())
+    }
+
+    @Test
+    fun `a reload that read the page before the tap's save never shows the old heart`() = runTest(testDispatcher) {
+        // The save writes the page, then ticks the games files, as GamesRepository's does.
+        coEvery { games.setFavorite(path, true, any()) } coAnswers {
+            content = page(favorite = true)
+            ticks.value += 1
+            true
+        }
+        val vm = viewModel()
+        runCurrent()
+        val hearts = mutableListOf<Boolean?>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect { hearts += it.page?.favorite } }
+
+        // A checklist tick's reload, held once it has read the page (unstarred).
+        val held = CompletableDeferred<Unit>()
+        coEvery { games.pages() } coAnswers { held.await(); emptyList() }
+        ticks.value = 1
+        runCurrent()
+        // The heart tapped meanwhile, and saved; then the held reload ends, and the save's.
+        vm.setFavorite(true)
+        runCurrent()
+        held.complete(Unit)
+        runCurrent()
+
+        assertEquals(listOf(true), hearts.dropWhile { it != true }.distinct())
+        assertEquals(true, vm.heart)
+    }
+}

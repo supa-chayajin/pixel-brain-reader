@@ -64,6 +64,8 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.ZoneId
 import javax.inject.Inject
 
@@ -76,7 +78,12 @@ data class GameRow(
     val achievementPercent: Int?,
     val lastPlayed: LocalDate?,
     /** The game's picture (13.4, P1): the owner's, else PlayStation's, else Xbox's, else its initials. */
-    val art: GameArt
+    val art: GameArt,
+    /**
+     * When it was last played (13.5, FV7: the Favorites' order): the latest of its sessions' starts
+     * and both consoles' last-played times; null when never played.
+     */
+    val lastPlayedAt: LocalDateTime? = null
 )
 
 /**
@@ -129,7 +136,10 @@ data class GamesUiState(
     val loading: Boolean = true,
     /** Every page's row, by the pages' order. */
     val rows: List<GameRow> = emptyList(),
+    /** The state groups; the Backlog's without its favorites (13.5, FV1: they show in [favorites]). */
     val groups: Map<GameGroup, List<GameRow>> = emptyMap(),
+    /** The Backlog group's starred games (13.5, FV1/FV7), the Favorites carousel's, last played first. */
+    val favorites: List<GameRow> = emptyList(),
     val pages: List<GamePage> = emptyList(),
     val unlinked: List<UnlinkedTitle> = emptyList(),
     /** The titles the owner hid, per console (13.4): the Hidden folds, each with Unhide. */
@@ -138,6 +148,12 @@ data class GamesUiState(
     val orphans: List<OrphanedPage> = emptyList(),
     /** Hides not yet read back from links.json ([UnlinkedTitle.foldKey]): those rows leave the fold at once. */
     val pendingHidden: Set<String> = emptySet(),
+    /**
+     * Stars not yet read back from their pages (13.5, page path to the value asked): a long-pressed
+     * game moves at once, and wins over its page's own value until a load reads it, or until a load
+     * that started after its save ends.
+     */
+    val pendingFavorites: Map<String, Boolean> = emptyMap(),
     /** links.json can't be read (13.4): the console folds wait, and the tab says so. */
     val linksUnreadable: Boolean = false,
     val running: RunningGame? = null,
@@ -155,7 +171,29 @@ data class GamesUiState(
     val askAccess: Boolean = false,
     /** The Personal mode as the owner named it in Modes settings (13.4): the game night dialog's word. */
     val personalLabel: String = ModeAppearance.defaultLabel(ContextMode.PERSONAL)
-)
+) {
+    /** [page]'s star as the tab shows it (13.5): a star not yet read back first, else the page's own. */
+    fun isFavorite(page: GamePage): Boolean = pendingFavorites[page.path] ?: page.favorite
+
+    /** Some game is starred (13.5): the empty Favorites hint (default 3) goes with the first one. */
+    val anyFavorite: Boolean get() = pages.any(::isFavorite)
+}
+
+/**
+ * The tab with [path]'s star asked as [wanted] (13.5, FV3): the game moves at once, before any write,
+ * as the ViewModel's long-press does (the device test draws the same move).
+ */
+internal fun GamesUiState.withFavoritePending(path: String, wanted: Boolean): GamesUiState =
+    withPendingFavorites(pendingFavorites + (path to wanted))
+
+/** The tab with [path]'s pending star dropped (a refused write): the game goes back where its page says. */
+internal fun GamesUiState.withoutFavoritePending(path: String): GamesUiState =
+    withPendingFavorites(pendingFavorites - path)
+
+private fun GamesUiState.withPendingFavorites(pending: Map<String, Boolean>): GamesUiState {
+    val sections = GamesLibrary.sections(rows, pending)
+    return copy(pendingFavorites = pending, groups = sections.groups, favorites = sections.favorites)
+}
 
 /** What an Undo on the tab's snackbar gives back (13.4). */
 sealed interface GamesUndo {
@@ -164,6 +202,9 @@ sealed interface GamesUndo {
 
     /** A title just linked to [page]: its link back to [previous] (none: no link), unless it moved since. */
     data class Unlink(val title: UnlinkedTitle, val page: String, val previous: String?) : GamesUndo
+
+    /** A game just starred or unstarred (13.5, FV3): [favorite] is the value Undo puts back. */
+    data class Favorite(val page: GamePage, val favorite: Boolean) : GamesUndo
 }
 
 /** A line for the tab's snackbar, with its Undo when it has one. */
@@ -194,6 +235,12 @@ class GamesViewModel @Inject constructor(
     val messages: Flow<GamesMessage> = _messages.receiveAsFlow()
 
     /**
+     * The games tick each pending star's save reached (13.5, page path to tick; read and written on
+     * Main): a load that started at or past it drops that star whatever it reads.
+     */
+    private val favoriteSaves = HashMap<String, Int>()
+
+    /**
      * Keeps the tab's state current while the screen collects it (13.4, the audit's background
      * reloads): the screen calls this inside `repeatOnLifecycle(STARTED)`, so a tab left, or the app
      * sent to the background, reads nothing, and each return loads once. The first value of the
@@ -213,13 +260,16 @@ class GamesViewModel @Inject constructor(
         }
         combine(ticks, session, consoles, clock.today) { tick, sessionInputs, consoleInputs, day -> Inputs(tick, sessionInputs, consoleInputs, day) }
             .distinctUntilChanged()
-            .mapLatest { load(it) }
-            .collect { loaded ->
+            .mapLatest { inputs -> inputs.tick to load(inputs) }
+            .collect { (tick, loaded) ->
                 _state.update { current ->
                     if (loaded == null) {
                         current.copy(loading = false)
                     } else {
-                        loaded.copy(
+                        // 13.5: a star not read back yet keeps its game where the long-press put it.
+                        val pendingFavorites = GamesLibrary.stillPendingFavorites(current.pendingFavorites, loaded.pages, favoriteSaves, tick)
+                        val merged = if (pendingFavorites.isEmpty()) loaded else loaded.withPendingFavorites(pendingFavorites)
+                        merged.copy(
                             pendingHidden = GamesLibrary.stillPending(current.pendingHidden, loaded.unlinked),
                             askAccess = current.askAccess
                         )
@@ -268,6 +318,7 @@ class GamesViewModel @Inject constructor(
             today = today,
             rows = library.rows,
             groups = library.groups,
+            favorites = library.favorites,
             pages = pages,
             unlinked = library.unlinked,
             hidden = library.hidden,
@@ -395,6 +446,51 @@ class GamesViewModel @Inject constructor(
                 }
                 if (saved == null) _messages.send(GamesMessage(refusal("Couldn't undo the link of ${undo.title.name}")))
             }
+            // The same move as the long-press, without an Undo of its own.
+            is GamesUndo.Favorite -> writeFavorite(undo.page, undo.favorite, offerUndo = false)
+        }
+    }
+
+    /**
+     * A long-press on a cover or a tile (13.5, FV3): [page] starred, or unstarred when it is one,
+     * at once (it moves before the write), then written to its page. Saved: "<title> added to
+     * favorites" with Undo; refused: it goes back and the snackbar says so. Nothing on a read-only
+     * device, whose tab offers no long-press (default 4).
+     */
+    fun toggleFavorite(page: GamePage) {
+        if (VaultWriteGate.refuses()) return
+        writeFavorite(page, wanted = !_state.value.isFavorite(page), offerUndo = true)
+    }
+
+    private fun writeFavorite(page: GamePage, wanted: Boolean, offerUndo: Boolean) {
+        val path = page.path
+        // A new ask: no save of it yet, so every load keeps it until one reads it back.
+        favoriteSaves -= path
+        _state.update { it.withFavoritePending(path, wanted) }
+        viewModelScope.launch {
+            val saved = try {
+                games.setFavorite(path, wanted, clock.today.value)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // The type only: a message can hold the page's path.
+                Log.w(TAG, "A favorite couldn't be saved: " + AppScopeErrors.describe(e))
+                false
+            }
+            if (saved) {
+                // Still the star asked (a newer ask of the other value keeps its own): every load from
+                // this tick on read this save or a newer page, so the first one to end drops the star.
+                if (_state.value.pendingFavorites[path] == wanted) favoriteSaves[path] = games.changes.value
+                if (offerUndo) {
+                    val text = if (wanted) "${page.title} added to favorites" else "${page.title} removed from favorites"
+                    _messages.send(GamesMessage(text, GamesUndo.Favorite(page, favorite = !wanted)))
+                }
+            } else {
+                // A newer toggle of the same game since keeps its own move.
+                _state.update { if (it.pendingFavorites[path] == wanted) it.withoutFavoritePending(path) else it }
+                // A star never touches links.json: its notice would mislead here.
+                _messages.send(GamesMessage("Couldn't change the favorite of ${page.title}"))
+            }
         }
     }
 
@@ -447,6 +543,8 @@ class GamesViewModel @Inject constructor(
 internal data class GamesLibraryView(
     val rows: List<GameRow>,
     val groups: Map<GameGroup, List<GameRow>>,
+    /** The Backlog group's starred games (13.5), out of its group: [GamesLibrary.sections]. */
+    val favorites: List<GameRow>,
     val unlinked: List<UnlinkedTitle>,
     val hidden: List<UnlinkedTitle>,
     val orphans: List<OrphanedPage>,
@@ -454,6 +552,13 @@ internal data class GamesLibraryView(
     val runningTitle: String?,
     val runningArt: GameArt?
 )
+
+/**
+ * The library cut into the tab's sections (13.5, FV1): the state groups, the Backlog's without its
+ * favorites, and those favorites apart. Favorites is a section, not a [GameGroup]: that enum maps
+ * states.
+ */
+internal data class LibrarySections(val groups: Map<GameGroup, List<GameRow>>, val favorites: List<GameRow>)
 
 /** The library's rows and folds, from the pages, both consoles' snapshots and the sessions (pure, 13.3; 13.4: pictures, hidden titles, typed sessions of a page that's gone). */
 internal object GamesLibrary {
@@ -464,10 +569,52 @@ internal object GamesLibrary {
      */
     const val LAST_PLAYED_DAYS = 60L
 
+    /** FV7: the played first, the latest first; then the never played; each tie A to Z (any case), then by path. */
+    val FAVORITES_ORDER: Comparator<GameRow> =
+        compareBy<GameRow, LocalDateTime?>(nullsLast(reverseOrder())) { it.lastPlayedAt }
+            .thenBy { it.page.title.lowercase() }
+            .thenBy { it.page.path }
+
+    /**
+     * FV1: the state groups ([GamePages.grouped]: paused first in the Backlog, then A to Z). The
+     * Backlog group's favorites (backlog, paused or no state) leave it for
+     * [LibrarySections.favorites], in [FAVORITES_ORDER]; a starred game in Playing, Next or Done
+     * stays in its group. Each game shows once. [pending] (path to the value asked) wins over the
+     * page's own value.
+     */
+    fun sections(rows: List<GameRow>, pending: Map<String, Boolean> = emptyMap()): LibrarySections {
+        val byPath = rows.associateBy { it.page.path }
+        val grouped = GamePages.grouped(rows.map { it.page }).mapValues { (_, list) -> list.mapNotNull { byPath[it.path] } }
+        val (favorites, rest) = grouped[GameGroup.BACKLOG].orEmpty().partition { pending[it.page.path] ?: it.page.favorite }
+        return LibrarySections(groups = grouped + (GameGroup.BACKLOG to rest), favorites = favorites.sortedWith(FAVORITES_ORDER))
+    }
+
+    /**
+     * The stars still to read back (13.5): a pending one is dropped once a load reads its page with
+     * the value asked, once the page is gone, or once a load that started at or past the games tick
+     * its save reached ([savedAt], by path; [loadedTick] the load's) ends, whatever it read: that
+     * load read the saved page or a newer one (unstarred on the game's page since, pulled).
+     */
+    fun stillPendingFavorites(
+        pending: Map<String, Boolean>,
+        pages: List<GamePage>,
+        savedAt: Map<String, Int> = emptyMap(),
+        loadedTick: Int = 0
+    ): Map<String, Boolean> {
+        if (pending.isEmpty()) return pending
+        val byPath = pages.associateBy { it.path }
+        return pending.filter { (path, wanted) ->
+            val page = byPath[path] ?: return@filter false
+            val saved = savedAt[path]
+            page.favorite != wanted && (saved == null || loadedTick < saved)
+        }
+    }
+
     /**
      * Everything the tab lists, from one load's reads: a row per page (hours from [sessions], every
-     * month of them), the groups, the console folds and the Hidden folds (none while links.json can't
-     * be read: every title would look unclaimed), the typed sessions of a page that's gone, the game
+     * month of them), the groups and the Backlog's favorites (13.5: [sections]), the console folds
+     * and the Hidden folds (none while links.json can't be read: every title would look unclaimed),
+     * the typed sessions of a page that's gone, the game
      * played last, and the running game's title and picture (its page's, or its file name's once the
      * page is gone). [covers]: the owner's pictures by page path, [coverStamps] their last changes.
      */
@@ -493,10 +640,14 @@ internal object GamesLibrary {
             GameDays.totals(day, resolve).forEach { (path, minutes) -> totals[path] = (totals[path] ?: 0) + minutes }
         }
         val playedDays = HashMap<String, MutableList<LocalDate>>()
+        // 13.5 (FV7): each session's start too, so the favorites go by the moment last played.
+        val playedAt = HashMap<String, MutableList<LocalDateTime>>()
         sessions.forEach { record ->
             val path = resolve(record)?.path ?: return@forEach
             val day = runCatching { LocalDate.parse(record.date) }.getOrNull() ?: return@forEach
             playedDays.getOrPut(path) { ArrayList() }.add(day)
+            val start = record.start?.let { runCatching { LocalTime.parse(it) }.getOrNull() } ?: LocalTime.MIDNIGHT
+            playedAt.getOrPut(path) { ArrayList() }.add(day.atTime(start))
         }
         val rows = library.map { page ->
             val (psnTitles, xboxTitles) = GameArtRules.titlesOf(page, links.links, psn, xbox)
@@ -508,11 +659,12 @@ internal object GamesLibrary {
                 playedDays = playedDays[page.path].orEmpty(),
                 zone = zone,
                 ownCover = covers[page.path],
-                ownCoverStamp = coverStamps[page.path] ?: 0L
+                ownCoverStamp = coverStamps[page.path] ?: 0L,
+                playedAt = playedAt[page.path].orEmpty()
             )
         }
         val byPath = rows.associateBy { it.page.path }
-        val groups = GamePages.grouped(library).mapValues { (_, list) -> list.mapNotNull { byPath[it.path] } }
+        val sections = sections(rows)
         val paths = library.mapTo(HashSet()) { it.path }
         val unlinked = if (links.readable) unlinked(psn, xbox, links.links, paths, zone, library) else emptyList()
         val hidden = if (links.readable) hidden(psn, xbox, links.links, zone) else emptyList()
@@ -523,7 +675,8 @@ internal object GamesLibrary {
         val runningArt = runningTitle?.let { title -> runningPage?.let { byPath[it.path]?.art } ?: GameArtRules.initialsOnly(title) }
         return GamesLibraryView(
             rows = rows,
-            groups = groups,
+            groups = sections.groups,
+            favorites = sections.favorites,
             unlinked = unlinked,
             hidden = hidden,
             orphans = OrphanedSessions.of(sessions, library),
@@ -538,6 +691,8 @@ internal object GamesLibrary {
      * consoles' totals once either measures the game, else `played_before` plus the sessions (XB3);
      * the picture is the owner's [ownCover] (13.4, P5), else PlayStation's, else Xbox's (P7), else the
      * initials, by [GameArtRules.of]. [ownCoverStamp]: the cover's last change, so a replaced one loads again.
+     * [playedAt] (13.5): the sessions' starts; with both consoles' last-played times and [playedDays]
+     * (at midnight) they make the row's [GameRow.lastPlayedAt].
      */
     fun row(
         page: GamePage,
@@ -547,9 +702,11 @@ internal object GamesLibrary {
         playedDays: List<LocalDate>,
         zone: ZoneId,
         ownCover: File? = null,
-        ownCoverStamp: Long = 0L
+        ownCoverStamp: Long = 0L,
+        playedAt: List<LocalDateTime> = emptyList()
     ): GameRow {
         val art = GameArtRules.of(page, ownCover, psn, xbox)
+        val consolesAt = psn.mapNotNull { dateTime(it.lastPlayed, zone) } + xbox.mapNotNull { dateTime(it.lastPlayed, zone) }
         return GameRow(
             page = page,
             hours = GameHours.of(
@@ -561,7 +718,8 @@ internal object GamesLibrary {
             trophyPercent = psn.mapNotNull { it.progress }.maxOrNull(),
             achievementPercent = xbox.mapNotNull { achievementPercent(it) }.maxOrNull(),
             lastPlayed = (psn.mapNotNull { date(it.lastPlayed, zone) } + xbox.mapNotNull { date(it.lastPlayed, zone) } + playedDays).maxOrNull(),
-            art = if (art.ownFile != null && ownCoverStamp != 0L) art.copy(ownFileStamp = ownCoverStamp) else art
+            art = if (art.ownFile != null && ownCoverStamp != 0L) art.copy(ownFileStamp = ownCoverStamp) else art,
+            lastPlayedAt = (consolesAt + playedAt + playedDays.map { it.atStartOfDay() }).maxOrNull()
         )
     }
 
@@ -682,6 +840,8 @@ internal object GamesLibrary {
     private fun instant(raw: String?): Instant? = raw?.let { runCatching { Instant.parse(it) }.getOrNull() }
 
     private fun date(raw: String?, zone: ZoneId): LocalDate? = instant(raw)?.atZone(zone)?.toLocalDate()
+
+    private fun dateTime(raw: String?, zone: ZoneId): LocalDateTime? = instant(raw)?.atZone(zone)?.toLocalDateTime()
 }
 
 /**

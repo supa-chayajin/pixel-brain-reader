@@ -170,6 +170,14 @@ class GamePageViewModel @Inject constructor(
     /** The earlier Timeline lines naming this game: read once (game writes don't change them). */
     private var history: List<GameHistoryEntry>? = null
 
+    /** The heart's last tap (13.5, FV3; on Main): [withHeartTap] shows it over a load older than its save. */
+    private var heartTap: HeartTap? = null
+
+    private class HeartTap(val favorite: Boolean) {
+        /** The games tick the save reached; null while the write runs. */
+        var savedAt: Int? = null
+    }
+
     private val _state = MutableStateFlow(
         GamePageUiState(today = clock.today.value, personalLabel = personalLabelOf(modesRepository))
     )
@@ -182,8 +190,8 @@ class GamePageViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            combine(games.changes, controller.running, clock.today) { _, running, today -> running to today }
-                .collect { (running, today) -> load(running, today) }
+            combine(games.changes, controller.running, clock.today) { tick, running, today -> Triple(tick, running, today) }
+                .collect { (tick, running, today) -> load(tick, running, today) }
         }
         // The mode's name, as the owner renames it.
         viewModelScope.launch {
@@ -192,7 +200,17 @@ class GamePageViewModel @Inject constructor(
         }
     }
 
-    private suspend fun load(running: RunningGame?, today: LocalDate) {
+    /**
+     * [page] with the heart's last tap while this load ([tick]) may have read the page before that
+     * tap's save: the write still runs, or the save reached a later tick. Else the page's own heart.
+     */
+    private fun withHeartTap(page: GamePage, tick: Int): GamePage {
+        val tap = heartTap ?: return page
+        val savedAt = tap.savedAt
+        return if (savedAt == null || tick < savedAt) page.copy(favorite = tap.favorite) else page
+    }
+
+    private suspend fun load(tick: Int, running: RunningGame?, today: LocalDate) {
         // The labels follow the day even when the read below fails.
         _state.update { it.copy(today = today) }
         try {
@@ -239,7 +257,8 @@ class GamePageViewModel @Inject constructor(
             _state.update {
                 it.copy(
                     loading = false,
-                    page = page,
+                    // 13.5: the last tap over a page read before its save (a tap during the reads below re-runs this update).
+                    page = withHeartTap(page, tick),
                     hours = GameHours.of(psnSeconds, page.playedBefore, manualMinutes, xboxMinutes = xboxMinutes),
                     trophiesEarned = trophies.count { t -> t.earnedOn != null },
                     trophiesTotal = trophies.size,
@@ -275,6 +294,38 @@ class GamePageViewModel @Inject constructor(
 
     fun setState(state: GameState) {
         viewModelScope.launch { games.setState(path, state, clock.today.value) }
+    }
+
+    /**
+     * The top bar's heart (13.5, FV3): [favorite] shown at once, then written to the page (disk
+     * first, `game_favorite` only); a reload that read the page before the save keeps it; a refused
+     * write puts the heart back and says so. Nothing on a read-only device, where the heart is shown
+     * but disabled (default 4).
+     */
+    fun setFavorite(favorite: Boolean) {
+        if (VaultWriteGate.refuses()) return
+        val tap = HeartTap(favorite).also { heartTap = it }
+        _state.update { it.copy(page = it.page?.copy(favorite = favorite)) }
+        viewModelScope.launch {
+            val saved = try {
+                games.setFavorite(path, favorite, clock.today.value)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                false
+            }
+            if (saved) {
+                // Loads from this tick on read this save, or a newer page.
+                tap.savedAt = games.changes.value
+            } else {
+                // A later tap since keeps its own heart.
+                if (heartTap === tap) {
+                    heartTap = null
+                    _state.update { s -> s.copy(page = s.page?.copy(favorite = !favorite)) }
+                }
+                _messages.send("Couldn't save the favorite")
+            }
+        }
     }
 
     /**

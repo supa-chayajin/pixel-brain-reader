@@ -1,9 +1,11 @@
 package cloud.wafflecommons.pixelbrainreader.ui.games
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
@@ -27,6 +29,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import cloud.wafflecommons.pixelbrainreader.data.games.GameArt
@@ -36,10 +39,26 @@ import cloud.wafflecommons.pixelbrainreader.data.games.GamePage
 import cloud.wafflecommons.pixelbrainreader.data.games.GameState
 
 /**
- * Picks a game page (13.4): each row with its 40 dp picture; the played-last first; search past 8 pages;
- * "Started earlier" chips when [offerEarlier]. The session picker, "Link to a page" and a shared
- * image's "Picture for" all use it. The order is RFC-009 §4.3's: the one played last, then the ones
- * being played, then the next ones, then by title; the search finds a game by its title or an alias.
+ * The pickers' order (13.5, FV9; RFC-009 §4.3 before it): the game played last, then the ones being
+ * played, then the next ones, then the favorites (13.5), then the rest; each tier A to Z.
+ */
+internal object GameChooserOrder {
+    fun of(pages: List<GamePage>, lastPlayed: String?): List<GamePage> = pages.sortedWith(
+        compareBy(
+            { it.path != lastPlayed },
+            { it.state != GameState.PLAYING },
+            { it.state != GameState.NEXT },
+            { !it.favorite },
+            { it.title.lowercase() }
+        )
+    )
+}
+
+/**
+ * Picks a game page (13.4): each row with its 40 dp picture, a favorite's with its heart (13.5,
+ * FV8); search past 8 pages; "Started earlier" chips when [offerEarlier]. The session picker, "Link
+ * to a page", the share screen's "Add the map to" and a shared image's "Picture for" all use it, in
+ * [GameChooserOrder]'s order from [lastPlayed]; the search finds a game by its title or an alias.
  * [arts] holds each page's picture by path; a page without one shows its initials.
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -55,11 +74,7 @@ fun GameChooserDialog(
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var minutesAgo by rememberSaveable { mutableIntStateOf(0) }
-    val ordered = remember(pages, lastPlayed) {
-        pages.sortedWith(
-            compareBy({ it.path != lastPlayed }, { it.state != GameState.PLAYING }, { it.state != GameState.NEXT }, { it.title.lowercase() })
-        )
-    }
+    val ordered = remember(pages, lastPlayed) { GameChooserOrder.of(pages, lastPlayed) }
     val needle = GameNames.normalize(query)
     val shown = if (needle.isEmpty()) ordered else ordered.filter { page -> page.names.any { GameNames.normalize(it).contains(needle) } }
     AlertDialog(
@@ -94,11 +109,15 @@ fun GameChooserDialog(
                         ListItem(
                             onClick = { onPick(page, minutesAgo) },
                             leadingContent = {
-                                GamePicture(
-                                    art = arts[page.path] ?: GameArtRules.initialsOnly(page.title),
-                                    modifier = Modifier.size(GamePictureSizes.Row),
-                                    contentDescription = null
-                                )
+                                Box(Modifier.size(GamePictureSizes.Row)) {
+                                    GamePicture(
+                                        art = arts[page.path] ?: GameArtRules.initialsOnly(page.title),
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentDescription = null
+                                    )
+                                    // FV8: a favorite's heart at the picture's top start.
+                                    if (page.favorite) FavoriteBadge(Modifier.align(Alignment.TopStart), size = 16.dp)
+                                }
                             },
                             supportingContent = {
                                 Text(if (page.path == lastPlayed) "Played last · ${page.state.label}" else page.state.label)

@@ -30,6 +30,7 @@ import androidx.lifecycle.lifecycleScope
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.games.GameArt
 import cloud.wafflecommons.pixelbrainreader.data.games.GamePage
+import cloud.wafflecommons.pixelbrainreader.data.games.GameSessionController
 import cloud.wafflecommons.pixelbrainreader.data.games.GamesRepository
 import cloud.wafflecommons.pixelbrainreader.data.games.pictures.GamePictureSource
 import cloud.wafflecommons.pixelbrainreader.data.local.security.SecretManager
@@ -76,6 +77,10 @@ class MainActivity : FragmentActivity() {
 
     @Inject
     lateinit var gamePictures: GamePictureSource
+
+    /** 13.5 (FV9): a shared image's game list starts with the game played last, the session picker's rule. */
+    @Inject
+    lateinit var gameSessions: dagger.Lazy<GameSessionController>
 
     private val viewModel: MainViewModel by viewModels()
 
@@ -242,7 +247,8 @@ class MainActivity : FragmentActivity() {
                             onDismiss = {
                                 dropSharedImage()
                                 if (intent?.action == Intent.ACTION_SEND) finish()
-                            }
+                            },
+                            lastPlayed = sharedGames.lastPlayed
                         )
                     }
                 }
@@ -338,7 +344,16 @@ class MainActivity : FragmentActivity() {
     private suspend fun sharedImageGamesOrNull(): SharedImageGames? = try {
         val loggedIn = withContext(Dispatchers.IO) { secretManager.getToken() != null }
         val pages = if (loggedIn) gamesRepository.pages() else emptyList()
-        if (pages.isEmpty()) null else SharedImageGames(pages, gamePictures.artFor(pages))
+        if (pages.isEmpty()) null else SharedImageGames(pages, gamePictures.artFor(pages), lastPlayedGame())
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    }
+
+    /** The game played last (13.5, FV9), by the session picker's rule; null when it can't be read (the list starts with Playing). */
+    private suspend fun lastPlayedGame(): String? = try {
+        gameSessions.get().defaultPage()?.path
     } catch (e: kotlinx.coroutines.CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -461,8 +476,11 @@ class MainActivity : FragmentActivity() {
         android.widget.Toast.makeText(this, "Importing Article...", android.widget.Toast.LENGTH_SHORT).show()
     }
 
-    /** The game pages a shared image's chooser offers, and each one's picture by path (13.4, P5). */
-    private class SharedImageGames(val pages: List<GamePage>, val arts: Map<String, GameArt>)
+    /**
+     * The game pages a shared image's chooser offers, and each one's picture by path (13.4, P5);
+     * [lastPlayed] (13.5, FV9) the one its list starts with.
+     */
+    private class SharedImageGames(val pages: List<GamePage>, val arts: Map<String, GameArt>, val lastPlayed: String?)
 
     private companion object {
         /** The saved state's key of a shared image waiting for its choice (13.4): saved state only. */

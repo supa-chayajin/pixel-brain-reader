@@ -271,4 +271,69 @@ class GamePagesTest {
         assertEquals(created, GamePages.withEarlierStart(created, LocalDate.of(2026, 11, 28), sameAs = lastPlayed))
         assertEquals(created, GamePages.withEarlierStart(created, unlock, sameAs = null))
     }
+
+    // --- 13.5: favorites ---------------------------------------------------------------------
+
+    private val tower = "---\ntitle: \"Glass Tower\"\ndate_updated: '2026-11-14'\ngame_template: other\ngame_state: backlog\n---\n# Glass Tower\n\nNotes.\n"
+
+    @Test
+    fun `game_favorite true is a favorite, false, empty or missing is not`() {
+        fun favorite(value: String?) = GamePages.parse(
+            "30_Areas/Games/Glass_Tower/Glass_Tower.md",
+            if (value == null) tower else tower.replace("game_state: backlog\n", "game_state: backlog\ngame_favorite: $value\n")
+        )!!.favorite
+        assertTrue(favorite("true"))
+        // Any case, quoted or not.
+        assertTrue(favorite("True"))
+        assertTrue(favorite("'true'"))
+        assertTrue(favorite("\"TRUE\""))
+        // Obsidian's unticked checkbox, an empty value, anything else, or no key: not a favorite.
+        assertFalse(favorite("false"))
+        assertFalse(favorite(""))
+        assertFalse(favorite("yes"))
+        assertFalse(favorite(null))
+        assertEquals("game_favorite", GamePages.FAVORITE_KEY)
+        assertFalse(GamePages.isFavorite("No frontmatter at all.\n"))
+    }
+
+    @Test
+    fun `starring adds one line and moves date_updated, unstarring removes the key`() {
+        val today = LocalDate.of(2026, 11, 29)
+        val starred = GamePages.withFavorite(tower, favorite = true, today = today)
+        // One line, before the closing ---, and the day it changed: every other line as written.
+        assertEquals(
+            tower.replace("game_state: backlog\n---", "game_state: backlog\ngame_favorite: true\n---").replace("'2026-11-14'", "'2026-11-29'"),
+            starred
+        )
+        assertTrue(GamePages.parse("g.md", starred)!!.favorite)
+
+        val unstarred = GamePages.withFavorite(starred, favorite = false, today = LocalDate.of(2026, 11, 30))
+        assertEquals(tower.replace("'2026-11-14'", "'2026-11-30'"), unstarred)
+        assertFalse(GamePages.parse("g.md", unstarred)!!.favorite)
+
+        // A page without date_updated gets none.
+        val undated = tower.replace("date_updated: '2026-11-14'\n", "")
+        assertEquals(undated.replace("game_state: backlog\n", "game_state: backlog\ngame_favorite: true\n"), GamePages.withFavorite(undated, true, today))
+        // A false key is ticked in place.
+        val unticked = tower.replace("game_template: other\n", "game_template: other\ngame_favorite: false\n")
+        assertTrue(GamePages.withFavorite(unticked, true, today).contains("game_template: other\ngame_favorite: true\ngame_state: backlog\n"))
+    }
+
+    @Test
+    fun `starring a starred page or unstarring an unstarred one changes nothing`() {
+        val later = LocalDate.of(2026, 12, 24)
+        val starred = tower.replace("game_state: backlog\n", "game_state: backlog\ngame_favorite: True\n")
+        // Nothing moves, the date included.
+        assertEquals(starred, GamePages.withFavorite(starred, favorite = true, today = later))
+        assertEquals(tower, GamePages.withFavorite(tower, favorite = false, today = later))
+    }
+
+    @Test
+    fun `unstarring a false key removes it`() {
+        val unticked = tower.replace("game_state: backlog\n", "game_state: backlog\ngame_favorite: false\n")
+        assertEquals(tower.replace("'2026-11-14'", "'2026-11-29'"), GamePages.withFavorite(unticked, favorite = false, today = LocalDate.of(2026, 11, 29)))
+        // An empty one too.
+        val empty = tower.replace("game_state: backlog\n", "game_state: backlog\ngame_favorite:\n")
+        assertEquals(tower.replace("'2026-11-14'", "'2026-11-29'"), GamePages.withFavorite(empty, favorite = false, today = LocalDate.of(2026, 11, 29)))
+    }
 }

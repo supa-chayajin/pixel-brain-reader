@@ -3,12 +3,16 @@
 package cloud.wafflecommons.pixelbrainreader.ui.games
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
@@ -162,6 +166,35 @@ fun GamePicture(
         }
     }
 }
+
+/**
+ * A favorite's mark (13.5, FV8): a small filled heart in the device's primary colour on a
+ * surfaceContainerHighest disc, the heart about half the disc (expressive shapes need room).
+ * Described "Favorite", so a cell or a picker row that reads as one says it with the game's title.
+ */
+@Composable
+fun FavoriteBadge(modifier: Modifier = Modifier, size: Dp = 24.dp) {
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .semantics { contentDescription = FAVORITE_DESCRIPTION },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            Icons.Rounded.Favorite,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(size * FAVORITE_HEART_SHARE)
+        )
+    }
+}
+
+/** What TalkBack reads of [FavoriteBadge]. */
+internal const val FAVORITE_DESCRIPTION = "Favorite"
+
+private const val FAVORITE_HEART_SHARE = 0.6f
 
 /** The initials at 38 % of the picture's smaller side, whatever the font scale: they fit their shape. */
 @Composable

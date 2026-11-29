@@ -102,6 +102,13 @@ class GamesRepository @Inject constructor(
         editPage(path) { GamePages.withState(it, state, today) }
 
     /**
+     * Stars or unstars a page (13.5, FV3/FV4): `game_favorite` only (and `date_updated`), through
+     * [editPage]: disk first, refused on a read-only device, push requested, [changes] ticked.
+     */
+    suspend fun setFavorite(path: String, favorite: Boolean, today: LocalDate = LocalDate.now()): Boolean =
+        editPage(path) { GamePages.withFavorite(it, favorite, today) }
+
+    /**
      * Applies [change] to the page on disk; true when it was saved (or had nothing to change).
      * Only the page's own lines move: callers pass pure edits ([GamePages], [TrophySection],
      * [TrophyMarkers], [AchievementSection], [AchievementMarkers], [GameMapEdits]).

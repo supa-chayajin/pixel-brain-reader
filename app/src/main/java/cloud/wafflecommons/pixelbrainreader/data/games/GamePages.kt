@@ -58,7 +58,8 @@ enum class GameTemplate(val key: String, val label: String) {
  * the game itself. [maps]: its `game_maps` (13.2), the first one the main map. [exactName] (13.3):
  * `game_match: exact`, the page answers to its exact names only (a page the sync created). [cover]
  * (13.4, P5): its `game_cover` as [GameCovers.target] reads it, the owner's own picture; null without
- * one or when it names something a picture can't be.
+ * one or when it names something a picture can't be. [favorite] (13.5, FV4): `game_favorite: true`,
+ * the owner's star ([GamePages.isFavorite]).
  */
 data class GamePage(
     val path: String,
@@ -71,7 +72,8 @@ data class GamePage(
     val playedBefore: Double? = null,
     val maps: List<GameMap> = emptyList(),
     val exactName: Boolean = false,
-    val cover: String? = null
+    val cover: String? = null,
+    val favorite: Boolean = false
 ) {
     val key: String get() = path.substringAfterLast('/').removeSuffix(".md")
     val folder: String get() = path.substringBeforeLast('/', "")
@@ -94,6 +96,9 @@ object GamePages {
     const val MATCH_KEY = "game_match"
     const val MATCH_EXACT = "exact"
 
+    /** 13.5 (FV4): a starred page carries `game_favorite: true`; unstarring removes the key. Persisted: never rename. */
+    const val FAVORITE_KEY = "game_favorite"
+
     /** The vault's templates live here and carry [TEMPLATE_KEY] too: a template is never a game. */
     private const val TEMPLATES_ROOT = "99_System/"
 
@@ -112,8 +117,33 @@ object GamePages {
             playedBefore = hours(FrontmatterLines.get(content, PLAYED_BEFORE_KEY)),
             maps = GameMaps.parse(FrontmatterLines.getList(content, GameMaps.KEY)),
             exactName = FrontmatterLines.get(content, MATCH_KEY)?.trim()?.lowercase() == MATCH_EXACT,
-            cover = GameCovers.target(FrontmatterLines.get(content, GameCovers.KEY))
+            cover = GameCovers.target(FrontmatterLines.get(content, GameCovers.KEY)),
+            favorite = isFavorite(content)
         )
+    }
+
+    /**
+     * True only for a `true` value (any case, quoted or not: Obsidian's ticked checkbox writes it
+     * bare). `false` (its unticked one), empty or anything else: not a favorite.
+     */
+    fun isFavorite(content: String): Boolean = FrontmatterLines.get(content, FAVORITE_KEY)?.trim()?.lowercase() == "true"
+
+    /**
+     * [content] starred or not (13.5, FV3/FV4). Starring writes `game_favorite: true` in place, or
+     * before the closing `---` when the key is absent; unstarring removes the key, a `false` or an
+     * empty value included. Already as asked (starred and starring, no key and unstarring):
+     * unchanged, so no line and no date move. A change moves `date_updated` to [today] when the page
+     * has it, as a state change does (default 6). Every other byte kept.
+     */
+    fun withFavorite(content: String, favorite: Boolean, today: LocalDate): String {
+        val next = when {
+            favorite && isFavorite(content) -> return content
+            favorite -> FrontmatterLines.set(content, FAVORITE_KEY, "true")
+            FrontmatterLines.get(content, FAVORITE_KEY) == null -> return content
+            else -> FrontmatterLines.remove(content, FAVORITE_KEY)
+        }
+        if (next == content || FrontmatterLines.get(next, "date_updated") == null) return next
+        return FrontmatterLines.set(next, "date_updated", VaultSchema.singleQuoted(today.toString()))
     }
 
     /**

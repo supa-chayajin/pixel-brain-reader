@@ -28,6 +28,8 @@ import androidx.compose.material.icons.automirrored.rounded.Article
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.MilitaryTech
@@ -49,6 +51,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -161,7 +164,28 @@ fun GamePageScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-    FormScaffold(title = page?.title ?: "Game", onBack = onBack, icon = Icons.Rounded.SportsEsports) {
+    FormScaffold(
+        title = page?.title ?: "Game",
+        onBack = onBack,
+        icon = Icons.Rounded.SportsEsports,
+        actions = {
+            // 13.5 (FV3): the heart, filled when the game is a favorite; shown but disabled on a
+            // read-only device (default 4).
+            if (page != null) {
+                IconToggleButton(
+                    checked = page.favorite,
+                    onCheckedChange = viewModel::setFavorite,
+                    shapes = IconButtonDefaults.toggleableShapes(),
+                    enabled = !state.readOnly
+                ) {
+                    Icon(
+                        if (page.favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        contentDescription = favoriteActionLabel(page.favorite)
+                    )
+                }
+            }
+        }
+    ) {
         if (page == null) {
             if (!state.loading) EmptyHint("This game page is gone: it was moved or deleted.")
             return@FormScaffold

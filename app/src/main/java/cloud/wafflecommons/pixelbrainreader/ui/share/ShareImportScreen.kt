@@ -80,6 +80,7 @@ import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.games.GameArt
 import cloud.wafflecommons.pixelbrainreader.data.games.GameMaps
 import cloud.wafflecommons.pixelbrainreader.data.games.GamePage
+import cloud.wafflecommons.pixelbrainreader.data.games.GameSessionController
 import cloud.wafflecommons.pixelbrainreader.data.games.GamesRepository
 import cloud.wafflecommons.pixelbrainreader.data.games.MapEditResult
 import cloud.wafflecommons.pixelbrainreader.data.games.MapOffer
@@ -136,7 +137,8 @@ class ShareImportViewModel @Inject constructor(
     private val errorExplainRepository: cloud.wafflecommons.pixelbrainreader.data.work.ErrorExplainRepository,
     private val games: GamesRepository,
     localAiManager: LocalAiManager,
-    private val pictures: GamePictureSource
+    private val pictures: GamePictureSource,
+    private val gameSessions: GameSessionController
 ) : ViewModel() {
 
     /** C8: hand a shared error to "Explain an error", which looks it up on arrival. */
@@ -218,6 +220,11 @@ class ShareImportViewModel @Inject constructor(
     /** Each game page's picture, by path (13.4, P1): the picker's rows show them; the initials until read. */
     val gameArts: StateFlow<Map<String, GameArt>> = _gameArts.asStateFlow()
 
+    private val _gameLastPlayed = MutableStateFlow<String?>(null)
+
+    /** The game played last (13.5, FV9): the picker's first row, by the session picker's own rule; null without one. */
+    val gameLastPlayed: StateFlow<String?> = _gameLastPlayed.asStateFlow()
+
     private val _addingMap = MutableStateFlow(false)
 
     /** A map is being written to a game's page. */
@@ -239,10 +246,21 @@ class ShareImportViewModel @Inject constructor(
             } catch (e: Exception) {
                 emptyList()
             }
+            // 13.5 (FV9): the game played last comes with the list, so the picker's order never moves
+            // under a finger; without it the list starts with the games being played.
+            _gameLastPlayed.value = if (pages.isEmpty()) null else lastPlayedPage()
             _gamePages.value = pages
             // The pictures are decoration, read once the list is there: the button never waits for them.
             _gameArts.value = pictures.artFor(pages)
         }
+    }
+
+    private suspend fun lastPlayedPage(): String? = try {
+        gameSessions.defaultPage()?.path
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
     }
 
     /** Adds [url] to [page]'s maps (its page read from disk, the address checked again). */
@@ -289,6 +307,7 @@ fun ShareImportScreen(
     val mapOffer by viewModel.mapOffer.collectAsStateWithLifecycle()
     val gamePages by viewModel.gamePages.collectAsStateWithLifecycle()
     val gameArts by viewModel.gameArts.collectAsStateWithLifecycle()
+    val gameLastPlayed by viewModel.gameLastPlayed.collectAsStateWithLifecycle()
     val addingMap by viewModel.addingMap.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -424,11 +443,12 @@ fun ShareImportScreen(
     }
     val offer = mapOffer
     if (pickingGame && offer != null) {
-        // 13.4 (P1): each game with its picture.
+        // 13.4 (P1): each game with its picture; 13.5 (FV9): the game played last first.
         GameChooserDialog(
             pages = gamePages,
             arts = gameArts,
             title = "Add the map to",
+            lastPlayed = gameLastPlayed,
             onPick = { page, _ ->
                 pickingGame = false
                 mapTarget = page.path
