@@ -260,18 +260,24 @@ private fun MoodVsHeartRateChartCard(moodHistory: List<LifeStatsMoodPoint>) {
     }
 }
 
-// --- 4. Mood summary (7d / 30d averages + best day) ---
+// --- 4. Mood summary (7d / 30d averages, each day first, + best day) ---
 @Composable
 private fun MoodSummaryCard(uiState: LifeStatsUiState) {
     val realDays = uiState.moodHistory.filter { it.score > 0f }
     val bestDay = realDays.maxByOrNull { it.score }
     StatsCard(title = "Mood", icon = Icons.Rounded.Mood, accent = ChartPalette.Calories) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(uiState.avgMood7DaysEmoji, style = MaterialTheme.typography.displaySmall)
+            // The 7-day face, or the one "no check-in" mark (13.5, MD15) when the week holds none.
+            val face = uiState.avgMood7DaysEmoji
+            if (face != null) {
+                Text(face, style = MaterialTheme.typography.displaySmall)
+            } else {
+                cloud.wafflecommons.pixelbrainreader.ui.mood.NoCheckInMark(40.dp)
+            }
             Spacer(Modifier.width(20.dp))
             Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
-                StatLine(Icons.Rounded.Mood, ChartPalette.Habits, "7-day average", String.format(java.util.Locale.US, "%.1f/5", uiState.avgMood7Days))
-                StatLine(Icons.Rounded.Mood, ChartPalette.Meditation, "30-day average", String.format(java.util.Locale.US, "%.1f/5", uiState.avgMood30Days))
+                StatLine(Icons.Rounded.Mood, ChartPalette.Habits, "7-day average", outOfFive(uiState.avgMood7Days))
+                StatLine(Icons.Rounded.Mood, ChartPalette.Meditation, "30-day average", outOfFive(uiState.avgMood30Days))
                 if (bestDay != null) {
                     StatLine(Icons.Rounded.Whatshot, SemanticPalette.Success, "Best day", "${bestDay.emoji} ${String.format(java.util.Locale.US, "%.1f", bestDay.score)}")
                 }
@@ -279,6 +285,10 @@ private fun MoodSummaryCard(uiState: LifeStatsUiState) {
         }
     }
 }
+
+/** "3.6/5", or "—" without a check-in in the span. */
+private fun outOfFive(average: Double?): String =
+    if (average == null) "—" else String.format(java.util.Locale.US, "%.1f/5", average)
 
 @Composable
 private fun StatLine(icon: ImageVector, tint: Color, label: String, value: String) {

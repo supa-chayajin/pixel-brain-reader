@@ -9,14 +9,15 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface MoodDao {
-    @Query("SELECT * FROM moods ORDER BY timestamp DESC")
+    // Newest first, and the later of two same-minute check-ins first (13.5, default 10).
+    @Query("SELECT * FROM moods ORDER BY timestamp DESC, position DESC")
     fun getAllMoods(): Flow<List<MoodEntity>>
 
-    @Query("SELECT * FROM moods WHERE date = :date ORDER BY timestamp DESC")
+    @Query("SELECT * FROM moods WHERE date = :date ORDER BY timestamp DESC, position DESC")
     fun getMood(date: String): Flow<List<MoodEntity>>
 
     /** Inclusive ISO-date range ("yyyy-MM-dd" sorts lexicographically). */
-    @Query("SELECT * FROM moods WHERE date BETWEEN :startDate AND :endDate ORDER BY timestamp DESC")
+    @Query("SELECT * FROM moods WHERE date BETWEEN :startDate AND :endDate ORDER BY timestamp DESC, position DESC")
     fun getMoodsBetween(startDate: String, endDate: String): Flow<List<MoodEntity>>
 
     @Query("SELECT * FROM moods")

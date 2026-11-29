@@ -122,7 +122,9 @@ fun DailyNoteScreen(
     shutdownViewModel: ShutdownViewModel = hiltViewModel(),
     focusViewModel: FocusViewModel = hiltViewModel(),
     gamesViewModel: DailyGamesViewModel = hiltViewModel(),
-    syncConflictViewModel: cloud.wafflecommons.pixelbrainreader.ui.sync.PendingConflictViewModel = hiltViewModel()
+    syncConflictViewModel: cloud.wafflecommons.pixelbrainreader.ui.sync.PendingConflictViewModel = hiltViewModel(),
+    /** The tag book the vitals' top tags are read through, the Mood tab's look (13.5, MD15). */
+    moodLook: cloud.wafflecommons.pixelbrainreader.ui.mood.MoodLookViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val shownSections by layoutViewModel.shown.collectAsStateWithLifecycle()
@@ -556,16 +558,23 @@ fun DailyNoteScreen(
                                     // Screen-share safe: no mood or health figures on screen.
                                     val hideHealth = visibility.hideHealth
                                     val recovery by recoveryViewModel.state.collectAsStateWithLifecycle()
+                                    // The day's top tags through the mapping (MD13, MD15): old names count as their tag.
+                                    val book by moodLook.book.collectAsStateWithLifecycle()
+                                    val topTags = remember(moodData, book) { book.topOf(moodData?.entries.orEmpty()) }
                                     DailyNoteHeader(
                                         emoji = if (hideHealth) null else moodData?.summary?.mainEmoji,
                                         lastUpdate = if (hideHealth) null else lastUpdate,
-                                        topDailyTags = if (hideHealth) emptyList() else state.topDailyTags,
+                                        topDailyTags = if (hideHealth) emptyList() else topTags,
                                         healthMetrics = if (hideHealth) null else state.healthMetrics,
                                         moodTrend = if (hideHealth) emptyList() else state.moodTrend,
                                         // Last night's verdict, on today's page only.
                                         recovery = recovery.readout?.verdict?.takeIf { !hideHealth && state.date == recovery.readout?.night?.date },
                                         // Beside another block, its top lines up with that block's.
-                                        verticalMargin = if (twoColumns) 0.dp else 8.dp
+                                        verticalMargin = if (twoColumns) 0.dp else 8.dp,
+                                        tagBook = book,
+                                        // The face opens the Mood tab (MD15); a hidden mood shows the hidden mark (MD18).
+                                        onOpenMood = cloud.wafflecommons.pixelbrainreader.ui.mood.LocalOpenMoodTab.current,
+                                        moodHidden = hideHealth
                                     )
                                 }
                             }

@@ -13,7 +13,9 @@ import cloud.wafflecommons.pixelbrainreader.data.local.entity.MoodEntity
 import cloud.wafflecommons.pixelbrainreader.data.local.preferences.GamificationPreferences
 import cloud.wafflecommons.pixelbrainreader.data.model.HabitConfig
 import cloud.wafflecommons.pixelbrainreader.data.model.HabitLogEntry
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodDays
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEmojiSet
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodMarks
 import cloud.wafflecommons.pixelbrainreader.data.repository.ChoreRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.HabitRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.HealthMetricsRepository
@@ -50,10 +52,12 @@ data class LifeStatsMoodPoint(
 @Immutable
 data class LifeStatsUiState(
     val moodHistory: List<LifeStatsMoodPoint> = emptyList(),
-    val avgMood7Days: Float = 0f,
-    /** The 7-day average's face in the device's mood emoji set; "∅" without a mood. */
-    val avgMood7DaysEmoji: String = NO_MOOD,
-    val avgMood30Days: Float = 0f,
+    /** Today and the 6 days before, each day first (13.5, MD16); null without a check-in. */
+    val avgMood7Days: Double? = null,
+    /** The 7-day average's face in the device's mood emoji set; null without a check-in. */
+    val avgMood7DaysEmoji: String? = null,
+    /** Today and the 29 days before, each day first; null without a check-in. */
+    val avgMood30Days: Double? = null,
     val avgHeartRate: Int = 0,
     val caloriesBurned: Int = 0,
 
@@ -124,7 +128,8 @@ class LifeStatsViewModel @Inject constructor(
         .flatMapLatest { today ->
             combine(
                 combine(
-                    moodRepository.getMoodsBetween(today.minusDays(30), today),
+                    // The 30 days the 30-day figure covers, today included (MD16: it read 31 before).
+                    moodRepository.getMoodsBetween(today.minusDays(LifeStatsMood.MONTH_DAYS - 1), today),
                     // Two years of logs so streaks continue across January 1st.
                     habitRepository.getLogsBetweenFlow(LocalDate.of(today.year - 1, 1, 1), LocalDate.of(today.year, 12, 31)),
                     habitRepository.getHabitConfigsFlow(),
@@ -184,10 +189,8 @@ class LifeStatsViewModel @Inject constructor(
     private fun buildState(inputs: Inputs, emojiSet: MoodEmojiSet): LifeStatsUiState {
         val today = inputs.today
 
-        // --- Mental Health (Mood) ---
-        val weekStart = today.minusDays(7).toString()
-        val avgMood7Days = inputs.moods.filter { it.date >= weekStart }.averageScore()
-        val avgMood30Days = inputs.moods.averageScore()
+        // --- Mental Health (Mood): each day first, over 7 and 30 days (MD16) ---
+        val moodFigures = LifeStatsMood.figures(inputs.moods, today)
         val moodsByDate = inputs.moods.groupBy { it.date }
 
         // --- Physical Health (7-day metrics) ---
@@ -239,9 +242,9 @@ class LifeStatsViewModel @Inject constructor(
 
         return LifeStatsUiState(
             moodHistory = moodHistoryLine,
-            avgMood7Days = avgMood7Days,
-            avgMood7DaysEmoji = moodEmoji(avgMood7Days.toDouble(), emojiSet),
-            avgMood30Days = avgMood30Days,
+            avgMood7Days = moodFigures.avg7,
+            avgMood7DaysEmoji = moodFigures.avg7?.let(emojiSet::forAverage),
+            avgMood30Days = moodFigures.avg30,
             avgHeartRate = if (hrDaysCount > 0) totalHrSum / hrDaysCount else 0,
             caloriesBurned = todayMetrics?.caloriesBurned?.toInt() ?: 0,
             activeMinutes7Days = activeMinHistory,
@@ -265,13 +268,26 @@ class LifeStatsViewModel @Inject constructor(
         )
     }
 
-    private fun List<MoodEntity>.averageScore(): Float =
-        if (isEmpty()) 0f else map { it.score }.average().toFloat()
-
-    /** A day (or an average) without a mood shows [NO_MOOD]; scores start at 1. */
+    /** A day without a mood shows the one "no check-in" mark ([MoodMarks.NO_CHECK_IN], MD15); scores start at 1. */
     private fun moodEmoji(avg: Double, emojiSet: MoodEmojiSet): String =
-        if (avg <= 0.0) NO_MOOD else emojiSet.forAverage(avg)
+        if (avg <= 0.0) MoodMarks.NO_CHECK_IN else emojiSet.forAverage(avg)
 }
 
-/** What a day without a mood shows in the Life Stats mood figures. */
-private const val NO_MOOD = "∅"
+/** Life Stats' 7-day and 30-day mood averages (13.5, MD16); null without a check-in in the span. */
+internal data class MoodFigures(val avg7: Double?, val avg30: Double?)
+
+/** Life Stats' mood figures, pure: each day first, so a day with many check-ins weighs what a day with one does. */
+internal object LifeStatsMood {
+
+    const val WEEK_DAYS = 7L
+    const val MONTH_DAYS = 30L
+
+    /** Each day first: the mean of the day averages of today and the 6 days before, and of today and the 29 before. */
+    fun figures(rows: List<MoodEntity>, today: LocalDate): MoodFigures {
+        val averages = MoodDays.averages(rows)
+        return MoodFigures(
+            avg7 = MoodDays.meanOfDays(averages, today.minusDays(WEEK_DAYS - 1), today),
+            avg30 = MoodDays.meanOfDays(averages, today.minusDays(MONTH_DAYS - 1), today)
+        )
+    }
+}

@@ -153,6 +153,21 @@ class UserPreferencesRepository @Inject constructor(
         }
     }
 
+    // --- What moves my mood (13.5, MD12): the patterns' window, device-only ---
+    private val KEY_MOOD_PATTERNS_MONTHS = intPreferencesKey("mood_patterns_months")
+
+    /** "What moves my mood"'s window (MD12): 3, 6 or 12 months, 6 until the owner picks another. Device-only. */
+    val moodPatternsMonths: Flow<Int> = setting {
+        cloud.wafflecommons.pixelbrainreader.data.mood.MoodPatterns.windowMonths(it[KEY_MOOD_PATTERNS_MONTHS])
+    }
+
+    /** Stores [months] as `MoodPatterns.windowMonths` reads it: 3, 6 or 12, anything else 6. */
+    suspend fun setMoodPatternsMonths(months: Int) {
+        context.dataStore.edit { preferences ->
+            preferences[KEY_MOOD_PATTERNS_MONTHS] = cloud.wafflecommons.pixelbrainreader.data.mood.MoodPatterns.windowMonths(months)
+        }
+    }
+
     // --- Hybrid search (R2, 12.20; the owner's D3, 2026-11-15) ---
     private val KEY_HYBRID_SEARCH = booleanPreferencesKey("hybrid_search")
 

@@ -346,6 +346,16 @@ fun MainScreen(
             restoreState = true
         }
     }
+    // 13.5 (MD15): Daily's mood face opens the Mood tab, as the bar does. Stable, so the static local never invalidates.
+    val openMoodTab: () -> Unit = remember(navController) {
+        {
+            navController.navigate(Screen.MoodTracker) {
+                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+    }
 
     // SAF launcher: export the whole vault as a ZIP to a user-picked location (outside the app).
     val vaultExportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -503,7 +513,11 @@ fun MainScreen(
     // and behind it — no reserved dark strip. (Content behind the bar is accepted.)
     // On a wide window the rail stands beside the content instead, and the screens
     // learn through LocalNavRail that no bar covers their bottom.
-    CompositionLocalProvider(LocalNavRail provides railVisible, LocalOpenTabEmblem provides openEmblem) {
+    CompositionLocalProvider(
+        LocalNavRail provides railVisible,
+        LocalOpenTabEmblem provides openEmblem,
+        cloud.wafflecommons.pixelbrainreader.ui.mood.LocalOpenMoodTab provides openMoodTab
+    ) {
     Box(modifier = Modifier.fillMaxSize()) {
       Row(modifier = Modifier.fillMaxSize()) {
         if (railVisible) {
@@ -1130,7 +1144,10 @@ fun MainScreen(
             }
             
             composable(Screen.MoodTracker) {
-                cloud.wafflecommons.pixelbrainreader.ui.mood.MoodHistoryScreen()
+                // 13.5: the tab's tune action opens Settings › Life OS › Moods.
+                cloud.wafflecommons.pixelbrainreader.ui.mood.MoodHistoryScreen(
+                    onOpenMoodSettings = { navController.navigate("mood_tags") }
+                )
             }
             
             composable(Screen.Stats) {

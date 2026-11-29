@@ -54,3 +54,8 @@ object MoodEmojiSets {
     /** The set saved under [id]. None saved yet, or an id this version doesn't know: the default. */
     fun byId(id: String?): MoodEmojiSet = ALL.firstOrNull { it.id == id } ?: DEFAULT
 }
+
+/** The one "no check-in" mark for text (MD15): the Glance widgets and the label fallbacks. Compose draws NoCheckInMark. */
+object MoodMarks {
+    const val NO_CHECK_IN = "○"
+}

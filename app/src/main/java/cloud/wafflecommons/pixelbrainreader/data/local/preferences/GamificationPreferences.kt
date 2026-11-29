@@ -10,6 +10,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import cloud.wafflecommons.pixelbrainreader.data.gamification.Attribute
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEmojiSet
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEmojiSets
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodScoreWords
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -36,6 +37,8 @@ class GamificationPreferences @Inject constructor(
         val LAST_HEALTH_SYNERGY_APPLIED_DATE = stringPreferencesKey("last_health_synergy_applied_date")
         /** The id of the mood emoji set this device shows (replaced the never-read per-score "mood_emoji_mapping"). */
         val MOOD_EMOJI_SET = stringPreferencesKey("mood_emoji_set")
+        /** The owner's words for the five scores (13.5, MD14), a JSON array, score 1 to 5. Device-only, with the faces. */
+        val MOOD_SCORE_WORDS = stringPreferencesKey("mood_score_words")
     }
 
     val stepTargetFlow: Flow<Int> = context.gamificationDataStore.data.map { preferences ->
@@ -74,6 +77,16 @@ class GamificationPreferences @Inject constructor(
         .catch { e -> if (e is IOException) emit(MoodEmojiSets.DEFAULT) else throw e }
         .distinctUntilChanged()
 
+    /**
+     * The words this device shows for the five scores ([MoodScoreWords]): the defaults (Awful, Bad,
+     * Okay, Good, Great) until the owner types others, or when the store can't be read. Kept with
+     * the faces, so a read-only device can change them too (default 15).
+     */
+    val moodScoreWordsFlow: Flow<MoodScoreWords> = context.gamificationDataStore.data
+        .map { preferences -> MoodScoreWords.decode(preferences[Keys.MOOD_SCORE_WORDS]) }
+        .catch { e -> if (e is IOException) emit(MoodScoreWords.DEFAULT) else throw e }
+        .distinctUntilChanged()
+
     suspend fun setStepTarget(target: Int) {
         context.gamificationDataStore.edit { preferences ->
             preferences[Keys.STEP_TARGET] = target
@@ -102,6 +115,19 @@ class GamificationPreferences @Inject constructor(
     suspend fun setMoodEmojiSet(id: String) {
         context.gamificationDataStore.edit { preferences ->
             preferences[Keys.MOOD_EMOJI_SET] = MoodEmojiSets.byId(id).id
+        }
+    }
+
+    suspend fun setMoodScoreWords(words: MoodScoreWords) {
+        context.gamificationDataStore.edit { preferences ->
+            preferences[Keys.MOOD_SCORE_WORDS] = MoodScoreWords.encode(words)
+        }
+    }
+
+    /** Back to the default words: the key is removed. */
+    suspend fun resetMoodScoreWords() {
+        context.gamificationDataStore.edit { preferences ->
+            preferences.remove(Keys.MOOD_SCORE_WORDS)
         }
     }
 }

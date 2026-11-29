@@ -4,6 +4,7 @@ import cloud.wafflecommons.pixelbrainreader.data.modes.ContextMode
 import android.content.Context
 import cloud.wafflecommons.pixelbrainreader.data.model.HabitStatus
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEmojiSets
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodMarks
 import cloud.wafflecommons.pixelbrainreader.di.WidgetEntryPoint
 import cloud.wafflecommons.pixelbrainreader.domain.lifeos.HabitScheduler
 import dagger.hilt.android.EntryPointAccessors
@@ -171,7 +172,8 @@ object WidgetLiveData {
 
     /**
      * Today's mood summary (main emoji + entry count) and the faces of the device's emoji set;
-     * no summary while screen-share safe is on.
+     * no summary while screen-share safe is on. Without a check-in: the one "no check-in" mark
+     * ([MoodMarks.NO_CHECK_IN], 13.5, MD15).
      */
     suspend fun moodToday(context: Context): WidgetMood {
         return try {
@@ -179,7 +181,7 @@ object WidgetLiveData {
             val faces = (ep.gamificationPreferences().moodEmojiSetFlow.firstOrNull() ?: MoodEmojiSets.DEFAULT).faces
             if (ep.modesRepository().currentVisibility().hideHealth) return WidgetMood("🙈", 0, hidden = true, faces = faces)
             val daily = ep.moodRepository().getDailyMood(LocalDate.now()).firstOrNull()
-            WidgetMood(daily?.summary?.mainEmoji ?: "🫥", daily?.entries?.size ?: 0, faces = faces)
-        } catch (e: CancellationException) { throw e } catch (e: Exception) { WidgetMood("🫥", 0) }
+            WidgetMood(daily?.summary?.mainEmoji ?: MoodMarks.NO_CHECK_IN, daily?.entries?.size ?: 0, faces = faces)
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { WidgetMood(MoodMarks.NO_CHECK_IN, 0) }
     }
 }

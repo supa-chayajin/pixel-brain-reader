@@ -96,8 +96,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import cloud.wafflecommons.pixelbrainreader.data.repository.MoodEntry
 import cloud.wafflecommons.pixelbrainreader.data.utils.FrontmatterManager
+import cloud.wafflecommons.pixelbrainreader.data.vault.VaultSchema
 import cloud.wafflecommons.pixelbrainreader.ui.journal.DailyNoteHeader
 import cloud.wafflecommons.pixelbrainreader.ui.mood.MoodViewModel
 import cloud.wafflecommons.pixelbrainreader.ui.utils.ObsidianCalloutPlugin
@@ -115,8 +115,28 @@ import io.noties.markwon.image.ImagesPlugin
 import io.noties.markwon.linkify.LinkifyPlugin
 import java.time.LocalDate
 
-/** Daily notes are named after their date (`2026-09-10.md`). */
-private val DAILY_NOTE_FILE_NAME = Regex("\\d{4}-\\d{2}-\\d{2}\\.md")
+/**
+ * The reader's mood header (13.5, MD15, MD18): only above a daily note (`10_Journal/yyyy-MM-dd.md`,
+ * never a worklog or another dated name), only with that day's own mood, never under screen-share
+ * safe. Pure.
+ */
+internal object ReaderMoodHeader {
+
+    private const val JOURNAL = "10_Journal/"
+    private const val NOTE_EXTENSION = ".md"
+
+    /** The day a daily note holds, else null (a worklog or any other dated name). */
+    fun dayOf(path: String?): LocalDate? {
+        if (path == null || !VaultSchema.isDailyNote(path)) return null
+        return runCatching { LocalDate.parse(path.removePrefix(JOURNAL).removeSuffix(NOTE_EXTENSION)) }.getOrNull()
+    }
+
+    /** A daily note, outside screen-share safe, whose loaded mood ([loadedDate], `DailyMoodData.date`) is its own day's. */
+    fun shows(path: String?, hideHealth: Boolean, loadedDate: String?): Boolean {
+        if (hideHealth || loadedDate == null) return false
+        return dayOf(path)?.toString() == loadedDate
+    }
+}
 
 /** How many recent editor emissions are remembered to recognize their delayed echo. */
 private const val MAX_TRACKED_EDITS = 32
@@ -167,7 +187,11 @@ fun FileDetailPane(
     /** "Ask this note" (K2, 12.20): Chat on this note alone; null where it can't be asked. */
     onAskNote: (() -> Unit)? = null,
     /** What the last sync did to this note, which its history opens on (K3, D4); null if nothing. */
-    lastSync: cloud.wafflecommons.pixelbrainreader.data.sync.SyncChange? = null
+    lastSync: cloud.wafflecommons.pixelbrainreader.data.sync.SyncChange? = null,
+    /** Screen-share safe hides the daily note's mood header (13.5, MD18). */
+    modesViewModel: cloud.wafflecommons.pixelbrainreader.ui.modes.ModesViewModel = hiltViewModel(),
+    /** The tag book the header's top tags are read through (13.5, MD13, MD15). */
+    moodLook: cloud.wafflecommons.pixelbrainreader.ui.mood.MoodLookViewModel = hiltViewModel()
 ) {
     var showTimeMachine by rememberSaveable { mutableStateOf(false) }
     var showConnections by rememberSaveable { mutableStateOf(false) }
@@ -358,22 +382,19 @@ fun FileDetailPane(
                             }
                         }
                         content != null -> {
-                            val isDailyNote = fileName?.matches(DAILY_NOTE_FILE_NAME) ?: false
-
-                            // Load mood data if it's a daily note
-                            LaunchedEffect(fileName) {
-                                if (isDailyNote) {
-                                    try {
-                                        val dateStr = fileName.substringBefore(".md")
-                                        val date = LocalDate.parse(dateStr)
-                                        moodViewModel.loadMood(date)
-                                    } catch (e: Exception) {
-                                        // Ignore parse errors for non-conforming files
-                                    }
-                                }
-                            }
-
+                            // Only a daily note has a mood header (MD15): a worklog named by its date doesn't.
+                            val noteDay = remember(filePath) { ReaderMoodHeader.dayOf(filePath) }
                             val moodState by moodViewModel.uiState.collectAsStateWithLifecycle()
+                            // The note's day, loaded when the note opens and again if the shared model moved
+                            // away from it (its midnight rule moves a "today" it holds to the new day).
+                            LaunchedEffect(noteDay, moodState.selectedDate) {
+                                if (noteDay != null && moodState.selectedDate != noteDay) moodViewModel.loadMood(noteDay)
+                            }
+                            val visibility by modesViewModel.visibility.collectAsStateWithLifecycle()
+                            val moodBook by moodLook.book.collectAsStateWithLifecycle()
+                            // The header shows that day's own mood only (the model keeps the previous day's data until
+                            // the new day's first emission), and never under screen-share safe (MD18).
+                            val moodHeaderShown = ReaderMoodHeader.shows(filePath, visibility.hideHealth, moodState.moodData?.date)
 
                             val tabletop = cloud.wafflecommons.pixelbrainreader.ui.utils.rememberTabletop()
                             @OptIn(ExperimentalLayoutApi::class)
@@ -472,23 +493,17 @@ fun FileDetailPane(
                                             .centeredMaxWidth(ReadingMaxWidth)
                                     ) {
                                         val moodData = moodState.moodData
-                                        if (isDailyNote && moodData != null) {
-                                            val topDailyTags = remember(moodData) {
-                                                moodData.entries.flatMap { entry: MoodEntry -> entry.activities }
-                                                    .groupingBy { it }
-                                                    .eachCount()
-                                                    .entries
-                                                    .sortedByDescending { it.value }
-                                                    .take(5)
-                                                    .map { it.key }
-                                            }
+                                        if (moodHeaderShown && moodData != null) {
+                                            // The day's top tags through the mapping: old names count as their tag.
+                                            val topDailyTags = remember(moodData, moodBook) { moodBook.topOf(moodData.entries) }
                                             val lastUpdate = remember(moodData) { moodData.entries.firstOrNull()?.time }
 
                                             DailyNoteHeader(
                                                 emoji = moodData.summary.mainEmoji,
                                                 lastUpdate = lastUpdate,
                                                 topDailyTags = topDailyTags,
-                                                modifier = Modifier.padding(top = 16.dp)
+                                                modifier = Modifier.padding(top = 16.dp),
+                                                tagBook = moodBook
                                             )
                                             HorizontalDivider(
                                                 modifier = Modifier.padding(vertical = 8.dp),
@@ -500,7 +515,7 @@ fun FileDetailPane(
 
                                         if (parsed.metadata.isNotEmpty() || parsed.tags.isNotEmpty()) {
                                             MetadataHeader(parsed.metadata, parsed.tags)
-                                        } else if (!isDailyNote) {
+                                        } else if (!moodHeaderShown) {
                                             Spacer(Modifier.height(16.dp))
                                         }
 

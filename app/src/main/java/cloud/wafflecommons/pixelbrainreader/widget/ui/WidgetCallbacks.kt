@@ -64,15 +64,11 @@ class MoodLogCallback : ActionCallback {
         val now = LocalTime.now()
         val time = String.format(Locale.ROOT, "%02d:%02d", now.hour, now.minute) // ROOT: persisted key, must stay ASCII
         runWidgetAction(context, refreshLive = { MoodWidget().updateAll(context) }) {
-            // Skip an accidental same-minute, same-score double tap (and its double XP) — multiple
-            // genuinely different check-ins a day are still allowed.
-            val dup = ep.moodRepository().getDailyMood(today).firstOrNull()
-                ?.entries?.any { it.time == time && it.score == score } == true
-            if (!dup) {
-                ep.moodRepository().addEntry(
-                    today,
-                    MoodEntry(time = time, score = score, label = moodLabel(score), activities = emptyList(), note = null)
-                )
+            // An accidental same-minute, same-score double tap (two taps racing included) is written
+            // once and earns once: the repository checks the day's file under its write lock.
+            // Genuinely different check-ins a day are still allowed.
+            val entry = MoodEntry(time = time, score = score, label = moodLabel(score), activities = emptyList(), note = null)
+            if (ep.moodRepository().addEntryUnlessRepeated(today, entry)) {
                 runCatching { ep.grantXpUseCase().execute("mood_widget", XpActionType.MOOD_LOGGED) }
             }
         }

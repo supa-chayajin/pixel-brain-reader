@@ -25,7 +25,7 @@ class MoodTagIconsTest {
         val expected = mapOf(
             "Coding" to "code", "Working" to "work_history", "Gaming" to "sports_esports",
             "Chilling" to "beach_access", "Solo" to "person", "Family" to "family_restroom",
-            "Friends" to "groups", "Home" to "home", "Work" to "home_work", "CDS" to "work",
+            "Friends" to "groups", "Home" to "home", "Work" to "home_work",
             "Out" to "nature_people"
         )
         assertEquals(MoodTagRepository.DEFAULT_TAGS.toSet(), expected.keys)

@@ -35,6 +35,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -65,6 +66,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
+import java.util.Locale
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Card
@@ -267,36 +269,60 @@ fun FolderPickerDialog(folders: List<String>, onPick: (String) -> Unit, onDismis
     )
 }
 
-/** Material 3 time picker in a dialog; returns "HH:mm". */
+/**
+ * Material 3 time picker in a dialog; returns "HH:mm". [latest] ("HH:mm", 13.5, MD17): no later
+ * time can be confirmed (OK is off, and a line says why), so a check-in today is never in the future.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PickTimeDialog(initial: String, onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
+fun PickTimeDialog(initial: String, onConfirm: (String) -> Unit, onDismiss: () -> Unit, latest: String? = null) {
     val parts = initial.split(":")
     val state = rememberTimePickerState(
         initialHour = parts.getOrNull(0)?.toIntOrNull() ?: 9,
         initialMinute = parts.getOrNull(1)?.toIntOrNull() ?: 0,
         is24Hour = true
     )
+    val picked = String.format(Locale.ROOT, "%02d:%02d", state.hour, state.minute)
+    val tooLate = latest != null && picked > latest
     BasicAlertDialog(onDismissRequest = onDismiss) {
         Surface(shape = MaterialTheme.shapes.extraLarge, tonalElevation = 6.dp, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
             Column(modifier = Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("Select time", style = MaterialTheme.typography.labelLarge, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(20.dp))
                 TimePicker(state = state)
+                if (tooLate) {
+                    Text(
+                        "That time hasn't come yet",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) { Text("Cancel") }
-                    TextButton(onClick = { onConfirm("%02d:%02d".format(state.hour, state.minute)) }, shapes = ButtonDefaults.shapes()) { Text("OK") }
+                    TextButton(onClick = { onConfirm(picked) }, enabled = !tooLate, shapes = ButtonDefaults.shapes()) { Text("OK") }
                 }
             }
         }
     }
 }
 
-/** A single date. Material's picker works in UTC milliseconds; this returns a LocalDate. */
+/**
+ * A single date. Material's picker works in UTC milliseconds; this returns a LocalDate. [latest]
+ * (13.5, MD17): no later day can be picked.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PickDateDialog(initial: LocalDate?, onConfirm: (LocalDate) -> Unit, onDismiss: () -> Unit) {
-    val state = rememberDatePickerState(initialSelectedDateMillis = initial?.toUtcMillis())
+fun PickDateDialog(initial: LocalDate?, onConfirm: (LocalDate) -> Unit, onDismiss: () -> Unit, latest: LocalDate? = null) {
+    val selectableDates = remember(latest) {
+        object : SelectableDates {
+            override fun isSelectableDate(utcTimeMillis: Long): Boolean =
+                latest == null || !utcTimeMillis.utcMillisToLocalDate().isAfter(latest)
+
+            override fun isSelectableYear(year: Int): Boolean = latest == null || year <= latest.year
+        }
+    }
+    val state = rememberDatePickerState(initialSelectedDateMillis = initial?.toUtcMillis(), selectableDates = selectableDates)
     DatePickerDialog(
         onDismissRequest = onDismiss,
         confirmButton = {

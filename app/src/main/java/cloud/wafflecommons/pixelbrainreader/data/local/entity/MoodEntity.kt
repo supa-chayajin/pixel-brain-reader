@@ -1,21 +1,34 @@
 package cloud.wafflecommons.pixelbrainreader.data.local.entity
 
 import androidx.room.Entity
-import androidx.room.PrimaryKey
 import androidx.room.Index
 
+/**
+ * One check-in of a day's mood file (13.5, MD5): keyed by its day and its entry, so two check-ins
+ * in the same minute are two rows. Rows are made only by `data/mood/MoodRows.of`, from the vault's
+ * day file (the source of truth). The first seven parameters keep their order.
+ */
 @Entity(
     tableName = "moods",
+    primaryKeys = ["date", "entryKey"],
     indices = [
         Index(value = ["date"])
     ]
 )
 data class MoodEntity(
-    @PrimaryKey val timestamp: Long, // Epoch Millis
+    /** Epoch ms of date + time, system zone: ordering only (no longer the key). */
+    val timestamp: Long,
     val date: String, // ISO Date "yyyy-MM-dd"
     val time: String, // "HH:mm"
     val score: Int,
     val label: String,
-    val activities: String, // Comma separated list
-    val note: String?
+    /** The check-in's tags, joined by `MoodRows.TAG_SEPARATOR`. */
+    val activities: String,
+    val note: String?,
+    /** The entry's id when it is valid and first seen in its day, else "#<index in the file>". */
+    val entryKey: String = "",
+    /** The entry's id, only when it is this row's key; null for an id-less, invalid or repeated one. */
+    val entryId: String? = null,
+    /** The entry's index in its day file. */
+    val position: Int = 0
 )

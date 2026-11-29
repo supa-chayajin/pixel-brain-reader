@@ -2,6 +2,8 @@ package cloud.wafflecommons.pixelbrainreader.data.repository
 
 import android.util.Log
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodTagAliases
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodTagBook
 import cloud.wafflecommons.pixelbrainreader.data.sync.VaultPushScheduler
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -12,7 +14,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -43,28 +44,34 @@ enum class MoodTagCategory(val key: String) {
     }
 }
 
+/** What a tag edit did (13.5). */
+enum class MoodTagEdit { SAVED, UNCHANGED, REFUSED }
+
 /**
- * On-disk shape of the mood-tag config file. [icons] (tag → icon key, 12.7.0) and [categories]
- * (tag → category key, 12.19) sit NEXT TO the unchanged [tags] list instead of turning it into
- * objects: an older app version still reads the list (it ignores unknown keys) rather than failing
- * to parse it and seeding the defaults. A tag without an entry shows its default icon and the guess
- * from it; with nothing picked the file is exactly the old one.
+ * On-disk shape of the mood-tag config file. [icons] (tag → icon key, 12.7.0), [categories]
+ * (tag → category key, 12.19) and [aliases] (old name → name, 13.5, MD13) sit NEXT TO the unchanged
+ * [tags] list instead of turning it into objects: an older app version still reads the list (it
+ * ignores unknown keys) rather than failing to parse it and seeding the defaults. A tag without an
+ * entry shows its default icon and the guess from it; an empty map is omitted, so with nothing
+ * picked and nothing mapped the file is exactly the old one.
  */
 @Serializable
 private data class MoodTagsDto(
     val tags: List<String> = emptyList(),
     val icons: Map<String, String> = emptyMap(),
-    val categories: Map<String, String> = emptyMap()
+    val categories: Map<String, String> = emptyMap(),
+    val aliases: Map<String, String> = emptyMap()
 )
 
 /**
- * Canonical list of activity tags offered when logging a mood, each with its icon.
+ * Canonical list of activity tags offered when logging a mood, each with its icon, and the mapping
+ * of old names (13.5, MD13: `aliases`, read through [MoodTagBook]).
  *
  * Local-first: the source of truth is a single JSON file in the vault
  * ([TAGS_PATH]), so the list syncs across devices via git just like notes and mood
  * entries. Room is not involved — tags are a small, user-authored config, not derived
  * state. Historical [MoodEntity] rows keep whatever tags they were saved with; editing
- * this list only changes what is *offered* going forward.
+ * this list only changes what is *offered* going forward, and the mapping how past names read.
  *
  * On the very first run (no file yet) the in-memory list falls back to
  * [DEFAULT_TAGS]; nothing is written until the user makes an edit, so merely opening
@@ -88,8 +95,16 @@ class MoodTagRepository @Inject constructor(
     /** Reactive canonical tag list. Observed by the check-in sheet and the settings page. */
     val tags: StateFlow<List<MoodTag>> = _tags.asStateFlow()
 
+    private val _aliases = MutableStateFlow<Map<String, String>>(emptyMap())
+
+    /** The mapping of old names (old name → name, 13.5). Consumers that need both: `combine(tags, aliases, ::MoodTagBook)`. */
+    val aliases: StateFlow<Map<String, String>> = _aliases.asStateFlow()
+
     @Volatile
     private var loaded = false
+
+    /** The list and the mapping as this process knows them now. */
+    fun book(): MoodTagBook = MoodTagBook(_tags.value, _aliases.value)
 
     /**
      * Loads the tag list from the vault, seeding the in-memory list with [DEFAULT_TAGS]
@@ -119,57 +134,60 @@ class MoodTagRepository @Inject constructor(
 
     /** Caller holds [ioMutex]. */
     private suspend fun loadFromDisk() {
-        val parsed: List<MoodTag>? = try {
+        val parsed: MoodTagBook? = try {
             fileRepository.readFile(TAGS_PATH)
                 ?.takeIf { it.isNotBlank() }
-                ?.let { json.decodeFromString<MoodTagsDto>(it).toTags() }
+                ?.let { json.decodeFromString(MoodTagsDto.serializer(), it).toBook() }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             if (loaded) {
-                // A reload (after a sync) that can't read the file keeps the list already shown, so
-                // the next edit can't write the defaults over the user's tags.
-                Log.w(TAG, "Failed to re-read mood tags; keeping the current list", e)
+                // A reload (after a sync) that can't read the file keeps the list already shown.
+                Log.w(TAG, "Failed to re-read mood tags; keeping the current list: ${e.javaClass.simpleName}")
                 return
             }
-            Log.w(TAG, "Failed to read mood tags; falling back to defaults", e)
+            Log.w(TAG, "Failed to read mood tags; falling back to defaults: ${e.javaClass.simpleName}")
             null
         }
-        // parsed == null ⇒ no saved file; parsed == [] ⇒ user cleared the list (kept).
-        _tags.value = parsed ?: defaultTags()
+        // parsed == null ⇒ no saved file; parsed with [] ⇒ user cleared the list (kept).
+        val book = parsed ?: MoodTagBook(defaultTags())
+        _tags.value = book.tags
+        _aliases.value = book.aliases
         loaded = true
     }
 
     /**
      * Appends a new tag (trimmed, case-insensitively de-duplicated), with [icon] if one was picked and
-     * its [category] key (12.19: chosen when it's added). No-op if blank/duplicate.
+     * its [category] key (12.19: chosen when it's added). No-op if blank/duplicate. A name that is an
+     * old name of the mapping is brought back: its alias goes (13.5).
      */
     suspend fun addTag(raw: String, icon: String? = null, category: String? = null) {
         val name = raw.trim()
         if (name.isBlank()) return
         ensureLoaded()
-        update { current ->
-            if (current.any { it.name.equals(name, ignoreCase = true) }) current
-            else current + MoodTag(name, icon.orNullIfBlank(), category.orNullIfBlank())
-        }
+        update { book -> MoodTagAliases.added(book, MoodTag(name, icon.orNullIfBlank(), category.orNullIfBlank())) }
     }
 
-    /** Removes a tag (and its icon) from the offered list. Historical mood entries are untouched. */
+    /**
+     * Removes a tag (and its icon) from the offered list. Historical mood entries are untouched, and
+     * so is the mapping: names mapped to a removed tag show as old names again.
+     */
     suspend fun removeTag(name: String) {
         ensureLoaded()
-        update { current ->
-            if (current.any { it.name == name }) current.filterNot { it.name == name } else current
+        update { book ->
+            if (book.tags.any { it.name == name }) book.copy(tags = book.tags.filterNot { it.name == name }) else book
         }
     }
 
     /** Moves the tag at [from] to index [to], preserving the rest of the order. */
     suspend fun moveTag(from: Int, to: Int) {
         ensureLoaded()
-        update { current ->
+        update { book ->
+            val current = book.tags
             if (from !in current.indices || to !in current.indices || from == to) {
-                current
+                book
             } else {
-                current.toMutableList().apply { add(to, removeAt(from)) }
+                book.copy(tags = current.toMutableList().apply { add(to, removeAt(from)) })
             }
         }
     }
@@ -178,56 +196,125 @@ class MoodTagRepository @Inject constructor(
     suspend fun setIcon(name: String, icon: String?) {
         ensureLoaded()
         val chosen = icon.orNullIfBlank()
-        update { current ->
-            current.map { if (it.name == name) it.copy(icon = chosen) else it }
-        }
+        update { book -> book.copy(tags = book.tags.map { if (it.name == name) it.copy(icon = chosen) else it }) }
     }
 
     /** Sets the category of the tag [name] (a [MoodTagCategory] key); null brings back the guess from its icon. */
     suspend fun setCategory(name: String, category: String?) {
         ensureLoaded()
         val chosen = category.orNullIfBlank()
-        update { current ->
-            current.map { if (it.name == name) it.copy(category = chosen) else it }
-        }
+        update { book -> book.copy(tags = book.tags.map { if (it.name == name) it.copy(category = chosen) else it }) }
     }
 
     /**
-     * Atomic read-modify-write: [transform] runs on the current list **inside** the mutex so
-     * concurrent edits can't clobber each other (a rapid add/remove/reorder burst is serialized,
-     * not raced). A no-op transform (returns an equal list) skips the write entirely. The in-memory
-     * flow is updated first so the UI reacts instantly; the git push is batched in the background.
-     * A read-only device changes nothing, not even the list on screen.
+     * Renames the tag [name] to [newName] in its place (MD13): past check-ins keep their names and
+     * read as the new one through the mapping. [shownIconKey]: the icon the tag shows now
+     * (MoodTagSettingsLists.shownIconKey), stored when it has none.
      */
-    private suspend fun update(transform: (List<MoodTag>) -> List<MoodTag>) {
-        if (VaultWriteGate.refuses()) return
-        withContext(Dispatchers.IO) {
+    suspend fun rename(name: String, newName: String, shownIconKey: String?): MoodTagEdit {
+        ensureLoaded()
+        return update { book -> MoodTagAliases.renamed(book, name, newName, shownIconKey) }
+    }
+
+    /** Merges the tag [name] into the tag [into]: its check-ins read as [into], its icon and category go. */
+    suspend fun merge(name: String, into: String): MoodTagEdit {
+        ensureLoaded()
+        return update { book -> MoodTagAliases.merged(book, name, into) }
+    }
+
+    /** Maps the old name [oldName] (not a current tag) to the tag [into]; a second map replaces the first. */
+    suspend fun mapOldName(oldName: String, into: String): MoodTagEdit {
+        ensureLoaded()
+        return update { book -> MoodTagAliases.mapped(book, oldName, into) }
+    }
+
+    /** Brings the old name [oldName] back to the list, at its end, with [category] (a [MoodTagCategory] key). */
+    suspend fun bringBack(oldName: String, category: String?): MoodTagEdit {
+        ensureLoaded()
+        return update { book -> MoodTagAliases.broughtBack(book, oldName, category) }
+    }
+
+    /**
+     * Atomic read-modify-write under [ioMutex], from the file as it is on disk NOW (a sync may have
+     * changed it since the last read, and a reload may have failed): a parsed file is the base, and
+     * the screens take it at once; an absent or blank one leaves the list already known (the seeds
+     * until the first edit); an unreadable one is moved aside before anything is written over it
+     * (nothing written when it can't be), the last list read as the base. A refused or no-op
+     * [transform] writes nothing. A failed write changes nothing on screen; a written one updates the
+     * screens and requests a push (batched in the background). A read-only device changes nothing,
+     * not even the list on screen.
+     */
+    private suspend fun update(transform: (MoodTagBook) -> MoodTagBook?): MoodTagEdit {
+        if (VaultWriteGate.refuses()) return MoodTagEdit.REFUSED
+        return withContext(Dispatchers.IO) {
             ioMutex.withLock {
-                val current = _tags.value
-                val next = transform(current)
-                if (next == current) return@withLock
-                _tags.value = next
+                val onDisk = readForEdit() ?: return@withLock MoodTagEdit.REFUSED
+                val base = when (onDisk) {
+                    is OnDisk.Parsed -> onDisk.book.also {
+                        _tags.value = it.tags
+                        _aliases.value = it.aliases
+                    }
+                    OnDisk.Absent, OnDisk.Unreadable -> book()
+                }
+                loaded = true
+                val next = transform(base) ?: return@withLock MoodTagEdit.REFUSED
+                if (next == base) return@withLock MoodTagEdit.UNCHANGED
+                if (onDisk == OnDisk.Unreadable && fileRepository.moveAsideCorrupt(TAGS_PATH) == null) {
+                    Log.w(TAG, "An unreadable mood tag file couldn't be moved aside; nothing written")
+                    return@withLock MoodTagEdit.REFUSED
+                }
                 try {
-                    fileRepository.saveFileLocally(TAGS_PATH, json.encodeToString(next.toDto()))
+                    fileRepository.saveFileLocally(TAGS_PATH, json.encodeToString(MoodTagsDto.serializer(), next.toDto()))
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    Log.e(TAG, "Failed to write mood tags to vault", e)
-                    return@withLock
+                    Log.e(TAG, "Failed to write mood tags to vault: ${e.javaClass.simpleName}")
+                    return@withLock MoodTagEdit.REFUSED
                 }
+                _tags.value = next.tags
+                _aliases.value = next.aliases
                 pushScheduler.requestPush()
+                MoodTagEdit.SAVED
             }
         }
     }
 
-    private fun MoodTagsDto.toTags(): List<MoodTag> =
-        tags.distinct().map { name -> MoodTag(name, icons[name].orNullIfBlank(), categories[name].orNullIfBlank()) }
+    /** What the tag file holds now; null when it couldn't even be read (nothing is written then). Caller holds [ioMutex]. */
+    private suspend fun readForEdit(): OnDisk? {
+        val content = try {
+            fileRepository.readFile(TAGS_PATH)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to read mood tags before an edit: ${e.javaClass.simpleName}")
+            return null
+        }
+        if (content.isNullOrBlank()) return OnDisk.Absent
+        return try {
+            OnDisk.Parsed(json.decodeFromString(MoodTagsDto.serializer(), content).toBook())
+        } catch (e: Exception) {
+            Log.w(TAG, "The mood tag file doesn't parse: ${e.javaClass.simpleName}")
+            OnDisk.Unreadable
+        }
+    }
+
+    private sealed interface OnDisk {
+        data class Parsed(val book: MoodTagBook) : OnDisk
+        data object Absent : OnDisk
+        data object Unreadable : OnDisk
+    }
+
+    private fun MoodTagsDto.toBook(): MoodTagBook = MoodTagBook(
+        tags = tags.distinct().map { name -> MoodTag(name, icons[name].orNullIfBlank(), categories[name].orNullIfBlank()) },
+        aliases = aliases.filter { (oldName, name) -> oldName.isNotBlank() && name.isNotBlank() }
+    )
 
     /** Icons and categories follow the tag order, so a reorder rewrites the file in the same order. */
-    private fun List<MoodTag>.toDto(): MoodTagsDto = MoodTagsDto(
-        tags = map { it.name },
-        icons = mapNotNull { tag -> tag.icon?.let { tag.name to it } }.toMap(),
-        categories = mapNotNull { tag -> tag.category?.let { tag.name to it } }.toMap()
+    private fun MoodTagBook.toDto(): MoodTagsDto = MoodTagsDto(
+        tags = tags.map { it.name },
+        icons = tags.mapNotNull { tag -> tag.icon?.let { tag.name to it } }.toMap(),
+        categories = tags.mapNotNull { tag -> tag.category?.let { tag.name to it } }.toMap(),
+        aliases = aliases
     )
 
     private fun String?.orNullIfBlank(): String? = this?.trim()?.takeIf { it.isNotEmpty() }
@@ -240,7 +327,7 @@ class MoodTagRepository @Inject constructor(
         val DEFAULT_TAGS: List<String> = listOf(
             "Coding", "Working", "Gaming", "Chilling",
             "Solo", "Family", "Friends",
-            "Home", "Work", "CDS", "Out"
+            "Home", "Work", "Out"
         )
 
         private fun defaultTags(): List<MoodTag> = DEFAULT_TAGS.map { MoodTag(it) }

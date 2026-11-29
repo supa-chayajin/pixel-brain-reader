@@ -44,6 +44,7 @@ import androidx.compose.material3.toShape
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -101,13 +102,29 @@ class WrappedViewModel @Inject constructor(
 }
 
 /**
+ * What Wrapped shows (13.5, MD18 and the owner's answer 5): screen-share safe leaves out the health
+ * cards, the mood and the sleep and steps, as Life Stats hides them. Filtered live, so turning it on
+ * while the page is open applies at once. Pure.
+ */
+internal object WrappedVisibility {
+    fun shown(cards: List<Wrapped.Card>, hideHealth: Boolean): List<Wrapped.Card> =
+        if (hideHealth) cards.filterNot { it is Wrapped.Card.Mood || it is Wrapped.Card.Body } else cards
+}
+
+/**
  * PixelBrain Wrapped: one full card per fact, swiped sideways, each in its own Expressive shape
- * and color. The cards come in the order Wrapped lists them; one without data isn't there.
+ * and color. The cards come in the order Wrapped lists them; one without data isn't there, nor,
+ * under screen-share safe, a health one ([WrappedVisibility]).
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun WrappedScreen(onNavigateBack: () -> Unit, viewModel: WrappedViewModel = hiltViewModel()) {
+fun WrappedScreen(
+    onNavigateBack: () -> Unit,
+    viewModel: WrappedViewModel = hiltViewModel(),
+    modesViewModel: cloud.wafflecommons.pixelbrainreader.ui.modes.ModesViewModel = hiltViewModel()
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val visibility by modesViewModel.visibility.collectAsStateWithLifecycle()
     Scaffold(
         topBar = {
             cloud.wafflecommons.pixelbrainreader.ui.components.CortexTopAppBar(
@@ -129,7 +146,9 @@ fun WrappedScreen(onNavigateBack: () -> Unit, viewModel: WrappedViewModel = hilt
             }
             return@Scaffold
         }
-        val pager = rememberPagerState { ready.cards.size }
+        // The pager and the dots follow the cards shown: a health card leaves the moment screen-share safe is on.
+        val cards = remember(ready.cards, visibility.hideHealth) { WrappedVisibility.shown(ready.cards, visibility.hideHealth) }
+        val pager = rememberPagerState { cards.size }
         Column(Modifier.padding(padding).fillMaxSize().padding(bottom = NavBarClearance)) {
             HorizontalPager(
                 state = pager,
@@ -139,10 +158,12 @@ fun WrappedScreen(onNavigateBack: () -> Unit, viewModel: WrappedViewModel = hilt
             ) { page ->
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     // The cap first: after fillMaxSize, the width is already fixed and widthIn can't narrow it.
-                    WrappedCard(ready.cards[page], ready.faces, page, Modifier.widthIn(max = 560.dp).fillMaxSize())
+                    cards.getOrNull(page)?.let { card ->
+                        WrappedCard(card, ready.faces, page, Modifier.widthIn(max = 560.dp).fillMaxSize())
+                    }
                 }
             }
-            PageDots(count = ready.cards.size, current = pager.currentPage)
+            PageDots(count = cards.size, current = pager.currentPage.coerceAtMost(cards.lastIndex))
         }
     }
 }

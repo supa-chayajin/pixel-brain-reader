@@ -44,6 +44,8 @@ class ReadOnlyScreensGuardTest {
         // The tabs
         "ui/lifeos/HabitDashboardScreen.kt",
         "ui/homeos/ChoreDashboardScreen.kt",
+        // 13.5: the Mood tab logs, fixes and deletes check-ins (MD3, MD4)
+        "ui/mood/MoodHistoryScreen.kt",
         // Games (12.17, RFC-009)
         "ui/games/GamesScreen.kt",
         "ui/games/GamePageScreen.kt",

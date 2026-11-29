@@ -72,11 +72,13 @@ class CheckInReceiver : BroadcastReceiver() {
         val mood = CheckInRouting.MOODS.firstOrNull { it.first == score } ?: return
         val now = LocalTime.now()
         val time = String.format(Locale.ROOT, "%02d:%02d", now.hour, now.minute)
-        moodRepository.addEntry(
+        // 13.5: a check-in in the same minute no longer replaces the last one, so a second quick tap of
+        // the same mood writes nothing and earns nothing: the widget's rule, checked under the write lock.
+        val written = moodRepository.addEntryUnlessRepeated(
             LocalDate.now(),
             MoodEntry(time = time, score = score, label = mood.second, activities = emptyList(), note = null)
         )
-        runCatching { grantXpUseCase.execute("mood_checkin", XpActionType.MOOD_LOGGED) }
+        if (written) runCatching { grantXpUseCase.execute("mood_checkin", XpActionType.MOOD_LOGGED) }
         NotificationHelper.postCheckInLine(context, moodLabel = CheckInRouting.buttonLabel(mood, gamificationPreferences.moodEmojiSetFlow.first()))
     }
 

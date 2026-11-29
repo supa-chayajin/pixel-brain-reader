@@ -269,7 +269,6 @@ object MoodTagIcons {
         "Friends" -> "groups"
         "Home" -> "home"
         "Work" -> "home_work"
-        "CDS" -> "work"
         "Out" -> "nature_people"
         else -> DEFAULT_KEY
     }

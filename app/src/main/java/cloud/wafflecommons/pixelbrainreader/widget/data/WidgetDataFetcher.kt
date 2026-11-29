@@ -8,6 +8,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.graphics.createBitmap
 import cloud.wafflecommons.pixelbrainreader.data.gamification.CharacterClass
 import cloud.wafflecommons.pixelbrainreader.data.health.HeartRatePoint
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodMarks
 import cloud.wafflecommons.pixelbrainreader.data.repository.MoodEntry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -67,7 +68,8 @@ class WidgetDataFetcher @Inject constructor(
                 currentLevel = snapshot.level,
                 currentXp = snapshot.currentXp,
                 maxXp = snapshot.xpToNext,
-                lastMoodEmoji = snapshot.lastMoodEmoji ?: "😐",
+                // No check-in today: the one "no check-in" mark (13.5, MD15), never a neutral face.
+                lastMoodEmoji = snapshot.lastMoodEmoji ?: MoodMarks.NO_CHECK_IN,
                 moodEntryCount = snapshot.moodEntryCount,
                 stepsCount = snapshot.steps,
                 sleepDuration = snapshot.sleep,

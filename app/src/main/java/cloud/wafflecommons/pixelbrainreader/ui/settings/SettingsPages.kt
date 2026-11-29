@@ -169,7 +169,13 @@ object SettingsAnchors {
     const val SHOWS_IN = "shows_in"
     const val RAIL_NAMES = "rail_names"
     const val FACES = "faces"
+
+    /** The Moods page's score words (13.5, MD14). */
+    const val SCORE_WORDS = "score_words"
     const val TAGS = "tags"
+
+    /** The Moods page's old tag names (13.5, MD13): on the section's modifier, which it lights whole. */
+    const val OLD_NAMES = "old_names"
     const val GOALS = "goals"
     const val TAG_RULES = "tag_rules"
     const val GAME_NIGHT = "game_night"

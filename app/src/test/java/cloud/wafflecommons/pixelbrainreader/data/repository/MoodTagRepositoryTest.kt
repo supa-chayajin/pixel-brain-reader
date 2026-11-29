@@ -4,6 +4,7 @@ import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.sync.VaultPushScheduler
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -20,6 +21,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.File
 
 /**
  * Pins the mood-tag file contract (`10_Journal/data/config/mood_tags.json`): icons are written NEXT
@@ -46,6 +48,8 @@ class MoodTagRepositoryTest {
         mockkStatic(android.util.Log::class)
         every { android.util.Log.w(any(), any<String>(), any()) } returns 0
         every { android.util.Log.e(any(), any(), any()) } returns 0
+        every { android.util.Log.w(any(), any<String>()) } returns 0
+        every { android.util.Log.e(any(), any<String>()) } returns 0
     }
 
     @After
@@ -216,5 +220,130 @@ class MoodTagRepositoryTest {
 
         assertNull(repository.tags.value.single().category)
         assertEquals(setOf("tags"), json.parseToJsonElement(stored!!).jsonObject.keys)
+    }
+
+    // --- The mapping of old names (13.5, MD13) ---
+
+    @Test
+    fun `aliases are written next to the unchanged tag list and an older reader still reads it`() = runTest {
+        stored = """{ "tags": [ "Baking", "Library" ], "icons": { "Baking": "cake" } }"""
+
+        assertEquals(MoodTagEdit.SAVED, repository.mapOldName("Bakery", "Baking"))
+
+        val file = json.parseToJsonElement(stored!!).jsonObject
+        assertEquals(setOf("tags", "icons", "aliases"), file.keys)
+        assertEquals(mapOf("Bakery" to "Baking"), json.decodeFromString<Map<String, String>>(file.getValue("aliases").toString()))
+        // An older version still reads the same list (it ignores the aliases).
+        assertEquals(listOf("Baking", "Library"), json.decodeFromString<PreIconsDto>(stored!!).tags)
+        assertEquals(mapOf("Bakery" to "Baking"), repository.aliases.value)
+        assertEquals("Baking", repository.book().resolve("Bakery"))
+        verify { pushScheduler.requestPush() }
+    }
+
+    @Test
+    fun `a file without aliases reads as no mapping`() = runTest {
+        stored = """{ "tags": [ "Baking", "Library" ] }"""
+
+        repository.ensureLoaded()
+
+        assertEquals(emptyMap<String, String>(), repository.aliases.value)
+        assertEquals("Bakery", repository.book().resolve("Bakery"))
+        assertTrue(repository.book().isOldName("Bakery"))
+    }
+
+    @Test
+    fun `a rename writes one file and requests a push`() = runTest {
+        stored = """{ "tags": [ "Bakery", "Choir" ], "categories": { "Bakery": "activities" } }"""
+
+        assertEquals(MoodTagEdit.SAVED, repository.rename("Bakery", "Baking", shownIconKey = "cake"))
+
+        coVerify(exactly = 1) { fileRepository.saveFileLocally(MoodTagRepository.TAGS_PATH, any()) }
+        verify(exactly = 1) { pushScheduler.requestPush() }
+        assertEquals(listOf(MoodTag("Baking", "cake", "activities"), MoodTag("Choir")), repository.tags.value)
+        assertEquals(mapOf("Bakery" to "Baking"), repository.aliases.value)
+        assertEquals(setOf("tags", "icons", "categories", "aliases"), json.parseToJsonElement(stored!!).jsonObject.keys)
+        // The same name again is no change; another tag's name is refused: neither writes.
+        assertEquals(MoodTagEdit.UNCHANGED, repository.rename("Baking", "Baking", "cake"))
+        assertEquals(MoodTagEdit.REFUSED, repository.rename("Baking", "choir", "cake"))
+        coVerify(exactly = 1) { fileRepository.saveFileLocally(any(), any()) }
+    }
+
+    @Test
+    fun `a rename before any load renames the saved list, never the defaults`() = runTest {
+        stored = """{ "tags": [ "Bakery", "Seaside" ] }"""
+
+        repository.rename("Bakery", "Baking", shownIconKey = null)
+
+        assertEquals(listOf("Baking", "Seaside"), json.decodeFromString<PreIconsDto>(stored!!).tags)
+        assertEquals(listOf(MoodTag("Baking"), MoodTag("Seaside")), repository.tags.value)
+    }
+
+    @Test
+    fun `an edit starts from the file as it is now, not the list read before a sync`() = runTest {
+        stored = """{ "tags": [ "Baking" ] }"""
+        repository.ensureLoaded()
+        // A sync brings a tag and a mapping made on another device; no reload has run since.
+        stored = """{ "tags": [ "Baking", "Seaside" ], "aliases": { "Bakery": "Baking" } }"""
+
+        repository.addTag("Choir")
+
+        assertEquals(listOf("Baking", "Seaside", "Choir"), json.decodeFromString<PreIconsDto>(stored!!).tags)
+        assertEquals(mapOf("Bakery" to "Baking"), repository.aliases.value)
+        assertTrue(stored!!.contains("\"Bakery\": \"Baking\""))
+    }
+
+    @Test
+    fun `an unreadable file is moved aside before an edit writes, and an edit that can't move it writes nothing`() = runTest {
+        stored = "{ not json"
+        every { fileRepository.moveAsideCorrupt(MoodTagRepository.TAGS_PATH) } returnsMany listOf(File("mood_tags.json.corrupt-1"), null)
+
+        repository.addTag("Choir")
+
+        coVerifyOrder {
+            fileRepository.moveAsideCorrupt(MoodTagRepository.TAGS_PATH)
+            fileRepository.saveFileLocally(MoodTagRepository.TAGS_PATH, any())
+        }
+        assertTrue(json.decodeFromString<PreIconsDto>(stored!!).tags.contains("Choir"))
+
+        // Unreadable again, and this time it can't be moved: nothing is written over it.
+        stored = "{ not json"
+        repository.addTag("Seaside")
+
+        assertEquals("{ not json", stored)
+        coVerify(exactly = 1) { fileRepository.saveFileLocally(any(), any()) }
+        verify(exactly = 2) { fileRepository.moveAsideCorrupt(MoodTagRepository.TAGS_PATH) }
+    }
+
+    @Test
+    fun `a merge, a map and a bring back each write the file`() = runTest {
+        stored = """{ "tags": [ "Baking", "Choir", "Library" ], "icons": { "Choir": "mic" } }"""
+
+        assertEquals(MoodTagEdit.SAVED, repository.merge("Choir", "Baking"))
+        assertEquals(listOf("Baking", "Library"), repository.tags.value.map { it.name })
+        assertEquals(MoodTagEdit.SAVED, repository.mapOldName("Old library", "Library"))
+        assertEquals(MoodTagEdit.SAVED, repository.bringBack("Old library", MoodTagCategory.PLACES.key))
+        assertEquals(MoodTag("Old library", category = "places"), repository.tags.value.last())
+        assertEquals(mapOf("Choir" to "Baking"), repository.aliases.value)
+        assertFalse(stored!!.contains("mic"))
+        // A map onto a name that isn't a tag is refused, and writes nothing.
+        assertEquals(MoodTagEdit.REFUSED, repository.mapOldName("Bakery", "Seaside"))
+        coVerify(exactly = 3) { fileRepository.saveFileLocally(any(), any()) }
+    }
+
+    @Test
+    fun `a read-only device renames, merges and maps nothing`() = runTest {
+        stored = """{ "tags": [ "Bakery", "Choir", "Seaside" ] }"""
+        repository.ensureLoaded()
+        VaultWriteGate.readOnly = true
+
+        assertEquals(MoodTagEdit.REFUSED, repository.rename("Bakery", "Baking", null))
+        assertEquals(MoodTagEdit.REFUSED, repository.merge("Choir", "Seaside"))
+        assertEquals(MoodTagEdit.REFUSED, repository.mapOldName("Old library", "Seaside"))
+        assertEquals(MoodTagEdit.REFUSED, repository.bringBack("Old library", "places"))
+
+        assertEquals(listOf("Bakery", "Choir", "Seaside"), repository.tags.value.map { it.name })
+        assertEquals(emptyMap<String, String>(), repository.aliases.value)
+        coVerify(exactly = 0) { fileRepository.saveFileLocally(any(), any()) }
+        verify(exactly = 0) { pushScheduler.requestPush() }
     }
 }

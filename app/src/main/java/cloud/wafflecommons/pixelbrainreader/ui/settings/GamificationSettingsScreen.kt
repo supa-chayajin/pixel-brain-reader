@@ -48,9 +48,10 @@ import kotlin.math.roundToInt
 
 /**
  * Settings › RPG rules (13.4, S-f; route `gamification_settings`): the health goals that decide
- * when a day earns its health XP, and the tag rules that send a mood tag's XP to one of the hero's
- * stats, each stat by its name. The sliders move on round steps (1,000 steps, 30 minutes). This
- * device's own settings: usable on a read-only device. The mood faces are on the Moods page.
+ * when a day earns its health XP, and the tag rules that send the XP of a ticked task carrying a
+ * #tag to one of the hero's stats, each stat by its name (a mood check-in earns no XP: 13.5, MD20).
+ * The sliders move on round steps (1,000 steps, 30 minutes). This device's own settings: usable on
+ * a read-only device. The mood faces are on the Moods page.
  */
 @Composable
 fun GamificationSettingsScreen(
@@ -69,8 +70,8 @@ fun GamificationSettingsScreen(
         SettingsGroup {
             row {
                 SettingsNote(
-                    "Your health goals decide when a day earns its health XP. Each tag rule sends a mood tag's XP to " +
-                        "one of your hero's stats."
+                    "Your health goals decide when a day earns its health XP. Each tag rule sends the XP of a ticked task " +
+                        "carrying its #tag to one of your hero's stats."
                 )
             }
         }

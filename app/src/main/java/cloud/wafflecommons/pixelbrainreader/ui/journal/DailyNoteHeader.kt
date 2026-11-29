@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material.icons.Icons
@@ -16,21 +17,34 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cloud.wafflecommons.pixelbrainreader.data.health.DailyHealthMetrics
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodTagBook
 import cloud.wafflecommons.pixelbrainreader.data.repository.WeatherData
 import cloud.wafflecommons.pixelbrainreader.ui.daily.DailyMoodPoint
+import cloud.wafflecommons.pixelbrainreader.ui.mood.MoodTagLine
+import cloud.wafflecommons.pixelbrainreader.ui.mood.NoCheckInMark
 import androidx.compose.ui.text.intl.Locale as ComposeLocale
 
+/**
+ * The day's summary card: Daily's vitals block, and the reader's header above a daily note. 13.5
+ * (MD15, MD18): a day without a check-in shows the one "no check-in" mark instead of a neutral
+ * face; screen-share safe shows a hidden mark instead (never read as "no check-in"); the day's top
+ * tags wear the tag look of the Mood tab; on Daily a tap on the face opens the Mood tab.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DailyNoteHeader(
+    /** The day's face; null: the "no check-in" mark in the halo (or the hidden mark, see [moodHidden]). */
     emoji: String?,
     lastUpdate: String?,
+    /** The day's top tags as current names (through the mapping), drawn with the tag look. */
     topDailyTags: List<String>,
     modifier: Modifier = Modifier,
     healthMetrics: DailyHealthMetrics? = null,
@@ -38,7 +52,13 @@ fun DailyNoteHeader(
     /** Last night's recovery against the usual (12.11.0); null when there is no verdict to give. */
     recovery: String? = null,
     /** Space above and below the card; the two-column Daily screen sets 0 so its top lines up with its neighbour's. */
-    verticalMargin: Dp = 8.dp
+    verticalMargin: Dp = 8.dp,
+    /** The tag list and its mapping (MD13), for the tags' icons and colours. */
+    tagBook: MoodTagBook = MoodTagBook(),
+    /** Daily: a tap on the face opens the Mood tab (MD15). Null: not tappable (the reader). */
+    onOpenMood: (() -> Unit)? = null,
+    /** Screen-share safe hides the mood: a neutral hidden mark, never the "no check-in" one. */
+    moodHidden: Boolean = false
 ) {
 
     ElevatedCard(
@@ -58,14 +78,36 @@ fun DailyNoteHeader(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Left: the day's mood on a turning sunny shape (13.2, Material 3 Expressive)
+                // Left: the day's mood on a turning sunny shape (13.2, Material 3 Expressive). On Daily a
+                // tap opens the Mood tab (MD15).
+                val openMood = onOpenMood
                 cloud.wafflecommons.pixelbrainreader.ui.components.ExpressiveHalo(
-                    color = MaterialTheme.colorScheme.primaryContainer,
+                    color = if (moodHidden) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.primaryContainer,
                     size = 92.dp,
                     shape = androidx.compose.material3.MaterialShapes.Sunny,
-                    modifier = Modifier.padding(end = 20.dp)
+                    modifier = Modifier
+                        .padding(end = 20.dp)
+                        .then(
+                            if (openMood != null) {
+                                Modifier
+                                    .clip(CircleShape)
+                                    .clickable(onClickLabel = "Open Mood", role = Role.Button, onClick = openMood)
+                            } else {
+                                Modifier
+                            }
+                        )
                 ) {
-                    Text(text = emoji ?: "😐", fontSize = 48.sp)
+                    when {
+                        // Hidden, not missing: a hidden mood must never read, nor be announced, as "No check-in".
+                        moodHidden -> Icon(
+                            Icons.Rounded.VisibilityOff,
+                            contentDescription = "Mood hidden by screen-share safe",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(40.dp)
+                        )
+                        emoji == null -> NoCheckInMark(40.dp)
+                        else -> Text(text = emoji, fontSize = 48.sp)
+                    }
                 }
 
                 // Right: Content
@@ -94,26 +136,10 @@ fun DailyNoteHeader(
                     
                     if (topDailyTags.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(12.dp))
-                        Text("Today's Top Tags:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        Text("Today's top tags", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                         Spacer(modifier = Modifier.height(4.dp))
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            topDailyTags.forEach { tag ->
-                                SuggestionChip(
-                                    onClick = { },
-                                    label = { Text("#$tag") },
-                                    colors = SuggestionChipDefaults.suggestionChipColors(
-                                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                        labelColor = MaterialTheme.colorScheme.onSecondaryContainer
-                                    ),
-                                    border = null,
-                                    modifier = Modifier.height(26.dp)
-                                )
-                            }
-                        }
+                        // The Mood tab's tag look (MD15): each tag's icon in its category's colour, its current name.
+                        MoodTagLine(names = topDailyTags, book = tagBook, modifier = Modifier.fillMaxWidth())
                     }
                 }
             }

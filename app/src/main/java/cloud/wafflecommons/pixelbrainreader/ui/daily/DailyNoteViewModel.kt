@@ -17,6 +17,7 @@ import cloud.wafflecommons.pixelbrainreader.data.local.entity.TimelineEntryEntit
 import cloud.wafflecommons.pixelbrainreader.data.local.preferences.GamificationPreferences
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEmojiSet
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEmojiSets
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodMarks
 import cloud.wafflecommons.pixelbrainreader.data.repository.DailyDashboardRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.DailyMoodData
 import cloud.wafflecommons.pixelbrainreader.data.repository.DailyNoteRepository
@@ -85,7 +86,6 @@ data class DailyNoteState(
     val dailyTasks: List<DailyTaskEntity> = emptyList(),
     val weather: WeatherData = WEATHER_LOADING,
     val isLoading: Boolean = true,
-    val topDailyTags: List<String> = emptyList(),
     val scratchNotes: List<ScratchNoteEntity> = emptyList(),
     val userMessage: String? = null,
     val moodTrend: List<DailyMoodPoint> = emptyList()
@@ -265,7 +265,6 @@ class DailyNoteViewModel @Inject constructor(
             scratchNotes = board.scraps,
             weather = vitals.weather,
             isLoading = isLoading,
-            topDailyTags = topTags(vitals.mood),
             userMessage = userMessage
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DailyNoteState(date = appClock.today.value))
@@ -715,16 +714,6 @@ class DailyNoteViewModel @Inject constructor(
         }
     }
 
-    private fun topTags(mood: DailyMoodData?): List<String> =
-        mood?.entries.orEmpty()
-            .flatMap { it.activities }
-            .groupingBy { it }
-            .eachCount()
-            .entries
-            .sortedByDescending { it.value }
-            .take(5)
-            .map { it.key }
-
     companion object {
         private const val TAG = "DailyNoteVM"
         private const val TYPING_DEBOUNCE_MS = 1_500L
@@ -734,7 +723,8 @@ class DailyNoteViewModel @Inject constructor(
 
         /**
          * Seven daily points ending at [endDate]: average mood score, its face in [emojiSet], and
-         * average heart rate.
+         * average heart rate. A day without a check-in has score 0 and the one "no check-in" mark
+         * ([MoodMarks.NO_CHECK_IN], 13.5, MD15): the 7-day line breaks there.
          */
         internal fun buildMoodTrend(
             endDate: LocalDate,
@@ -750,7 +740,7 @@ class DailyNoteViewModel @Inject constructor(
                 val dayMoods = moodsByDate[key].orEmpty()
                 val bpm = bpmByDate[key] ?: 0
                 if (dayMoods.isEmpty()) {
-                    DailyMoodPoint(day, 0f, "∅", bpm)
+                    DailyMoodPoint(day, 0f, MoodMarks.NO_CHECK_IN, bpm)
                 } else {
                     val avg = dayMoods.map { it.score }.average()
                     DailyMoodPoint(day, avg.toFloat(), emojiSet.forAverage(avg), bpm)

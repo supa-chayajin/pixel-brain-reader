@@ -17,6 +17,7 @@ import androidx.compose.material.icons.rounded.EmojiEmotions
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.HealthAndSafety
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Lightbulb
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Sell
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.Timelapse
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.TravelExplore
@@ -206,14 +208,17 @@ object SettingsIndex {
         leadsTo(SettingsPage.MODES, "modes.dates", SettingsPage.MODES_DATES, "Days off, and the countdowns Daily shows")
     )
 
+    /** The Moods page's rows, in its order (13.5, MD14: the score words under the faces, the old names after the tags). */
     private val MOODS: List<SettingsEntry> = listOf(
         on(SettingsPage.MOODS, "moods.faces", "Mood faces", "The face set your moods wear, with each face's score", Icons.Rounded.EmojiEmotions, SettingsAnchors.FACES),
-        on(SettingsPage.MOODS, "moods.tags", "Mood tags", "The tags you add to a mood, their icons and categories", Icons.AutoMirrored.Rounded.Label, SettingsAnchors.TAGS)
+        on(SettingsPage.MOODS, "moods.words", "Score words", "Your own words for the five scores, shown with the faces", Icons.Rounded.TextFields, SettingsAnchors.SCORE_WORDS),
+        on(SettingsPage.MOODS, "moods.tags", "Mood tags", "The tags you add to a mood: icons, categories, renames and uses", Icons.AutoMirrored.Rounded.Label, SettingsAnchors.TAGS),
+        on(SettingsPage.MOODS, "moods.old_names", "Old tag names", "Names in past check-ins: map each to a tag or bring it back", Icons.Rounded.History, SettingsAnchors.OLD_NAMES)
     )
 
     private val RPG: List<SettingsEntry> = listOf(
         on(SettingsPage.RPG, "rpg.goals", "Health goals", "The steps and sleep that earn a day its health XP", Icons.Rounded.Flag, SettingsAnchors.GOALS),
-        on(SettingsPage.RPG, "rpg.rules", "Tag rules", "Which mood tag sends its XP to which of your hero's stats", Icons.Rounded.Sell, SettingsAnchors.TAG_RULES)
+        on(SettingsPage.RPG, "rpg.rules", "Tag rules", "Which #tag on a ticked task sends its XP to which of your hero's stats", Icons.Rounded.Sell, SettingsAnchors.TAG_RULES)
     )
 
     private val GAMES: List<SettingsEntry> = listOf(

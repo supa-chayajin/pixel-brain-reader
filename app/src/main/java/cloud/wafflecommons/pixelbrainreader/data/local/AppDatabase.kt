@@ -41,7 +41,7 @@ import cloud.wafflecommons.pixelbrainreader.data.local.entity.ChoreEntity
         ChoreEntity::class, // V4.6 Home OS
         cloud.wafflecommons.pixelbrainreader.data.local.entity.ChatMessageEntity::class // Nano chat memory (RAG + CREATIVE)
     ],
-    version = 33, // a chore's minutes, for the 15-minute reset (MIGRATION_32_33)
+    version = 34, // a check-in's own row: moods keyed by date + entry (MIGRATION_33_34)
     exportSchema = false
 )
 @androidx.room.TypeConverters(RoomTypeConverters::class)
@@ -79,6 +79,26 @@ abstract class AppDatabase : RoomDatabase() {
         val MIGRATION_32_33 = object : Migration(32, 33) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE chores ADD COLUMN minutes INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        /**
+         * 33 → 34 (13.5, MD5): the moods table keyed by date + entry instead of date + minute. Its
+         * primary key changes, which SQLite can't ALTER: the table is dropped and created again empty,
+         * and the next start's reconcile refills it from the vault (PixelBrainApplication.runStartupReconcile
+         * → SyncOrchestrator.reconcileVaultIntoRoom → MoodRepository.syncWithFileSystem). Every other
+         * table stays: the chat history and the vectors are untouched; the destructive fallback never runs.
+         */
+        val MIGRATION_33_34 = object : Migration(33, 34) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("DROP TABLE IF EXISTS `moods`")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `moods` (`timestamp` INTEGER NOT NULL, `date` TEXT NOT NULL, " +
+                        "`time` TEXT NOT NULL, `score` INTEGER NOT NULL, `label` TEXT NOT NULL, `activities` TEXT NOT NULL, " +
+                        "`note` TEXT, `entryKey` TEXT NOT NULL, `entryId` TEXT, `position` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`date`, `entryKey`))"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_moods_date` ON `moods` (`date`)")
             }
         }
     }

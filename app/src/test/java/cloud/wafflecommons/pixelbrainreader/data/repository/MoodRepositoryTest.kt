@@ -1,21 +1,31 @@
 package cloud.wafflecommons.pixelbrainreader.data.repository
 
+import androidx.room.withTransaction
+import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.local.AppDatabase
 import cloud.wafflecommons.pixelbrainreader.data.local.dao.MoodDao
 import cloud.wafflecommons.pixelbrainreader.data.local.entity.MoodEntity
 import cloud.wafflecommons.pixelbrainreader.data.local.preferences.GamificationPreferences
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEmojiSet
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEmojiSets
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEntryIds
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodFiles
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodRows
 import cloud.wafflecommons.pixelbrainreader.data.sync.VaultPushScheduler
 import cloud.wafflecommons.pixelbrainreader.widget.ui.WidgetUpdateManager
 import io.mockk.Runs
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.slot
+import io.mockk.unmockkStatic
+import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -23,14 +33,28 @@ import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
 import java.time.LocalDate
+import java.util.concurrent.atomic.AtomicInteger
 
 class MoodRepositoryTest {
+
+    @get:Rule
+    val folder = TemporaryFolder()
 
     private val fileRepository: FileRepository = mockk(relaxed = true)
     private val moodDao: MoodDao = mockk(relaxed = true)
@@ -44,6 +68,11 @@ class MoodRepositoryTest {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true; prettyPrint = true }
     private lateinit var repository: MoodRepository
 
+    /** The vault's files (path → content), read and written through the mocked FileRepository. */
+    private val files = HashMap<String, String>()
+
+    private val day = LocalDate.of(2026, 11, 29)
+
     @Before
     fun setup() {
         mockkStatic(android.util.Log::class)
@@ -52,15 +81,55 @@ class MoodRepositoryTest {
         every { android.util.Log.e(any(), any()) } returns 0
         every { android.util.Log.d(any(), any()) } returns 0
 
-        repository = MoodRepository(
-            fileRepository = fileRepository,
-            moodDao = moodDao,
-            database = database,
-            pushScheduler = pushScheduler,
-            widgetUpdateManager = widgetUpdateManager,
-            gamificationPreferences = gamificationPreferences
-        )
+        // The transaction runs its block as it is: the table is a mock.
+        mockkStatic("androidx.room.RoomDatabaseKt")
+        val block = slot<suspend () -> Any?>()
+        coEvery { database.withTransaction(capture(block)) } coAnswers { block.captured.invoke() }
+
+        coEvery { fileRepository.readFile(any()) } answers { files[firstArg()] }
+        coEvery { fileRepository.saveFileLocally(any(), any()) } answers { files[firstArg()] = secondArg() }
+
+        repository = newRepository()
     }
+
+    @After
+    fun tearDown() {
+        VaultWriteGate.readOnly = false
+        unmockkStatic("androidx.room.RoomDatabaseKt")
+        unmockkStatic(android.util.Log::class)
+    }
+
+    private fun newRepository() = MoodRepository(
+        fileRepository = fileRepository,
+        moodDao = moodDao,
+        database = database,
+        pushScheduler = pushScheduler,
+        widgetUpdateManager = widgetUpdateManager,
+        gamificationPreferences = gamificationPreferences
+    )
+
+    private fun dto(time: String, score: Int, label: String = "🙂", id: String? = null, activities: List<String> = emptyList(), note: String? = null) =
+        MoodEntryDto(time, score, label, activities, note, id)
+
+    private fun encode(date: LocalDate, vararg entries: MoodEntryDto): String =
+        json.encodeToString(DailyMoodDataDto.serializer(), DailyMoodDataDto(date.toString(), entries.toList()))
+
+    private fun write(date: LocalDate, vararg entries: MoodEntryDto) {
+        files[MoodFiles.path(date)] = encode(date, *entries)
+    }
+
+    private fun dayFile(date: LocalDate): DailyMoodDataDto =
+        json.decodeFromString(DailyMoodDataDto.serializer(), files.getValue(MoodFiles.path(date)))
+
+    /** The day's check-ins as Room's rows show them to the tab, in file order. */
+    private fun shown(date: LocalDate): List<MoodEntry> = MoodRows.of(date, dayFile(date).entries).map(MoodRows::toEntry)
+
+    /** The folder the scan reads, as the vault's `10_Journal/data/health/mood`. */
+    private fun moodFolder(): File = File(folder.root, "mood").apply { mkdirs() }.also { dir ->
+        every { fileRepository.getLocalFile(MoodFiles.DIR) } returns dir
+    }
+
+    // --- Adding ---
 
     @Test
     fun addEntry_CreatesNewFile_WhenMissing() = runTest {
@@ -76,12 +145,16 @@ class MoodRepositoryTest {
         repository.addEntry(date, entry)
 
         coVerify { fileRepository.saveFileLocally(path, any()) }
-        coVerify { moodDao.insertMood(any()) }
+        // The day's rows are swapped in one transaction (a check-in is never inserted alone).
+        coVerify { moodDao.deleteMoodsForDates(listOf("2026-01-05")) }
+        coVerify { moodDao.insertMoods(match { it.size == 1 }) }
+        coVerify(exactly = 0) { moodDao.insertMood(any()) }
 
         val savedData = json.decodeFromString<DailyMoodDataDto>(capturedContentSlot.captured)
         assertEquals(1, savedData.entries.size)
         assertEquals("09:00", savedData.entries[0].time)
         assertEquals(date.toString(), savedData.date)
+        assertTrue(MoodEntryIds.isValid(savedData.entries[0].id))
     }
 
     @Test
@@ -118,7 +191,7 @@ class MoodRepositoryTest {
     fun getDailyMood_SummaryEmojiFollowsTheDevicesEmojiSet() = runTest {
         val date = LocalDate.of(2026, 1, 7)
         every { moodDao.getMood(date.toString()) } returns flowOf(
-            listOf(entity(date, "09:00", 5, "🤩"), entity(date, "18:00", 4, "🙂"))
+            listOf(entity(date, "09:00", 5, "🤩", "#0"), entity(date, "18:00", 4, "🙂", "#1"))
         )
 
         val emissions = mutableListOf<String?>()
@@ -148,7 +221,343 @@ class MoodRepositoryTest {
         assertEquals("🍂", data.entries.single().label)
     }
 
-    private fun entity(date: LocalDate, time: String, score: Int, label: String) = MoodEntity(
+    @Test
+    fun `a same-minute check-in is added, never replacing the earlier one`() = runTest {
+        repository.addEntry(day, MoodEntry("08:40", 4, "🙂", listOf("Baking", "Cousins", "Library")))
+        repository.addEntry(day, MoodEntry("08:40", 5, "Great", emptyList(), note = "short note"))
+
+        val saved = dayFile(day)
+        assertEquals(listOf(4, 5), saved.entries.map { it.score })
+        assertEquals(listOf("08:40", "08:40"), saved.entries.map { it.time })
+        assertEquals(4.5, saved.summary!!.averageScore, 1e-9)
+        // Two rows for the day, never merged.
+        coVerify { moodDao.insertMoods(match { rows -> rows.size == 2 && rows.map { it.entryKey }.toSet().size == 2 }) }
+    }
+
+    @Test
+    fun `a write gives the day's entries their ids and swaps the day's rows`() = runTest {
+        write(day, dto("08:00", 3), dto("09:00", 4, id = "3fa9c2d1"))
+        val rows = slot<List<MoodEntity>>()
+        coEvery { moodDao.insertMoods(capture(rows)) } just Runs
+
+        repository.addEntry(day, MoodEntry("12:00", 5, "🤩", emptyList()))
+
+        val saved = dayFile(day)
+        assertTrue(saved.entries.all { MoodEntryIds.isValid(it.id) })
+        assertEquals("3fa9c2d1", saved.entries[1].id)
+        assertEquals(3, saved.entries.map { it.id }.toSet().size)
+        assertEquals(MoodRows.of(day, saved.entries), rows.captured)
+        coVerifyOrder {
+            fileRepository.saveFileLocally(MoodFiles.path(day), any())
+            moodDao.deleteMoodsForDates(listOf(day.toString()))
+            moodDao.insertMoods(any())
+        }
+        verify { widgetUpdateManager.triggerUpdate() }
+        verify { widgetUpdateManager.scheduleSnapshotUpdate() }
+        verify { pushScheduler.requestPush() }
+    }
+
+    @Test
+    fun `two racing widget taps of the same minute and score write one check-in, and only one counts`() = runTest {
+        val tap = MoodEntry("08:40", 4, "Good", emptyList())
+        // The first tap holds its read of the day until the second tap is on its way.
+        val reads = AtomicInteger()
+        val firstReading = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        coEvery { fileRepository.readFile(any()) } coAnswers {
+            if (reads.getAndIncrement() == 0) {
+                firstReading.complete(Unit)
+                release.await()
+            }
+            files[firstArg()]
+        }
+
+        val first = async { repository.addEntryUnlessRepeated(day, tap) }
+        firstReading.await()
+        val second = async { repository.addEntryUnlessRepeated(day, tap) }
+        yield()
+        release.complete(Unit)
+
+        assertEquals(1, listOf(first.await(), second.await()).count { it })
+        assertEquals(listOf("08:40"), dayFile(day).entries.map { it.time })
+        coVerify(exactly = 1) { fileRepository.saveFileLocally(any(), any()) }
+        verify(exactly = 1) { pushScheduler.requestPush() }
+    }
+
+    @Test
+    fun `a widget tap is checked against the day's file as read from disk, to the minute and score`() = runTest {
+        // In the file (written with its seconds), not in Room yet.
+        write(day, dto("08:40:30", 4, id = "aaaaaaaa"))
+
+        assertFalse(repository.addEntryUnlessRepeated(day, MoodEntry("08:40", 4, "Good", emptyList())))
+        coVerify(exactly = 0) { fileRepository.saveFileLocally(any(), any()) }
+        verify(exactly = 0) { pushScheduler.requestPush() }
+
+        // Another score in that minute, or the next minute, is another check-in.
+        assertTrue(repository.addEntryUnlessRepeated(day, MoodEntry("08:40", 5, "Great", emptyList())))
+        assertTrue(repository.addEntryUnlessRepeated(day, MoodEntry("08:41", 4, "Good", emptyList())))
+        assertEquals(listOf(4 to "08:40:30", 5 to "08:40", 4 to "08:41"), dayFile(day).entries.map { it.score to it.time })
+    }
+
+    // --- Fixing, deleting, bringing back ---
+
+    @Test
+    fun `an update reads the disk first and keeps a check-in the widget added meanwhile`() = runTest {
+        write(day, dto("08:00", 3, label = "😐", id = "aaaaaaaa"))
+        val onScreen = shown(day).single()
+        // The widget logs a check-in after the tab last read Room.
+        repository.addEntry(day, MoodEntry("12:00", 5, "Great", emptyList()))
+
+        val result = repository.updateEntry(day, onScreen, score = 4, activities = listOf("Library"), note = "a walk")
+
+        val done = result as MoodWrite.Done
+        assertEquals(4, done.entry.score)
+        assertEquals("aaaaaaaa", done.entry.id)
+        assertEquals("08:00", done.entry.time)
+        assertEquals(0, done.entry.position)
+        val saved = dayFile(day)
+        assertEquals(listOf(4, 5), saved.entries.map { it.score })
+        assertEquals(listOf("Library"), saved.entries[0].activities)
+        assertEquals("a walk", saved.entries[0].note)
+        // A new score takes its face; the time and the id stay.
+        assertEquals("🙂", saved.entries[0].label)
+        assertEquals(4.5, saved.summary!!.averageScore, 1e-9)
+    }
+
+    @Test
+    fun `an update keeps the stored label when the score is the same`() = runTest {
+        write(day, dto("08:00", 4, label = "Good", id = "aaaaaaaa"))
+
+        val result = repository.updateEntry(day, shown(day).single(), score = 4, activities = listOf("Baking"), note = null)
+
+        assertEquals("Good", (result as MoodWrite.Done).entry.label)
+        assertEquals("Good", dayFile(day).entries.single().label)
+        // Nothing changed (a blank note is no note): Done, and no write.
+        val again = repository.updateEntry(day, shown(day).single(), score = 4, activities = listOf("Baking"), note = "  ")
+        assertTrue(again is MoodWrite.Done)
+        coVerify(exactly = 1) { fileRepository.saveFileLocally(any(), any()) }
+        verify(exactly = 1) { pushScheduler.requestPush() }
+    }
+
+    @Test
+    fun `deleting the day's last check-in writes no entries and no summary, and clears its rows`() = runTest {
+        write(day, dto("08:00", 2, id = "aaaaaaaa"))
+
+        val result = repository.deleteEntry(day, shown(day).single())
+
+        val gone = (result as MoodWrite.Done).entry
+        assertEquals("aaaaaaaa", gone.id)
+        assertEquals(0, gone.position)
+        val file = json.parseToJsonElement(files.getValue(MoodFiles.path(day))).jsonObject
+        assertEquals(setOf("date", "entries"), file.keys)
+        assertEquals(0, file.getValue("entries").jsonArray.size)
+        coVerify { moodDao.deleteMoodsForDates(listOf(day.toString())) }
+        coVerify(exactly = 0) { moodDao.insertMoods(any()) }
+        verify { pushScheduler.requestPush() }
+    }
+
+    @Test
+    fun `delete then restore gives back the same entry with its id, in its place`() = runTest {
+        // Written before 13.5: no ids yet.
+        write(day, dto("08:00", 3), dto("12:00", 4), dto("18:00", 5))
+
+        val deleted = (repository.deleteEntry(day, shown(day)[1]) as MoodWrite.Done).entry
+
+        assertEquals(1, deleted.position)
+        assertTrue(MoodEntryIds.isValid(deleted.id))
+        val afterDelete = dayFile(day)
+        assertEquals(listOf("08:00", "18:00"), afterDelete.entries.map { it.time })
+        // The day's other check-ins got their ids on the way.
+        assertTrue(afterDelete.entries.all { MoodEntryIds.isValid(it.id) })
+
+        val restored = (repository.restoreEntry(day, deleted) as MoodWrite.Done).entry
+
+        assertEquals(deleted.id, restored.id)
+        assertEquals(1, restored.position)
+        val back = dayFile(day)
+        assertEquals(listOf("08:00", "12:00", "18:00"), back.entries.map { it.time })
+        assertEquals(deleted.id, back.entries[1].id)
+        // A second Undo changes nothing.
+        assertTrue(repository.restoreEntry(day, deleted) is MoodWrite.Done)
+        assertEquals(back, dayFile(day))
+        coVerify(exactly = 2) { fileRepository.saveFileLocally(any(), any()) }
+    }
+
+    @Test
+    fun `undo writes deleted check-ins back exactly as their file held them`() = runTest {
+        // Written by hand: a time the ISO parse rejects (Room shows it as noon), one with seconds, a blank tag.
+        write(day, dto("8:40", 3, id = "aaaaaaaa"), dto("09:15:30", 4, id = "bbbbbbbb", activities = listOf("Choir", " ")))
+        val before = dayFile(day).entries
+
+        val first = (repository.deleteEntry(day, shown(day)[0]) as MoodWrite.Done).entry
+        val second = (repository.deleteEntry(day, shown(day)[0]) as MoodWrite.Done).entry
+        // The tab's Undo: the last delete first.
+        assertTrue(repository.restoreEntry(day, second) is MoodWrite.Done)
+        assertTrue(repository.restoreEntry(day, first) is MoodWrite.Done)
+
+        assertEquals(before, dayFile(day).entries)
+    }
+
+    @Test
+    fun `a check-in no longer in its file is not edited`() = runTest {
+        write(day, dto("08:00", 3, id = "aaaaaaaa"))
+        val onScreen = shown(day).single()
+        // A sync brought another version of the day.
+        write(day, dto("09:00", 4, id = "bbbbbbbb"))
+
+        assertEquals(MoodWrite.Changed, repository.updateEntry(day, onScreen, 5, emptyList(), null))
+        assertEquals(MoodWrite.Changed, repository.deleteEntry(day, onScreen))
+        coVerify(exactly = 0) { fileRepository.saveFileLocally(any(), any()) }
+        verify(exactly = 0) { pushScheduler.requestPush() }
+
+        // An unreadable day file is a failure, and it stays where it is.
+        files[MoodFiles.path(day)] = "{ not json"
+        assertEquals(MoodWrite.Failed, repository.deleteEntry(day, onScreen))
+        assertEquals(MoodWrite.Failed, repository.updateEntry(day, onScreen, 5, emptyList(), null))
+        verify(exactly = 0) { fileRepository.moveAsideCorrupt(any()) }
+        assertEquals("{ not json", files[MoodFiles.path(day)])
+    }
+
+    @Test
+    fun `a read-only device edits and deletes nothing`() = runTest {
+        write(day, dto("08:00", 3, id = "aaaaaaaa"))
+        val onScreen = shown(day).single()
+        VaultWriteGate.readOnly = true
+
+        assertEquals(MoodWrite.ReadOnly, repository.updateEntry(day, onScreen, 5, emptyList(), null))
+        assertEquals(MoodWrite.ReadOnly, repository.deleteEntry(day, onScreen))
+        assertEquals(MoodWrite.ReadOnly, repository.restoreEntry(day, onScreen.copy(id = "bbbbbbbb")))
+
+        coVerify(exactly = 0) { fileRepository.saveFileLocally(any(), any()) }
+        coVerify(exactly = 0) { moodDao.deleteMoodsForDates(any()) }
+        verify(exactly = 0) { pushScheduler.requestPush() }
+    }
+
+    // --- The scan ---
+
+    @Test
+    fun `the scan writes nothing while the files are unchanged`() = runTest {
+        val dir = moodFolder()
+        val today = LocalDate.now()
+        File(dir, "2020-03-14.json").writeText(encode(LocalDate.of(2020, 3, 14), dto("08:00", 3), dto("08:00", 4)))
+        File(dir, "$today.json").writeText(encode(today, dto("09:00", 5, id = "aaaaaaaa")))
+        val table = mutableListOf<MoodEntity>()
+        coEvery { moodDao.insertMoods(any()) } answers { table += firstArg<List<MoodEntity>>() }
+        coEvery { moodDao.getAllMoodsOnce() } answers { table.toList() }
+
+        repository.syncWithFileSystem()
+        assertEquals(3, table.size)
+        // Today's rows changed: the widgets follow at once.
+        verify(exactly = 1) { widgetUpdateManager.triggerUpdate() }
+
+        repository.syncWithFileSystem()
+        coVerify(exactly = 1) { moodDao.insertMoods(any()) }
+        coVerify(exactly = 1) { moodDao.deleteMoodsForDates(any()) }
+        verify(exactly = 1) { widgetUpdateManager.triggerUpdate() }
+    }
+
+    @Test
+    fun `the scan skips config json and other non-date files`() = runTest {
+        val dir = moodFolder()
+        val legacy = """{"date": "2026-11-29", "entries": [{"time": "08:00", "score": 1, "label": "x"}]}"""
+        File(dir, "config.json").writeText(legacy)
+        File(dir, "2026-11-29.json.corrupt-1764400000000").writeText(legacy)
+        File(dir, "2026-02-30.json").writeText(legacy)
+        File(dir, "copies").mkdirs()
+        File(dir, "copies/2026-11-29.json").writeText(legacy)
+        File(dir, "2026-11-29.json").writeText(encode(day, dto("09:00", 5)))
+        val rows = slot<List<MoodEntity>>()
+        coEvery { moodDao.insertMoods(capture(rows)) } just Runs
+        coEvery { moodDao.getAllMoodsOnce() } returns emptyList()
+
+        repository.syncWithFileSystem()
+
+        assertEquals(listOf(5), rows.captured.map { it.score })
+        // Skipped, never deleted.
+        assertTrue(File(dir, "config.json").exists())
+    }
+
+    @Test
+    fun `the scan names a day by its file`() = runTest {
+        val dir = moodFolder()
+        // A copy made by hand keeps its source's date field; a file may have none.
+        File(dir, "2026-11-28.json").writeText(encode(LocalDate.of(2026, 11, 20), dto("08:00", 2)))
+        File(dir, "2026-11-29.json").writeText("""{"entries": [{"time": "09:00", "score": 4, "label": "🙂"}]}""")
+        // A day whose last check-in was deleted elsewhere: its rows go.
+        File(dir, "2026-11-27.json").writeText("""{"date": "2026-11-27", "entries": []}""")
+        val rows = slot<List<MoodEntity>>()
+        coEvery { moodDao.insertMoods(capture(rows)) } just Runs
+        coEvery { moodDao.getAllMoodsOnce() } returns listOf(
+            entity(LocalDate.of(2026, 11, 27), "10:00", 3, "😐", "#0")
+        )
+
+        repository.syncWithFileSystem()
+
+        assertEquals(setOf("2026-11-28", "2026-11-29"), rows.captured.map { it.date }.toSet())
+        coVerify { moodDao.deleteMoodsForDates(match { it.toSet() == setOf("2026-11-27", "2026-11-28", "2026-11-29") }) }
+    }
+
+    @Test
+    fun `an older file without ids reads, and an older reader reads a new file`() = runTest {
+        val dir = moodFolder()
+        File(dir, "2026-11-29.json").writeText(
+            """{"date": "2026-11-29", "entries": [
+                {"time": "08:40", "score": 4, "label": "🙂", "activities": ["Baking", "Cousins"]},
+                {"time": "08:40", "score": 5, "label": "Great", "note": "short note", "a_field_of_its_own": 1}
+            ], "summary": {"averageScore": 4.5, "mainEmoji": "🤩"}}"""
+        )
+        val rows = slot<List<MoodEntity>>()
+        coEvery { moodDao.insertMoods(capture(rows)) } just Runs
+
+        repository.syncWithFileSystem()
+
+        assertEquals(listOf("#0", "#1"), rows.captured.map { it.entryKey })
+        assertEquals(listOf(null, null), rows.captured.map { it.entryId })
+        assertEquals(listOf("Baking", "Cousins"), MoodRows.tagsOf(rows.captured[0]))
+        assertEquals("", MoodRows.toEntry(rows.captured[0]).id)
+
+        // An older app's reader (no id, unknown keys ignored) reads what this version writes.
+        val other = LocalDate.of(2026, 11, 30)
+        repository.addEntry(other, MoodEntry("08:40", 4, "🙂", listOf("Baking")))
+        val older = olderJson.decodeFromString(OlderDay.serializer(), files.getValue(MoodFiles.path(other)))
+        assertEquals(listOf(OlderEntry("08:40", 4, "🙂", listOf("Baking"))), older.entries)
+        // An emptied day too.
+        repository.deleteEntry(other, shown(other).single())
+        assertEquals(emptyList<OlderEntry>(), olderJson.decodeFromString(OlderDay.serializer(), files.getValue(MoodFiles.path(other))).entries)
+    }
+
+    @Test
+    fun `the first scan marks the table scanned, whatever its outcome`() = runTest {
+        // No folder.
+        every { fileRepository.getLocalFile(MoodFiles.DIR) } returns File(folder.root, "missing")
+        assertFalse(repository.scanned.value)
+        repository.syncWithFileSystem()
+        assertTrue(repository.scanned.value)
+
+        // A file that doesn't parse.
+        val dir = moodFolder()
+        File(dir, "2026-11-29.json").writeText("{ not json")
+        val unreadable = newRepository()
+        unreadable.syncWithFileSystem()
+        assertTrue(unreadable.scanned.value)
+        coVerify(exactly = 0) { moodDao.insertMoods(any()) }
+
+        // A full scan.
+        File(dir, "2026-11-28.json").writeText(encode(LocalDate.of(2026, 11, 28), dto("08:00", 3)))
+        val full = newRepository()
+        full.syncWithFileSystem()
+        assertTrue(full.scanned.value)
+        coVerify(exactly = 1) { moodDao.insertMoods(any()) }
+
+        // A scan whose database read fails.
+        coEvery { moodDao.getAllMoodsOnce() } throws IllegalStateException("closed")
+        val failing = newRepository()
+        val failure = runCatching { failing.syncWithFileSystem() }.exceptionOrNull()
+        assertTrue("$failure", failure is IllegalStateException)
+        assertTrue(failing.scanned.value)
+    }
+
+    private fun entity(date: LocalDate, time: String, score: Int, label: String, key: String) = MoodEntity(
         timestamp = java.time.LocalDateTime.of(date, java.time.LocalTime.parse(time))
             .atZone(java.time.ZoneId.systemDefault()).toEpochSecond() * 1000,
         date = date.toString(),
@@ -156,6 +565,19 @@ class MoodRepositoryTest {
         score = score,
         label = label,
         activities = "",
-        note = null
+        note = null,
+        entryKey = key
     )
+
+    /** An app version from before ids: its own day file shape, the same lenient reader. */
+    @Serializable
+    private data class OlderEntry(val time: String, val score: Int, val label: String, val activities: List<String> = emptyList(), val note: String? = null)
+
+    @Serializable
+    private data class OlderSummary(val averageScore: Double, val mainEmoji: String)
+
+    @Serializable
+    private data class OlderDay(val date: String = "", val entries: List<OlderEntry> = emptyList(), val summary: OlderSummary? = null)
+
+    private val olderJson = Json { ignoreUnknownKeys = true; isLenient = true }
 }
