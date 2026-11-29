@@ -11,6 +11,79 @@ Planned: `documentation/plans/2026-11-28-13.4-the-pending-items.md`, in the owne
 (builds and guides, gaming in Life Stats and the reviews, a Now playing widget, "Started earlier"),
 the small fixes, the second brain's part two, then work & modes. The Wear OS companion is v14.
 
+## [13.5.0] — 2026-11-29
+
+The Mood pages rebuilt, and game favorites: the owner's two hand-offs of 29 November, from the
+interview the same morning, planned in `documentation/plans/2026-11-29-13.5-mood-and-favorites.md`.
+
+### Added
+
+- **Game favorites (FV1–FV12):**
+  - Any game can be a favorite. A heart sits in its page's top bar, and a long-press on its cover
+    or tile on the Games tab stars or unstars it at once, with an Undo. TalkBack offers "Add to
+    favorites" and "Remove from favorites".
+  - It is stored in the page as `game_favorite: true`. Unstarring removes the key, and `false`
+    reads as no key.
+  - A Favorites carousel, between Next and the Backlog, holds the starred Backlog games: last
+    played first, then A to Z. A starred game in Playing, Next or Done stays there, with a heart at
+    its cover's top-left.
+  - The game pickers (Start a session, Link to a page, the share screen's "Add the map to", a
+    shared picture's "Picture for") list the game played last, then Playing, Next, the favorites,
+    and the rest A to Z.
+- **The Mood tab rebuilt (MD1–MD12):** one page titled Mood, with "N today · <average>" in its
+  header.
+  - A week strip of day faces opens in place into the month and the year. Each day is coloured
+    against the usual day (the 90 days before it): better, usual or lower. A dot marks a day that
+    held a 1 or a 2.
+  - The chosen day's card. Today's "How are you right now?" faces open the check-in sheet with that
+    face picked; a past day offers "Add a check-in to <day>".
+  - Its check-ins on two lines, newest first: the time, the face and its word, then what · who ·
+    where in the category colours, and the note. A tap fixes the face, tags and note; a swipe
+    deletes; both offer an Undo.
+  - "What moves my mood": through the day, the tags (activities and places, never people), month
+    by month, this week against last week, and the check-in streak. It covers 3, 6 or 12 months (6
+    by default) and follows the Honest insights rules: 14 days with and 14 without, a 95 %
+    interval, "Can't tell" when it crosses zero.
+  - From 840 dp, the calendar and the patterns on the left, the day on the right.
+  - Pull to refresh starts a sync. A read-only device reads everything, with no faces row, no
+    editing and no swipe.
+- **Settings › Moods (MD13, MD14):** rename and merge a tag; map an old tag name from the history
+  to today's tag, or bring it back; each tag's uses and days; badges in their category colours; the
+  faces on their mood colours; and the owner's own words for the five scores, kept on the phone
+  with the faces.
+- **An id per check-in (MD5):** each entry of a day's mood file gets a short `id`; older entries
+  get theirs when their day is next written. Same-minute check-ins no longer merge or replace each
+  other. Room goes to v34 with an in-place migration of the moods table, refilled from the vault at
+  the next start; the chat history and the vectors are kept.
+- `aliases` in `mood_tags.json` (old name → tag): chains resolve, a cycle is refused, and an older
+  version still reads `tags`.
+
+### Changed
+
+- **The Backlog starts folded (FV10–FV12):** its big heading "Backlog · N" with a chevron opens
+  it. It stays open while the app runs and folds again at a fresh start; "Fold the backlog" after
+  its last cover folds it back. Its order is unchanged.
+- **One average, each day first, everywhere (MD16):** the tab, Daily and Life Stats. Life Stats'
+  "7-day" and "30-day" figures cover 7 and 30 days; they covered 8 and 31.
+- **The same mood pieces everywhere (MD15):** one "no check-in" mark instead of 😐, the same tag
+  look, and gaps in the 7-day line instead of a dive to the worst face. A tap on Daily's mood face
+  opens the tab, and the reader's mood header shows on daily notes only.
+- **Screen-share safe (MD18)** also hides the reader's mood header and Wrapped's mood and "Sleep
+  and steps" cards.
+- A new install's starter tags have one place fewer.
+- The RPG "Tag rules" text no longer says mood tags earn XP (MD20). XP is unchanged.
+
+### Fixed
+
+- **The check-in sheet (MD17):** no face is picked until one is tapped, and Save waits for it. The
+  time is taken at Save, future times are refused, the app's own date and time pickers are used,
+  and TalkBack names the picked face.
+
+### Removed
+
+- The sheet's frontmatter write to `10_Journal/diary/<date>.md`, a folder that never existed
+  (MD19), with the test that pinned it.
+
 ## [13.4.0] — 2026-11-28
 
 The Games, bulletproof and in pictures; a Feeds tab; Settings rebuilt by topic, with a search. The
