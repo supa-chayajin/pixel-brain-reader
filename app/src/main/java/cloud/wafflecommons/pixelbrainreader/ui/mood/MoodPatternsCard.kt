@@ -5,6 +5,7 @@ package cloud.wafflecommons.pixelbrainreader.ui.mood
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -85,20 +86,19 @@ import kotlin.math.min
 
 /**
  * The patterns' items, in order: the heading with its window, then (once read) the four parts and
- * the footer. [wide]: the tab's left pane on a wide window (the day parts four in a row).
+ * the footer. The day parts sit four in a row only where their card has room for it.
  */
 internal fun LazyListScope.moodPatternsItems(
     patterns: MoodPatternsState,
     book: MoodTagBook,
     today: LocalDate,
-    wide: Boolean,
     onWindow: (Int) -> Unit,
     onTag: (String) -> Unit,
     onOpenMoodSettings: () -> Unit
 ) {
     item(key = "patterns") { MoodPatternsHeader(patterns, today, onWindow, Modifier.padding(bottom = MOOD_BLOCK_GAP)) }
     val result = patterns.result ?: return
-    item(key = "patterns:parts") { PartsCard(result.parts, wide, Modifier.padding(bottom = MOOD_BLOCK_GAP)) }
+    item(key = "patterns:parts") { PartsCard(result.parts, Modifier.padding(bottom = MOOD_BLOCK_GAP)) }
     item(key = "patterns:tags") { TagsCard(result.tags, book, onTag, onOpenMoodSettings, Modifier.padding(bottom = MOOD_BLOCK_GAP)) }
     item(key = "patterns:months") { MonthsCard(result.months, today, Modifier.padding(bottom = MOOD_BLOCK_GAP)) }
     item(key = "patterns:week") { WeekCard(result.week, result.streak, Modifier.padding(bottom = MOOD_BLOCK_GAP)) }
@@ -145,17 +145,26 @@ private fun MoodPatternsHeader(state: MoodPatternsState, today: LocalDate, onWin
 // --- Through the day ---
 
 @Composable
-private fun PartsCard(parts: List<PartPattern>, wide: Boolean, modifier: Modifier = Modifier) {
+private fun PartsCard(parts: List<PartPattern>, modifier: Modifier = Modifier) {
     val accent = MaterialTheme.colorScheme.primary
     StatsCard(title = "Through the day", icon = Icons.Rounded.Schedule, accent = accent, modifier = modifier) {
-        // 2 × 2 on a phone, 4 × 1 in the wide pane.
-        parts.chunked(if (wide) 4 else 2).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-                row.forEach { part -> PartTile(part, accent, Modifier.weight(1f)) }
+        // Four in a row only where each tile keeps room for its figure and its words; two by two
+        // elsewhere: a phone, and the tab's left pane on a wide window, which is about half of it.
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val perRow = if (maxWidth >= PARTS_FOUR_IN_A_ROW) 4 else 2
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                parts.chunked(perRow).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                        row.forEach { part -> PartTile(part, accent, Modifier.weight(1f)) }
+                    }
+                }
             }
         }
     }
 }
+
+/** The width from which the four day parts fit in one row (about 120 dp a tile). */
+private val PARTS_FOUR_IN_A_ROW = 520.dp
 
 @Composable
 private fun PartTile(pattern: PartPattern, accent: Color, modifier: Modifier = Modifier) {

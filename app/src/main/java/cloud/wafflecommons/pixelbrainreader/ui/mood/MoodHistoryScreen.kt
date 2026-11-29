@@ -242,7 +242,6 @@ private fun MoodPage(state: MoodTabState, patterns: MoodPatternsState, actions: 
                 patterns = patterns,
                 book = state.book,
                 today = state.today,
-                wide = false,
                 onWindow = actions.onWindow,
                 onTag = { tag ->
                     actions.onHighlight(tag)
@@ -287,7 +286,6 @@ private fun WideMoodPage(state: MoodTabState, patterns: MoodPatternsState, actio
                     patterns = patterns,
                     book = state.book,
                     today = state.today,
-                    wide = true,
                     onWindow = actions.onWindow,
                     onTag = { tag ->
                         actions.onHighlight(tag)
