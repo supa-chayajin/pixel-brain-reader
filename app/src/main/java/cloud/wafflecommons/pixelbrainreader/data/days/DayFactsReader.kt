@@ -32,7 +32,7 @@ import javax.inject.Singleton
  * Reads what a day held for Days like this (13.6, SB4). Reads only, never Health Connect:
  * - the day's writing from its daily note as the vault's mirror holds it (`file_contents`), today's
  *   from the board in Room (the note is burned only now and then);
- * - its mood from Room's check-ins, the tags through the tag book;
+ * - its mood from Room's check-ins, the tags through the tag book, the People ones left out ([DayTags]);
  * - its sleep and steps from the vault's health file;
  * - its games from the sessions files (each day's minutes per page, [GamingStats.minutesByDay]);
  * - the work folders, so a line linking a work note stays out (their notes' names, from the mirror);
@@ -185,7 +185,8 @@ class DayFactsReader @Inject constructor(
         MoodDays.of(rows, book).mapValues { (day, moodDay) ->
             DayMood(
                 average = moodDay.average,
-                tags = moodDay.checkIns.flatMap { it.tags }.distinct(),
+                // The People tags stay out of a day (the owner's answer of 2026-12-02, as MD11).
+                tags = DayTags.withoutPeople(moodDay.checkIns.flatMap { it.tags }.distinct(), book),
                 notes = notesByDay[day.toString()].orEmpty().mapNotNull { it.note?.trim()?.takeIf(String::isNotEmpty) }
             )
         }
