@@ -70,6 +70,9 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -166,6 +169,8 @@ fun MoodCheckInSheet(
     var picker by rememberSaveable { mutableStateOf(SheetPicker.NONE) }
     var pickedDate by rememberSaveable { mutableStateOf<String?>(null) }
     var refusedFuture by rememberSaveable { mutableStateOf(false) }
+    // Decided once, as the moment is: a sheet opened for today still asks about now after midnight.
+    val pastDay = rememberSaveable { MoodSheetRules.opensOnPastDay(day, today) }
 
     val at = atText?.let { LocalDateTime.parse(it) }
     val editingMoment = remember(editing, day, today) {
@@ -180,11 +185,7 @@ fun MoodCheckInSheet(
     val moodColor by animateColorAsState(tone?.container ?: MaterialTheme.colorScheme.surfaceContainerHigh, label = "moodColor")
     val onMoodColor by animateColorAsState(tone?.content ?: MaterialTheme.colorScheme.onSurface, label = "onMoodColor")
     val surface = MaterialTheme.colorScheme.surface
-    val title = when {
-        editing != null -> "Edit check-in"
-        day != null && day != today -> "How were you ${MoodText.dayInSentence(day, today)}?"
-        else -> "How are you right now?"
-    }
+    val title = MoodSheetRules.title(editing != null, day, pastDay, today)
 
     val save: () -> Unit = save@{
         val chosen = score ?: return@save
@@ -229,14 +230,15 @@ fun MoodCheckInSheet(
                 text = title,
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center
+                textAlign = TextAlign.Center,
+                modifier = Modifier.semantics { heading() }
             )
 
             MomentChip(
                 label = MoodSheetRules.chipLabel(chipMoment, today),
                 error = refusedFuture,
                 enabled = editing == null,
-                onClick = {
+                onChange = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     picker = SheetPicker.DATE
                 }
@@ -358,17 +360,31 @@ fun MoodCheckInSheet(
     }
 }
 
-/** The moment chip: "Now", "Today, 14:05" or "Sat 28 Nov, 14:05"; fixed on an edit, in `error` after a refusal. */
+/**
+ * The moment chip: "Now", "Today, 14:05" or "Sat 28 Nov, 14:05"; fixed on an edit, in `error` after a
+ * refusal. TalkBack reads a button that changes the time (the outer semantics replace the Surface's
+ * unlabelled click).
+ */
 @Composable
-private fun MomentChip(label: String, error: Boolean, enabled: Boolean, onClick: () -> Unit) {
+private fun MomentChip(label: String, error: Boolean, enabled: Boolean, onChange: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Surface(
-        onClick = onClick,
+        onClick = onChange,
         enabled = enabled,
         shape = MaterialTheme.shapes.small,
         color = if (error) scheme.errorContainer else scheme.surfaceVariant,
         contentColor = if (error) scheme.onErrorContainer else scheme.onSurfaceVariant,
-        modifier = Modifier.padding(bottom = 8.dp)
+        modifier = Modifier
+            .padding(bottom = 8.dp)
+            .semantics {
+                if (enabled) {
+                    role = Role.Button
+                    onClick(label = "Change the time") {
+                        onChange()
+                        true
+                    }
+                }
+            }
     ) {
         Row(
             Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -552,6 +568,9 @@ fun MoodSelector(
                 }
                 val description = "${words.of(score)}, $score out of 5"
 
+                // One node per face: its words, the radio role, the state and the click. The clearing
+                // node sits inside selectable's, which adds its own on top; the face's glyph never
+                // becomes a child node (a merging node with a child gets its words on a node apart).
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -566,14 +585,13 @@ fun MoodSelector(
                                 onMoodSelected(score)
                             }
                         )
-                        .semantics { contentDescription = description },
+                        .clearAndSetSemantics { contentDescription = description },
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = face,
                         fontSize = 36.sp,
                         modifier = Modifier
-                            .clearAndSetSemantics { }
                             .graphicsLayer {
                                 scaleX = scale
                                 scaleY = scale
@@ -616,6 +634,20 @@ internal object MoodSheetRules {
 
     /** A face is picked, and the moment (null: now) isn't still to come. */
     fun canSave(score: Int?, at: LocalDateTime?, now: LocalDateTime): Boolean = score != null && (at == null || !at.isAfter(now))
+
+    /** Whether a sheet opening on [today] is about a past [day]: decided once, when it opens. */
+    fun opensOnPastDay(day: LocalDate?, today: LocalDate): Boolean = day != null && day != today
+
+    /**
+     * The sheet's title. [pastDay] comes from [opensOnPastDay] at the opening: a sheet opened for
+     * today keeps asking about now after midnight, as its chip still says Now and Save takes the
+     * time then; a past day's sheet names the day against the live [today].
+     */
+    fun title(editing: Boolean, day: LocalDate?, pastDay: Boolean, today: LocalDate): String = when {
+        editing -> "Edit check-in"
+        pastDay && day != null -> "How were you ${MoodText.dayInSentence(day, today)}?"
+        else -> "How are you right now?"
+    }
 
     /**
      * An edit's tags: the current tags its names stand for, picked; its names no tag answers to

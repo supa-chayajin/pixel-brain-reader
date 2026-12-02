@@ -68,6 +68,28 @@ class MoodSheetRulesTest {
     }
 
     @Test
+    fun `a sheet opened for today keeps asking about now after midnight`() {
+        val pastDay = MoodSheetRules.opensOnPastDay(today, today)
+
+        assertFalse(pastDay)
+        assertEquals("How are you right now?", MoodSheetRules.title(false, today, pastDay, today))
+        // Midnight passes with the sheet open: its chip still says Now, and Save takes the time then.
+        assertEquals("How are you right now?", MoodSheetRules.title(false, today, pastDay, today.plusDays(1)))
+        // Daily's sheet has no day.
+        assertEquals("How are you right now?", MoodSheetRules.title(false, null, MoodSheetRules.opensOnPastDay(null, today), today))
+    }
+
+    @Test
+    fun `a past day's sheet names its day against the live today, an edit says so`() {
+        val pastDay = MoodSheetRules.opensOnPastDay(yesterday, today)
+
+        assertTrue(pastDay)
+        assertEquals("How were you yesterday?", MoodSheetRules.title(false, yesterday, pastDay, today))
+        assertEquals("How were you on Saturday 28 November?", MoodSheetRules.title(false, yesterday, pastDay, today.plusDays(1)))
+        assertEquals("Edit check-in", MoodSheetRules.title(true, yesterday, pastDay, today))
+    }
+
+    @Test
     fun `save waits for a face`() {
         assertFalse(MoodSheetRules.canSave(null, null, now))
         assertTrue(MoodSheetRules.canSave(3, null, now))
