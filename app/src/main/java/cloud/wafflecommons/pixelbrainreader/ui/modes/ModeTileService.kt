@@ -18,7 +18,8 @@ import javax.inject.Inject
 
 /**
  * Quick Settings tile: tap to cycle Work → Personal → Off (under the user's names); long-press opens
- * the modes settings. The tile keeps one drawable per mode: a custom icon only shows in the app.
+ * the modes settings. The tile wears the icon chosen for each mode in Modes settings (13.6, E2),
+ * drawn from the vector the app shows ([TileIcons]); its three drawables stay as the fallback.
  */
 @AndroidEntryPoint
 class ModeTileService : TileService() {
@@ -56,7 +57,7 @@ class ModeTileService : TileService() {
         tile.label = getString(R.string.tile_mode_label)
         tile.subtitle = visibility.label() + if (visibility.screenShareSafe) " · Safe" else ""
         tile.state = if (visibility.mode == ContextMode.WORK) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-        tile.icon = Icon.createWithResource(
+        tile.icon = TileIcons.iconFor(this, visibility) ?: Icon.createWithResource(
             this,
             when (visibility.mode) {
                 ContextMode.WORK -> R.drawable.ic_tile_work
