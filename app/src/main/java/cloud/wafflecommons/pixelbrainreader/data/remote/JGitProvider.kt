@@ -556,7 +556,7 @@ class JGitProvider @Inject constructor(
                 val rejection = describeRejectedUpdates(results)
                 if (rejection != null) {
                     Log.e("JGitProvider", "Push rejected: $rejection")
-                    return@withLock Result.failure(Exception("Push rejected: $rejection"))
+                    return@withLock Result.failure(PushRejectedException("Push rejected: $rejection"))
                 }
                 Log.i("JGitProvider", "Push Successful")
                 Result.success(Unit)
@@ -888,6 +888,102 @@ class JGitProvider @Inject constructor(
                 Log.w("JGitProvider", "Could not read the local changes", e)
                 LocalChanges(emptyList(), 0, unreadable = true)
             }
+        }
+    }
+
+    /**
+     * Changed files (13.6, WM4): each file this clone holds that GitHub doesn't, from the commits not
+     * pushed yet (what they changed since the last commit shared with GitHub's [branch], as last
+     * fetched) and the working tree's changes. Each with its kind against that shared commit and the
+     * time the phone saved it (none for a deleted file). Null when the clone can't be read.
+     */
+    suspend fun pendingFiles(branch: String = "main", remoteName: String = "origin"): List<PendingFile>? = withContext(Dispatchers.IO) {
+        if (!isReady()) return@withContext emptyList()
+        gitMutex.withLock {
+            try {
+                Git.open(rootDir).use { git ->
+                    val repo = git.repository
+                    val status = git.status().call()
+                    val paths = sortedSetOf<String>()
+                    paths += status.added + status.changed + status.modified + status.missing +
+                        status.removed + status.untracked + status.conflicting
+                    val base = sharedBaseTree(repo, branch, remoteName)
+                    val headTree = repo.resolve("HEAD^{tree}")
+                    if (base != null && headTree != null && base != headTree) {
+                        repo.newObjectReader().use { reader ->
+                            fun tree(id: org.eclipse.jgit.lib.ObjectId) = org.eclipse.jgit.treewalk.CanonicalTreeParser().apply { reset(reader, id) }
+                            org.eclipse.jgit.diff.DiffFormatter(org.eclipse.jgit.util.io.DisabledOutputStream.INSTANCE).use { diff ->
+                                diff.setRepository(repo)
+                                diff.scan(tree(base), tree(headTree)).forEach { entry ->
+                                    if (entry.changeType != org.eclipse.jgit.diff.DiffEntry.ChangeType.DELETE) paths += entry.newPath
+                                    if (entry.changeType != org.eclipse.jgit.diff.DiffEntry.ChangeType.ADD) paths += entry.oldPath
+                                }
+                            }
+                        }
+                    }
+                    val compared = base ?: headTree
+                    paths.filterNot { it == org.eclipse.jgit.diff.DiffEntry.DEV_NULL }.map { path ->
+                        val file = File(rootDir, path)
+                        val onGitHub = compared != null &&
+                            org.eclipse.jgit.treewalk.TreeWalk.forPath(repo, path, compared)?.use { true } == true
+                        PendingFile(
+                            path = path,
+                            kind = when {
+                                !file.exists() -> PendingFile.Kind.DELETED
+                                !onGitHub -> PendingFile.Kind.ADDED
+                                else -> PendingFile.Kind.MODIFIED
+                            },
+                            savedAt = file.takeIf { it.exists() }?.lastModified()
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Log.w("JGitProvider", "Could not read the changed files: ${e.javaClass.simpleName}")
+                null
+            }
+        }
+    }
+
+    /**
+     * The text [path] had on GitHub's side of [pendingFiles] (the last commit shared with GitHub,
+     * else HEAD), and its text on the phone now; each null when absent or larger than [maxBytes].
+     */
+    suspend fun pendingTexts(path: String, maxBytes: Int, branch: String = "main", remoteName: String = "origin"): PendingTexts =
+        withContext(Dispatchers.IO) {
+            val file = File(rootDir, path)
+            val now = file.takeIf { it.isFile && it.length() <= maxBytes }?.readText()
+            if (!isReady()) return@withContext PendingTexts(null, now)
+            val before = gitMutex.withLock {
+                try {
+                    Git.open(rootDir).use { git ->
+                        val repo = git.repository
+                        val tree = sharedBaseTree(repo, branch, remoteName) ?: repo.resolve("HEAD^{tree}")
+                        tree?.let { id ->
+                            org.eclipse.jgit.treewalk.TreeWalk.forPath(repo, path, id)?.use { walk ->
+                                val loader = repo.open(walk.getObjectId(0))
+                                if (loader.size <= maxBytes) String(loader.bytes, Charsets.UTF_8) else null
+                            }
+                        }
+                    }
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    Log.w("JGitProvider", "Could not read a changed file's earlier text: ${e.javaClass.simpleName}")
+                    null
+                }
+            }
+            PendingTexts(before, now)
+        }
+
+    /** The tree of the last commit HEAD shares with GitHub's [branch] as last fetched; null without one. */
+    private fun sharedBaseTree(repo: org.eclipse.jgit.lib.Repository, branch: String, remoteName: String): org.eclipse.jgit.lib.ObjectId? {
+        val head = repo.resolve("HEAD") ?: return null
+        val remote = repo.resolve("refs/remotes/$remoteName/$branch") ?: return null
+        org.eclipse.jgit.revwalk.RevWalk(repo).use { walk ->
+            walk.revFilter = org.eclipse.jgit.revwalk.filter.RevFilter.MERGE_BASE
+            walk.markStart(walk.parseCommit(head))
+            walk.markStart(walk.parseCommit(remote))
+            return walk.next()?.tree?.id
         }
     }
 
@@ -1354,6 +1450,17 @@ class JGitProvider @Inject constructor(
 
     }
 }
+
+/** A push GitHub refused: its branch moved on, a sync (pull first) is needed (13.6, WM4 names it). */
+class PushRejectedException(message: String) : Exception(message)
+
+/** A file this phone holds that GitHub doesn't (13.6, WM4: [JGitProvider.pendingFiles]). */
+data class PendingFile(val path: String, val kind: Kind, val savedAt: Long?) {
+    enum class Kind { ADDED, MODIFIED, DELETED }
+}
+
+/** A changed file's text on GitHub's side and on the phone, each null when absent or too large. */
+data class PendingTexts(val before: String?, val now: String?)
 
 /** What a clone holds that GitHub doesn't (see [JGitProvider.localChanges]). */
 data class LocalChanges(val files: List<String>, val unpushedCommits: Int, val unreadable: Boolean = false) {

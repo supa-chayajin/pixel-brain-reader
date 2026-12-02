@@ -30,5 +30,8 @@ fun NavGraphBuilder.settingsPageDestinations(navController: NavHostController) {
 
     // S-i, Vault & device
     composable(SettingsRoutes.REPAIR) { RepairScreen(onBack = back) }
+    composable(SettingsRoutes.CHANGED_FILES) {
+        ChangedFilesScreen(onBack = back, onOpenGuard = { navController.navigate(SettingsRoutes.CONFIDENTIALITY) })
+    }
     composable(SettingsRoutes.DEVICE) { DeviceScreen(onBack = back) }
 }

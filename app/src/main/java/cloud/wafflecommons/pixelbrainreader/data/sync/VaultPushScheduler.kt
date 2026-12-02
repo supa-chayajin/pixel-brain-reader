@@ -61,6 +61,28 @@ class VaultPushScheduler @Inject constructor(
         requests.trySend(Unit)
     }
 
+    /**
+     * Push now (13.6, WM4: Settings › Changed files): the same push-only commit + push, at once and
+     * under the same lock, never a pull. Unlike the batched push it says what happened: a commit the
+     * confidentiality guard holds, a push GitHub refuses (sync first).
+     */
+    suspend fun pushAtOnce(): PushNowOutcome = withContext(Dispatchers.IO) {
+        if (VaultWriteGate.readOnly) return@withContext PushNowOutcome.READ_ONLY
+        try {
+            if (!jGitProvider.isReady()) return@withContext PushNowOutcome.FAILED
+            gitSyncCoordinator.mutex.withLock {
+                val commit = jGitProvider.commit(COMMIT_MESSAGE)
+                val push = jGitProvider.push()
+                ChangedFiles.outcome(commit.exceptionOrNull(), push.exceptionOrNull())
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Push now failed: ${e.javaClass.simpleName}")
+            PushNowOutcome.FAILED
+        }
+    }
+
     private suspend fun pushNow() = withContext(Dispatchers.IO) {
         try {
             // Never clone/init from a background trigger — only push an already-set-up vault.

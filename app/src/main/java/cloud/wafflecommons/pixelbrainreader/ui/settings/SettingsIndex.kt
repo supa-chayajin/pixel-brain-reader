@@ -38,10 +38,12 @@ import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.Timelapse
+import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.ui.graphics.vector.ImageVector
 import cloud.wafflecommons.pixelbrainreader.data.modes.ContextMode
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModeAppearance
@@ -96,22 +98,25 @@ object SettingsIndex {
     const val LOG_OUT = "log_out"
     const val SYNC_CONFLICT = "sync_conflict"
 
+    /** Changed files (13.6, WM4): the files this phone holds that GitHub doesn't yet. */
+    const val CHANGED_FILES = "changed_files"
+
     /** This device & version: its home row shows the version and the device's role. */
     const val DEVICE = "device"
 
-    // --- The home (S1): the 30 rows of the approved map, topic by topic, in the owner's order ---
+    // --- The home (S1): the rows of the approved map (30, then Changed files in 13.6), topic by topic, in the owner's order ---
 
     private val HOME: List<SettingsEntry> = listOf(
         // Your day
         homeRow("daily_screen", SettingsPage.DAILY_LAYOUT, "The order of Daily's blocks and which stay on screen"),
         homeRow(
-            "navigation", SettingsPage.NAVIGATION, "The tabs' order, the modes each one shows in, the rail's names",
-            keywords = words("tabs bar rail order")
+            "navigation", SettingsPage.NAVIGATION, "The tabs' order, the modes each tab and widget shows in, the rail's names",
+            keywords = words("tabs bar rail order widgets")
         ),
         homeRow(
             "reminders", SettingsPage.REMINDERS,
             "The evening check-in, the journal reminder, meeting prep, 1:1s, reviews, chores & habits",
-            keywords = words("notifications")
+            keywords = words("notifications modes")
         ),
         SettingsEntry(
             SOUND_EFFECTS, SettingsTopic.YOUR_DAY, "Sound effects", "A short sound when you complete a habit or a task",
@@ -168,6 +173,10 @@ object SettingsIndex {
             keywords = words("import export reload")
         ),
         homeRow(
+            CHANGED_FILES, SettingsPage.CHANGED_FILES, "Files changed on this phone and not yet on GitHub, with Push now",
+            keywords = words("push pending unpushed diff")
+        ),
+        homeRow(
             SYNC_CONFLICT, SettingsPage.SYNC_CONFLICTS, "Files changed both here and on GitHub: syncing waits for your choice",
             shown = EntryShown.CONFLICT_PENDING
         ),
@@ -186,12 +195,15 @@ object SettingsIndex {
         on(SettingsPage.REMINDERS, "reminders.meeting_prep", "Meeting prep", "Before a meeting, what your notes and the mission log hold about it", Icons.Rounded.Groups, SettingsAnchors.MEETING_PREP),
         on(SettingsPage.REMINDERS, "reminders.one_on_one", "1:1 reminders", "Thirty minutes before a 1:1, or a meeting linked to a person", Icons.Rounded.Diversity3, SettingsAnchors.ONE_ON_ONE),
         on(SettingsPage.REMINDERS, "reminders.reviews", "Weekly review & monthly reports", "A quiet notification when a review or a report is written", Icons.Rounded.EditCalendar, SettingsAnchors.REVIEWS),
-        on(SettingsPage.REMINDERS, "reminders.chores", "Chores & habits reminder", "At each window, the chores due and the habits left", Icons.Rounded.CleaningServices, SettingsAnchors.CHORES)
+        on(SettingsPage.REMINDERS, "reminders.chores", "Chores & habits reminder", "At each window, the chores due and the habits left", Icons.Rounded.CleaningServices, SettingsAnchors.CHORES),
+        on(SettingsPage.REMINDERS, "reminders.focus_done", "Focus done", "The notification at a focus session's end, and the modes it shows in", Icons.Rounded.Timer, SettingsAnchors.FOCUS_DONE),
+        on(SettingsPage.REMINDERS, "reminders.still_playing", "Still playing?", "The question three hours into a game session, and the modes it shows in", Icons.Rounded.SportsEsports, SettingsAnchors.STILL_PLAYING)
     )
 
     private val NAVIGATION: List<SettingsEntry> = listOf(
         on(SettingsPage.NAVIGATION, "navigation.order", "Tab order", "Drag the tabs into place; a phone's bar shows the first four", Icons.Rounded.SwapVert, SettingsAnchors.TAB_ORDER),
         on(SettingsPage.NAVIGATION, "navigation.shows_in", "Tabs per mode", "Which of {work}, {personal} and {off} each tab shows in", Icons.Rounded.Layers, SettingsAnchors.SHOWS_IN),
+        on(SettingsPage.NAVIGATION, "navigation.widgets", "Widgets per mode", "Which of {work}, {personal} and {off} each widget shows in", Icons.Rounded.Widgets, SettingsAnchors.WIDGETS_SHOW_IN),
         on(SettingsPage.NAVIGATION, "navigation.rail_names", "Tab names on the rail", "A wide window's rail shows each tab's name", Icons.AutoMirrored.Rounded.MenuOpen, SettingsAnchors.RAIL_NAMES)
     )
 

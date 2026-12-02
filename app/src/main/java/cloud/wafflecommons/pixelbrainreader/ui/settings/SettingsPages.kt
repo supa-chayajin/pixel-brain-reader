@@ -9,6 +9,7 @@ import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Cable
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EmojiEvents
@@ -82,6 +83,9 @@ object SettingsRoutes {
     const val PRIVATE_JOURNAL = "settings_private_journal"
     const val PERMISSIONS = "settings_permissions"
     const val REPAIR = "settings_repair"
+
+    /** Changed files (13.6, WM4): what this phone holds that GitHub doesn't yet. */
+    const val CHANGED_FILES = "settings_changed_files"
     const val DEVICE = "settings_device"
     const val NANO = "settings_nano"
     const val KNOWLEDGE = "settings_knowledge"
@@ -143,6 +147,7 @@ enum class SettingsPage(
     PRIVATE_JOURNAL(SettingsRoutes.PRIVATE_JOURNAL, "Private journal", Icons.Rounded.Lock, SettingsTopic.PRIVACY),
     PERMISSIONS(SettingsRoutes.PERMISSIONS, "Permissions", Icons.Rounded.AdminPanelSettings, SettingsTopic.PRIVACY),
     REPAIR(SettingsRoutes.REPAIR, "Repair", Icons.Rounded.Build, SettingsTopic.VAULT_DEVICE),
+    CHANGED_FILES(SettingsRoutes.CHANGED_FILES, "Changed files", Icons.Rounded.CloudUpload, SettingsTopic.VAULT_DEVICE),
     SYNC_CONFLICTS(SettingsRoutes.SYNC_CONFLICTS, "Sync conflict", Icons.Rounded.SyncProblem, SettingsTopic.VAULT_DEVICE),
     DEVICE(SettingsRoutes.DEVICE, "This device & version", Icons.Rounded.PhoneAndroid, SettingsTopic.VAULT_DEVICE);
 
@@ -168,6 +173,13 @@ object SettingsAnchors {
     const val TAB_ORDER = "tab_order"
     const val SHOWS_IN = "shows_in"
     const val RAIL_NAMES = "rail_names"
+
+    /** The Navigation page's widgets (13.6, WM2): on the section's modifier, which it lights whole. */
+    const val WIDGETS_SHOW_IN = "widgets_show_in"
+
+    /** The Reminders page's Focus done and "Still playing?" (13.6, WM3). */
+    const val FOCUS_DONE = "focus_done"
+    const val STILL_PLAYING = "still_playing"
     const val FACES = "faces"
 
     /** The Moods page's score words (13.5, MD14). */

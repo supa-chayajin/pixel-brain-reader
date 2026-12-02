@@ -29,6 +29,8 @@ class ReadOnlyScreensGuardTest {
         "ui/modes/ModesPages.kt",
         "ui/settings/NavigationSettingsScreen.kt",
         "ui/settings/RepairScreen.kt",
+        // 13.6 (WM4): Changed files' Push now commits and pushes
+        "ui/settings/ChangedFilesScreen.kt",
         // The toolkit
         "ui/work/MissionLogScreen.kt",
         "ui/work/BoardScreen.kt",
