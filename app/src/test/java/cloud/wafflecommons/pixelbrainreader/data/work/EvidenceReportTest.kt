@@ -1,5 +1,6 @@
 package cloud.wafflecommons.pixelbrainreader.data.work
 
+import cloud.wafflecommons.pixelbrainreader.data.securitywatch.SecurityWatchFigures
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -26,6 +27,15 @@ class EvidenceReportTest {
         assertEquals(LocalDate.of(2026, 12, 31), q4.end)
         assertEquals(ReportPeriod.Quarter(2027, 1), q4.next())
         assertEquals("2026-T4", q4.key)
+    }
+
+    @Test
+    fun `the security watch's weeks show as one row of the work report (13_6, WM1)`() {
+        val period = ReportPeriod.Month(YearMonth.of(2026, 11))
+        val watched = EvidenceFigures(emptyList(), emptyList(), securityWatch = SecurityWatchFigures(weeks = 4, advisories = 3))
+        assertTrue(EvidenceReport.render(period, watched, LocalDate.of(2026, 12, 1)).contains("| Veille sécurité | 3 alertes sur 4 semaines |\n"))
+        // No week watched: no row.
+        assertFalse(EvidenceReport.render(period, EvidenceFigures(emptyList(), emptyList()), LocalDate.of(2026, 12, 1)).contains("Veille sécurité"))
     }
 
     @Test

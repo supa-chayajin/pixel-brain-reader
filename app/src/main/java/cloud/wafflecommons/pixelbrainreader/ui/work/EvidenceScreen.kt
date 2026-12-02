@@ -234,6 +234,14 @@ fun EvidenceScreen(
                     Figure("Meetings", if (f.meetings.isEmpty()) "0" else "${f.meetings.size} (${f.meetingMinutes?.let(::durationLabel) ?: "duration not measured"})")
                     Figure("Project commits", "${f.projectCommits} in ${f.projectActivity.count { it.commits > 0 }} projects")
                     Figure("Objectives that moved", f.objectivesProgress.size.toString())
+                    // 13.6 (WM1): the security watch, work scope only, shown in Work mode only (work folders or not).
+                    f.securityWatch?.takeIf { !visibility.workContextHidden }?.let { watch ->
+                        Figure(
+                            "Security watch",
+                            "${watch.advisories} ${if (watch.advisories == 1) "advisory" else "advisories"} in " +
+                                "${watch.weeks} ${if (watch.weeks == 1) "week" else "weeks"}"
+                        )
+                    }
                     Figure("Work completed", "${f.completed.size} notes")
                 }
             }

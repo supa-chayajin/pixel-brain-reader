@@ -3,6 +3,7 @@ package cloud.wafflecommons.pixelbrainreader.data.work
 import cloud.wafflecommons.pixelbrainreader.data.ai.LocalAiManager
 import cloud.wafflecommons.pixelbrainreader.data.local.dao.FileContentDao
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
+import cloud.wafflecommons.pixelbrainreader.data.securitywatch.SecurityWatchNote
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -12,7 +13,8 @@ import javax.inject.Singleton
 
 /**
  * The evidence report's data (#2) for a period and a scope: the mission log (work only), the
- * notes moved to done, the meetings, the projects' worklogs and the objectives that moved.
+ * notes moved to done, the meetings, the projects' worklogs, the objectives that moved and the
+ * security watch's weeks (work only, 13.6).
  */
 @Singleton
 class EvidenceRepository @Inject constructor(
@@ -49,7 +51,20 @@ class EvidenceRepository @Inject constructor(
                     else ObjectivePeriodProgress(o.note.title, o.note.linkName, o.done, o.milestones.size, material)
                 }
         }
-        EvidenceFigures(entries, completed, meetings, projects, objectives, scope)
+        // 13.6 (WM1): the security watch's notes count in the work report only.
+        val securityWatch = if (scope == EvidenceScope.WORK) {
+            try {
+                val folder = SecurityWatchNote.folder(workFolders)
+                SecurityWatchNote.figures(fileContentDao.contentsUnder("$folder/").map { it.path to it.content }, folder, period.start, period.end)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+        } else {
+            null
+        }
+        EvidenceFigures(entries, completed, meetings, projects, objectives, scope, securityWatch)
     }
 
     /**

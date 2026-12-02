@@ -1,5 +1,6 @@
 package cloud.wafflecommons.pixelbrainreader.data.work
 
+import cloud.wafflecommons.pixelbrainreader.data.securitywatch.SecurityWatchFigures
 import cloud.wafflecommons.pixelbrainreader.data.vault.VaultSchema
 import java.time.LocalDate
 import java.time.YearMonth
@@ -87,7 +88,9 @@ data class EvidenceFigures(
     val meetings: List<Meeting> = emptyList(),
     val projectActivity: List<ProjectPeriodActivity> = emptyList(),
     val objectivesProgress: List<ObjectivePeriodProgress> = emptyList(),
-    val scope: EvidenceScope = EvidenceScope.WORK
+    val scope: EvidenceScope = EvidenceScope.WORK,
+    /** 13.6 (WM1): the security watch's weeks in the period, work scope only; null when it wrote none. */
+    val securityWatch: SecurityWatchFigures? = null
 ) {
     fun count(kind: LogKind) = entries.count { it.kind == kind }
     val openRequests: Int get() = entries.count(LeaveDocuments::isOpenRequest)
@@ -157,6 +160,10 @@ object EvidenceReport {
         if (figures.projectCommits > 0) {
             append("| Commits (projets) | ").append(figures.projectCommits).append(" sur ")
                 .append(plural(figures.projectActivity.count { it.commits > 0 }, "projet")).append(" |\n")
+        }
+        figures.securityWatch?.let { watch ->
+            append("| Veille sécurité | ").append(plural(watch.advisories, "alerte")).append(" sur ")
+                .append(plural(watch.weeks, "semaine")).append(" |\n")
         }
         append("| Travail terminé | ").append(plural(figures.completed.size, "note")).append(" |\n\n")
         if (figures.byRole.isNotEmpty()) {
