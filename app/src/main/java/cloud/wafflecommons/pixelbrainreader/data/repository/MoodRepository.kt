@@ -191,8 +191,13 @@ class MoodRepository @Inject constructor(
 
     /** Caller holds [writeMutex]. True when today's rows changed. */
     private suspend fun reconcile(): Boolean {
+        // A pull's rebase rewinds the working tree to GitHub's commit before it replays the phone's
+        // own: meanwhile a day only an unpushed commit holds is missing. Checked before and after the
+        // listing (never under the git lock, which isn't reentrant), so such a day is never cleared.
+        val rebasingBefore = rebaseUnderWay()
         val root = fileRepository.getLocalFile(MoodFiles.DIR)
         val files = root.takeIf { it.isDirectory }?.listFiles()
+        val midRebase = rebasingBefore || rebaseUnderWay()
         if (files == null) {
             Log.d(TAG, "Mood directory not found")
             return false
@@ -225,7 +230,7 @@ class MoodRepository @Inject constructor(
         // file is gone (they would otherwise count in every figure for good).
         val existingByDate = moodDao.getAllMoodsOnce().groupBy { it.date }
         val changed = parsed.filter { (date, rows) -> rows.toSet() != existingByDate[date].orEmpty().toSet() }
-        val removed = existingByDate.keys - present
+        val removed = if (midRebase) emptySet() else existingByDate.keys - present
         if (changed.isEmpty() && removed.isEmpty()) return false
 
         database.withTransaction {
@@ -236,6 +241,10 @@ class MoodRepository @Inject constructor(
         val today = LocalDate.now().toString()
         return today in changed.keys || today in removed
     }
+
+    /** A rebase stopped or running in the vault's clone: its working tree may lack the phone's own days. */
+    private fun rebaseUnderWay(): Boolean =
+        REBASE_STATE.any { fileRepository.getLocalFile(it).exists() }
 
     /**
      * Observes mood data for a specific date (Reactive from DB), its summary emoji in the device's
@@ -464,5 +473,8 @@ class MoodRepository @Inject constructor(
     private companion object {
         const val TAG = "MoodRepository"
         const val DATE_CHUNK_SIZE = 500
+
+        /** What JGit keeps in the clone from a rebase's start to its last pick or its abort. */
+        val REBASE_STATE = listOf(".git/rebase-merge", ".git/rebase-apply")
     }
 }

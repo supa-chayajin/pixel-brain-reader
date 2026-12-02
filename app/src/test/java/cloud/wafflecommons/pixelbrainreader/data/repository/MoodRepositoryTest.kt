@@ -88,6 +88,8 @@ class MoodRepositoryTest {
 
         coEvery { fileRepository.readFile(any()) } answers { files[firstArg()] }
         coEvery { fileRepository.saveFileLocally(any(), any()) } answers { files[firstArg()] = secondArg() }
+        // No rebase under way unless a test says so.
+        every { fileRepository.getLocalFile(match { it.startsWith(".git/") }) } answers { File(folder.root, "no-${firstArg<String>().substringAfter('/')}") }
 
         repository = newRepository()
     }
@@ -525,6 +527,28 @@ class MoodRepositoryTest {
         repository.syncWithFileSystem()
         coVerify(exactly = 1) { moodDao.deleteMoodsForDates(any()) }
         coVerify(exactly = 1) { moodDao.insertMoods(any()) }
+    }
+
+    @Test
+    fun `a day missing while a pull's rebase is under way keeps its rows`() = runTest {
+        val dir = moodFolder()
+        val kept = LocalDate.of(2026, 11, 28)
+        File(dir, "$kept.json").writeText(encode(kept, dto("08:00", 3, id = "aaaaaaaa")))
+        coEvery { moodDao.getAllMoodsOnce() } returns
+            MoodRows.of(kept, listOf(dto("08:00", 3, id = "aaaaaaaa"))) +
+            MoodRows.of(LocalDate.of(2026, 11, 27), listOf(dto("21:00", 4, id = "cccccccc")))
+        // The rewound tree lacks the day only an unpushed commit holds.
+        val rebase = File(folder.root, "rebase-merge").apply { mkdirs() }
+        every { fileRepository.getLocalFile(".git/rebase-merge") } returns rebase
+        every { fileRepository.getLocalFile(".git/rebase-apply") } returns File(folder.root, "no-rebase-apply")
+
+        repository.syncWithFileSystem()
+        coVerify(exactly = 0) { moodDao.deleteMoodsForDates(any()) }
+
+        // The rebase done (the day back, or gone for good): the next scan clears what really went.
+        rebase.delete()
+        repository.syncWithFileSystem()
+        coVerify(exactly = 1) { moodDao.deleteMoodsForDates(listOf("2026-11-27")) }
     }
 
     @Test
