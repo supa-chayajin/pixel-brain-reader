@@ -23,6 +23,15 @@ data class SimilarDay(val facts: DayFacts, val score: Float) {
 /** What "days like today" hands the chat: the French context and the days' notes as its sources. */
 data class DaysLikeContext(val context: String, val sources: List<String>)
 
+/** The days like one day, as the reader's card shows them (13.6, SB4, the owner's answer of 2026-12-02). */
+sealed interface DaysLikeResult {
+    /** The day has no vector yet (the days aren't indexed, or not this one): its similar days come once it is. */
+    data object NotIndexed : DaysLikeResult
+
+    /** The days like it, best first; empty when none clears the floor (or today holds nothing yet). */
+    data class Found(val days: List<SimilarDay>) : DaysLikeResult
+}
+
 /**
  * Days like this (13.6, SB4): the past days most like today, for Daily's block and the chat.
  *
@@ -30,7 +39,8 @@ data class DaysLikeContext(val context: String, val sources: List<String>)
  * days' vectors come from `day_vectors`, kept by [DayIndexer] in the indexing worker's runs and read
  * a page at a time, then cached until the table changes. Private notes count only while the owner's
  * switch is on and the journal is unlocked (settled decisions #20, #21). Nothing on a read-only
- * device: the AI is off there.
+ * device: the AI is off there. The reader's card asks for any past day ([likeDay]), through its
+ * stored vector.
  */
 @Singleton
 class DaysLikeRepository @Inject constructor(
@@ -63,9 +73,44 @@ class DaysLikeRepository @Inject constructor(
         return DaysLikeContext(context, days.map { it.facts.path })
     }
 
+    /**
+     * The past days most like [day] (a daily note open in the reader) under [visibility]. A past day
+     * is compared through its stored vector, so the model never loads; today through what Daily's
+     * block reads ([likeToday]). The day itself, today and later never come back ([DayRanking]).
+     * Nothing on a read-only device.
+     */
+    suspend fun likeDay(day: LocalDate, today: LocalDate, visibility: Visibility): DaysLikeResult =
+        withContext(Dispatchers.IO) {
+            if (VaultWriteGate.readOnly) return@withContext DaysLikeResult.Found(emptyList())
+            vectorSearchEngine.ensureSchemaVersion()
+            val vectors = storedVectors()
+            when {
+                day.isAfter(today) || vectors.isEmpty() -> DaysLikeResult.NotIndexed
+                day == today -> DaysLikeResult.Found(find(today, visibility)?.second.orEmpty())
+                else -> {
+                    // The private variant only while the switch is on and the journal open (#20, #21).
+                    val allowPrivate = facts.privateAllowed()
+                    val own = vectors.filter { it.day == day }
+                    val query = own.firstOrNull { allowPrivate && it.variant == DayVariant.WITH_PRIVATE }
+                        ?: own.firstOrNull { it.variant == DayVariant.PUBLIC }
+                        ?: return@withContext DaysLikeResult.NotIndexed
+                    DaysLikeResult.Found(similar(DayRanking.rank(query.vector, day, today, vectors, allowPrivate), visibility))
+                }
+            }
+        }
+
+    /** The matches [visibility] shows, with their facts (for their lines). */
+    private suspend fun similar(matches: List<DayMatch>, visibility: Visibility): List<SimilarDay> {
+        val shown = matches.filter { visibility.isVisible(DayDocument.notePath(it.day)) }
+        val byDay = facts.factsFor(shown.map { it.day })
+        return shown.map { SimilarDay(byDay[it.day] ?: DayFacts(it.day), it.score) }
+    }
+
     private suspend fun find(today: LocalDate, visibility: Visibility): Pair<DayFacts, List<SimilarDay>>? =
         withContext(Dispatchers.IO) {
             if (VaultWriteGate.readOnly) return@withContext null
+            // A new embedder wipes the days' vectors first: none is compared across two models.
+            vectorSearchEngine.ensureSchemaVersion()
             val vectors = storedVectors()
             if (vectors.isEmpty()) return@withContext null
             val todayFacts = facts.todayFacts(today)
@@ -75,10 +120,7 @@ class DaysLikeRepository @Inject constructor(
             val own = if (allowPrivate) facts.privateTexts(today)?.let(DayDocument::privatePassages).orEmpty() else emptyList()
             val passages = DayDocument.passages(todayFacts) + own
             val query = queryVectorFor(passages) ?: return@withContext null
-            val matches = DayRanking.rank(query, today, today, vectors, allowPrivate)
-                .filter { visibility.isVisible(DayDocument.notePath(it.day)) }
-            val byDay = facts.factsFor(matches.map { it.day })
-            todayFacts to matches.map { SimilarDay(byDay[it.day] ?: DayFacts(it.day), it.score) }
+            todayFacts to similar(DayRanking.rank(query, today, today, vectors, allowPrivate), visibility)
         }
 
     /** The stored vectors, read again only when the table changed. */

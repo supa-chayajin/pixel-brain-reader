@@ -98,6 +98,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cloud.wafflecommons.pixelbrainreader.data.utils.FrontmatterManager
 import cloud.wafflecommons.pixelbrainreader.data.vault.VaultSchema
+import cloud.wafflecommons.pixelbrainreader.ui.daily.ReaderDaysLikeCard
 import cloud.wafflecommons.pixelbrainreader.ui.journal.DailyNoteHeader
 import cloud.wafflecommons.pixelbrainreader.ui.mood.MoodViewModel
 import cloud.wafflecommons.pixelbrainreader.ui.utils.ObsidianCalloutPlugin
@@ -525,6 +526,20 @@ fun FileDetailPane(
 
                                         // Copy buttons for the note's code (E4): rendered code is plain text.
                                         CodeBlocksFooter(path = filePath ?: fileName.orEmpty(), content = content)
+
+                                        // A daily note lists the days like it (13.6, SB4): a tap opens one, day to day.
+                                        if (noteDay != null) {
+                                            val emojiSet by moodLook.emojiSet.collectAsStateWithLifecycle()
+                                            val moodWords by moodLook.words.collectAsStateWithLifecycle()
+                                            ReaderDaysLikeCard(
+                                                day = noteDay,
+                                                hideHealth = visibility.hideHealth,
+                                                emojiSet = emojiSet,
+                                                words = moodWords,
+                                                onOpenDay = onOpenNote,
+                                                modifier = Modifier.padding(top = 24.dp)
+                                            )
+                                        }
 
                                         // Reserve bottom space for the floating ExpressiveNavBar, which
                                         // overlays the content and reserves no layout space. Without this
