@@ -31,6 +31,7 @@ import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
+import cloud.wafflecommons.pixelbrainreader.data.modes.ModeWidgets
 
 /**
  * Chores that are due today. Tapping the "Done" chip stamps the chore's lastDoneDate and awards its
@@ -40,6 +41,9 @@ import androidx.glance.text.TextStyle
 class ChoresWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
+        // Hidden in the current mode (13.6, WM2): the mode's emblem, no data.
+        val hold = WidgetLiveData.modeHold(context, ModeWidgets.CHORES)
+        if (hold != null) provideContent { GlanceTheme { WidgetModePlaceholder(context, hold) } }
         val chores = WidgetLiveData.choresDue(context)
         provideContent {
             GlanceTheme { Content(context, chores) }

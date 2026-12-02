@@ -29,6 +29,7 @@ import androidx.glance.layout.padding
 import androidx.glance.layout.width
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
+import cloud.wafflecommons.pixelbrainreader.data.modes.ModeWidgets
 
 /**
  * One-tap mood check-in. Five emoji buttons (the device's mood emoji set) log a mood entry for right now via [MoodLogCallback] —
@@ -37,6 +38,9 @@ import androidx.glance.text.TextStyle
 class MoodWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
+        // Hidden in the current mode (13.6, WM2): the mode's emblem, no data.
+        val hold = WidgetLiveData.modeHold(context, ModeWidgets.MOOD)
+        if (hold != null) provideContent { GlanceTheme { WidgetModePlaceholder(context, hold) } }
         val mood = WidgetLiveData.moodToday(context)
         provideContent {
             GlanceTheme { Content(context, mood) }

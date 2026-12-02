@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.modes.ContextMode
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModeTabs
+import cloud.wafflecommons.pixelbrainreader.data.modes.ModeWidgets
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesConfig
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.UserPreferencesRepository
@@ -53,6 +54,20 @@ class NavigationSettingsViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "A tab's modes couldn't be saved: ${e.javaClass.simpleName}")
+            }
+        }
+    }
+
+    /** The widget [key] shown in the modes of [shown] (13.6, WM2): a vault write, refused on a read-only device. */
+    fun setWidgetShownIn(key: String, shown: Set<ContextMode>) {
+        if (VaultWriteGate.refuses()) return
+        viewModelScope.launch {
+            try {
+                modes.updateConfig { ModeWidgets.withShownIn(it, key, shown) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "A widget's modes couldn't be saved: ${e.javaClass.simpleName}")
             }
         }
     }

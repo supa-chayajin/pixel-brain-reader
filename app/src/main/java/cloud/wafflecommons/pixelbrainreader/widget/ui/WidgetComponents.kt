@@ -1,14 +1,19 @@
 package cloud.wafflecommons.pixelbrainreader.widget.ui
 
+import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.glance.ColorFilter
 import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
+import androidx.glance.Image
+import androidx.glance.ImageProvider
 import androidx.glance.action.Action
 import androidx.glance.action.clickable
+import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.LinearProgressIndicator
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.background
@@ -275,5 +280,48 @@ fun WidgetEmpty(emoji: String, message: String) {
                 color = GlanceTheme.colors.onSurfaceVariant
             )
         )
+    }
+}
+
+/**
+ * A widget hidden in the current mode (13.6, WM2): the mode's emblem on a calm round badge and its
+ * name, no data; a tap opens the app.
+ */
+@Composable
+fun WidgetModePlaceholder(context: Context, hold: WidgetLiveData.ModeHold) {
+    WidgetSurface(onClick = actionStartActivity(WidgetNav.appIntent(context))) {
+        Column(
+            modifier = GlanceModifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = GlanceModifier
+                    .size(52.dp)
+                    .background(GlanceTheme.colors.secondaryContainer)
+                    .cornerRadius(26.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                if (hold.emblem != null) {
+                    Image(
+                        provider = ImageProvider(hold.emblem),
+                        contentDescription = null,
+                        modifier = GlanceModifier.size(28.dp),
+                        colorFilter = ColorFilter.tint(GlanceTheme.colors.onSecondaryContainer)
+                    )
+                }
+            }
+            Spacer(GlanceModifier.height(8.dp))
+            Text(
+                hold.label,
+                maxLines = 1,
+                style = TextStyle(
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center,
+                    color = GlanceTheme.colors.onSurfaceVariant
+                )
+            )
+        }
     }
 }

@@ -10,6 +10,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.Dashboard
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Loop
+import androidx.compose.material.icons.rounded.MonitorHeart
+import androidx.compose.material.icons.rounded.Mood
+import androidx.compose.material.icons.rounded.Replay
+import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.automirrored.rounded.ViewSidebar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -30,6 +40,7 @@ import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.modes.ContextMode
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModeAppearance
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModeTabs
+import cloud.wafflecommons.pixelbrainreader.data.modes.ModeWidgets
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesConfig
 import cloud.wafflecommons.pixelbrainreader.ui.components.ExpressiveBadge
 import cloud.wafflecommons.pixelbrainreader.ui.components.ReadOnlyNotice
@@ -47,8 +58,9 @@ import cloud.wafflecommons.pixelbrainreader.ui.main.Screen
  * Settings › Navigation (13.4, S3, S5): one page for the tabs. Their order by drag (long-press a
  * tab's ≡, or "Move up" and "Move down" for a screen reader), saved once at the drop; the modes each
  * tab shows in (Modes' "Tabs per mode" moved here: the vault's Modes file, so off on a read-only
- * device); the toolkit's chip on Daily; the rail's names. The order and the rail are this device's
- * own and stay usable on a read-only device.
+ * device); the toolkit's chip on Daily; the modes each widget shows in (13.6, WM2, the same file);
+ * the rail's names. The order and the rail are this device's own and stay usable on a read-only
+ * device.
  */
 @Composable
 fun NavigationSettingsScreen(onBack: () -> Unit, viewModel: NavigationSettingsViewModel = hiltViewModel()) {
@@ -105,6 +117,26 @@ fun NavigationSettingsScreen(onBack: () -> Unit, viewModel: NavigationSettingsVi
                 )
             }
         }
+        // 13.6, WM2: the widgets each mode shows (the vault's Modes file, like the tabs').
+        SettingsPageSection("Widgets", modifier = Modifier.settingsAnchor(SettingsAnchors.WIDGETS_SHOW_IN)) {
+            row { SettingsNote("A widget hidden in a mode shows that mode's emblem and nothing else; a tap opens the app.") }
+            WidgetLines.forEach { (key, line) ->
+                row {
+                    TabLine(
+                        label = line.first,
+                        icon = line.second,
+                        note = null,
+                        shown = ModeWidgets.shownIn(config, key),
+                        appearance = appearance,
+                        readOnly = readOnly,
+                        onShownIn = { viewModel.setWidgetShownIn(key, it) },
+                        rowAnchor = null,
+                        showsInAnchor = null,
+                        drag = null
+                    )
+                }
+            }
+        }
         SettingsGroup {
             row {
                 SettingsSwitchRow(
@@ -119,6 +151,20 @@ fun NavigationSettingsScreen(onBack: () -> Unit, viewModel: NavigationSettingsVi
         }
     }
 }
+
+/** The widgets a mode can hide (13.6, WM2), in [ModeWidgets.KEYS]' order: their names as the widget picker shows them. */
+private val WidgetLines: List<Pair<String, Pair<String, ImageVector>>> = listOf(
+    ModeWidgets.COMPANION to ("Pixel Dashboard" to Icons.Rounded.Dashboard),
+    ModeWidgets.TODAY to ("Today's Tasks" to Icons.Rounded.Checklist),
+    ModeWidgets.HABITS to ("Habits" to Icons.Rounded.Loop),
+    ModeWidgets.MOOD to ("Mood Check-in" to Icons.Rounded.Mood),
+    ModeWidgets.HEALTH to ("Health Today" to Icons.Rounded.MonitorHeart),
+    ModeWidgets.CHORES to ("Chores Due" to Icons.Rounded.CleaningServices),
+    ModeWidgets.PROJECTS to ("Projects" to Icons.Rounded.Folder),
+    ModeWidgets.ECHO to ("Echo of the day" to Icons.Rounded.Replay),
+    ModeWidgets.NOW_PLAYING to ("Now playing" to Icons.Rounded.SportsEsports),
+    ModeWidgets.QUICK_ACTIONS to ("Quick Actions" to Icons.Rounded.Bolt)
+)
 
 /** The modes a tab shows in: every mode not hiding it. */
 private fun shownIn(config: ModesConfig, key: String): Set<ContextMode> =

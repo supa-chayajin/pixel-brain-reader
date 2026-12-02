@@ -23,6 +23,7 @@ import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.width
+import cloud.wafflecommons.pixelbrainreader.data.modes.ModeWidgets
 import cloud.wafflecommons.pixelbrainreader.widget.data.WidgetChartRenderer
 import cloud.wafflecommons.pixelbrainreader.widget.data.WidgetDataFetcher
 import cloud.wafflecommons.pixelbrainreader.widget.data.WidgetDataSnapshot
@@ -47,6 +48,9 @@ class HealthWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Responsive(setOf(SHORT, TALL))
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
+        // Hidden in the current mode (13.6, WM2): the mode's emblem, no data.
+        val hold = WidgetLiveData.modeHold(context, ModeWidgets.HEALTH)
+        if (hold != null) provideContent { GlanceTheme { WidgetModePlaceholder(context, hold) } }
         val snapshot = WidgetDataFetcher(WidgetChartRenderer()).readSnapshot(context)
         provideContent {
             GlanceTheme { Content(context, snapshot) }

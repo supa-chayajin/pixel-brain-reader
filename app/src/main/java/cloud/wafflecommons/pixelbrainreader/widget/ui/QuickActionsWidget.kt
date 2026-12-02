@@ -20,6 +20,7 @@ import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.width
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModeAppearance
+import cloud.wafflecommons.pixelbrainreader.data.modes.ModeWidgets
 import cloud.wafflecommons.pixelbrainreader.di.WidgetEntryPoint
 import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.CancellationException
@@ -34,6 +35,9 @@ class QuickActionsWidget : GlanceAppWidget() {
     private data class Item(val emoji: String, val label: String, val action: Action)
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
+        // Hidden in the current mode (13.6, WM2): the mode's emblem, no data.
+        val hold = WidgetLiveData.modeHold(context, ModeWidgets.QUICK_ACTIONS)
+        if (hold != null) provideContent { GlanceTheme { WidgetModePlaceholder(context, hold) } }
         // The tools hub carries the name the user gave it (Modes settings).
         val toolkit = try {
             EntryPointAccessors.fromApplication(context.applicationContext, WidgetEntryPoint::class.java)

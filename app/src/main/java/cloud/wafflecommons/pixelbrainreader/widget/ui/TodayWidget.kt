@@ -33,6 +33,7 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextDecoration
 import androidx.glance.text.TextStyle
+import cloud.wafflecommons.pixelbrainreader.data.modes.ModeWidgets
 
 /**
  * Today's daily-note tasks with in-place check-off via [TaskToggleCallback]. Tapping a row toggles
@@ -42,6 +43,9 @@ import androidx.glance.text.TextStyle
 class TodayWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
+        // Hidden in the current mode (13.6, WM2): the mode's emblem, no data.
+        val hold = WidgetLiveData.modeHold(context, ModeWidgets.TODAY)
+        if (hold != null) provideContent { GlanceTheme { WidgetModePlaceholder(context, hold) } }
         val tasks = WidgetLiveData.tasksForToday(context)
         provideContent {
             GlanceTheme { Content(context, tasks) }

@@ -49,6 +49,8 @@ object WidgetNav {
     /** A review notification's note (12.13): the app finds the note itself, no parameter. */
     const val SCREEN_WEEKLY_REVIEW = "weekly_review"
     const val SCREEN_MONTHLY_REPORT = "monthly_report"
+    /** The security watch's notification (13.6, WM1): the week's note, found by the app, no parameter. */
+    const val SCREEN_SECURITY_WATCH = "security_watch"
 
     /** A meeting's prep (12.12): the only key that takes a parameter, [QUERY_ENTRY], a timeline entry's UUID. */
     const val SCREEN_MEETING_PREP = "meeting_prep"
@@ -96,6 +98,7 @@ object WidgetNav {
         SCREEN_HANDOFF -> "handoff"
         SCREEN_WEEKLY_REVIEW -> "review_note/weekly"
         SCREEN_MONTHLY_REPORT -> "review_note/monthly"
+        SCREEN_SECURITY_WATCH -> "review_note/security"
         else -> null
     }
 
@@ -110,6 +113,12 @@ object WidgetNav {
             val extra = if (entry != null && isEntryId(entry)) "&$QUERY_ENTRY=$entry" else ""
             data = "$SCHEME://$HOST_OPEN?$QUERY_SCREEN=$screen$extra".toUri()
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
+
+    /** An explicit intent that only opens the app, where it was (13.6, WM2: a widget hidden in the mode). */
+    fun appIntent(context: Context): Intent =
+        Intent(context, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
         }
 
     /** An explicit intent that opens the quick-capture (new note) flow. */

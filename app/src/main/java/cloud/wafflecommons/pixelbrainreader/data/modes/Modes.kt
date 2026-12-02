@@ -95,7 +95,9 @@ data class ModesConfig(
     /** The personal projects Perso shows (project roots); empty = every one of them. */
     val personalProjects: List<String> = emptyList(),
     /** The tabs each mode hides (E1, 12.21): [ModeTabs] keys. */
-    val hiddenTabs: Map<ContextMode, List<String>> = emptyMap()
+    val hiddenTabs: Map<ContextMode, List<String>> = emptyMap(),
+    /** The widgets each mode hides (13.6, WM2): [ModeWidgets] keys. */
+    val hiddenWidgets: Map<ContextMode, List<String>> = emptyMap()
 ) {
     fun appearance(): ModeAppearance = ModeAppearance(modeStyles, toolkitName)
 
@@ -133,7 +135,9 @@ data class Visibility(
     /** The project roots Perso shows; empty = every personal project. */
     val personalProjects: List<String> = emptyList(),
     /** The tabs this mode hides (E1): [ModeTabs] keys. */
-    val hiddenTabs: Set<String> = emptySet()
+    val hiddenTabs: Set<String> = emptySet(),
+    /** The widgets this mode hides (13.6, WM2): [ModeWidgets] keys. */
+    val hiddenWidgets: Set<String> = emptySet()
 ) {
     fun label(mode: ContextMode = this.mode): String = appearance.label(mode)
     /** The user's name for Work mode, for "hidden outside … mode" hints. */
@@ -240,6 +244,23 @@ object ModeResolver {
         val midnight = now.toLocalDate().plusDays(1).atStartOfDay()
         val boundary = nextBoundary(config, now)
         return if (boundary != null && boundary.isBefore(midnight)) boundary else midnight
+    }
+
+    /**
+     * The next moment the mode may change on its own (13.6, WM2: the widgets look at the mode
+     * again then): the schedule's next boundary, a manual choice's end, a midnight that starts or
+     * ends a leave. Null when nothing ahead changes it.
+     */
+    fun nextChange(config: ModesConfig, override: ModeOverride?, now: LocalDateTime, zone: ZoneId): LocalDateTime? {
+        val today = now.toLocalDate()
+        val candidates = buildList {
+            nextBoundary(config, now)?.let(::add)
+            override?.let { LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(it.untilMillis), zone) }
+                ?.takeIf { it.isAfter(now) }
+                ?.let(::add)
+            if (activeLeave(config, today) != activeLeave(config, today.plusDays(1))) add(today.plusDays(1).atStartOfDay())
+        }
+        return candidates.minOrNull()
     }
 
     /** Upcoming key dates (today included), nearest first; work dates only when they are visible. */

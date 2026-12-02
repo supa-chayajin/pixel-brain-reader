@@ -19,6 +19,7 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import cloud.wafflecommons.pixelbrainreader.data.model.MemoryEcho
+import cloud.wafflecommons.pixelbrainreader.data.modes.ModeWidgets
 
 /**
  * Echo of the day (K6, 12.20): the note to look at again today: a spaced echo due first (#review
@@ -28,6 +29,9 @@ import cloud.wafflecommons.pixelbrainreader.data.model.MemoryEcho
 class EchoWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
+        // Hidden in the current mode (13.6, WM2): the mode's emblem, no data.
+        val hold = WidgetLiveData.modeHold(context, ModeWidgets.ECHO)
+        if (hold != null) provideContent { GlanceTheme { WidgetModePlaceholder(context, hold) } }
         val echo = WidgetLiveData.echoOfTheDay(context)
         provideContent {
             GlanceTheme { Content(context, echo) }

@@ -47,6 +47,7 @@ import androidx.glance.text.TextStyle
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.games.GameSessionController
 import cloud.wafflecommons.pixelbrainreader.data.games.NowPlaying
+import cloud.wafflecommons.pixelbrainreader.data.modes.ModeWidgets
 import cloud.wafflecommons.pixelbrainreader.ui.games.clock
 import cloud.wafflecommons.pixelbrainreader.ui.games.hours
 import kotlinx.coroutines.CancellationException
@@ -70,6 +71,9 @@ class NowPlayingWidget : GlanceAppWidget() {
     )
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
+        // Hidden in the current mode (13.6, WM2): the mode's emblem, no data.
+        val hold = WidgetLiveData.modeHold(context, ModeWidgets.NOW_PLAYING)
+        if (hold != null) provideContent { GlanceTheme { WidgetModePlaceholder(context, hold) } }
         val state = try {
             WidgetLiveData.entryPoint(context).nowPlayingReader().read()
         } catch (e: CancellationException) {

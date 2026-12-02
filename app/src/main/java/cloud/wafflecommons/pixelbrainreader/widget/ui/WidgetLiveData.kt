@@ -2,15 +2,18 @@ package cloud.wafflecommons.pixelbrainreader.widget.ui
 
 import cloud.wafflecommons.pixelbrainreader.data.modes.ContextMode
 import android.content.Context
+import android.graphics.Bitmap
 import cloud.wafflecommons.pixelbrainreader.data.model.HabitStatus
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEmojiSets
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodMarks
 import cloud.wafflecommons.pixelbrainreader.di.WidgetEntryPoint
 import cloud.wafflecommons.pixelbrainreader.domain.lifeos.HabitScheduler
+import cloud.wafflecommons.pixelbrainreader.ui.modes.TileIcons
 import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.firstOrNull
 import java.time.LocalDate
+import kotlin.math.roundToInt
 
 /**
  * Live reads for the INTERACTIVE widgets (Habits / Today / Chores / Mood). Unlike the glanceable
@@ -24,6 +27,33 @@ object WidgetLiveData {
 
     fun entryPoint(context: Context): WidgetEntryPoint =
         EntryPointAccessors.fromApplication(context.applicationContext, WidgetEntryPoint::class.java)
+
+    /** A widget hidden in the current mode (13.6, WM2): the mode's name and its emblem, drawn white. */
+    class ModeHold(val label: String, val emblem: Bitmap?)
+
+    /**
+     * Null when the widget [key] ([ModeWidgets]) shows in the current mode, read from disk (a
+     * process the widget started still holds the defaults, settled decision #8). On a failure the
+     * widget shows as before.
+     */
+    suspend fun modeHold(context: Context, key: String): ModeHold? = try {
+        val visibility = entryPoint(context).modesRepository().currentVisibility()
+        if (key !in visibility.hiddenWidgets) {
+            null
+        } else {
+            val emblem = try {
+                val px = (EMBLEM_DP * context.resources.displayMetrics.density).roundToInt().coerceAtLeast(1)
+                TileIcons.bitmap(TileIcons.vectorFor(visibility), px)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            ModeHold(visibility.label(), emblem)
+        }
+    } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+
+    private const val EMBLEM_DP = 28
 
     data class WidgetHabit(val id: String, val title: String, val done: Boolean, val isAutomatic: Boolean = false)
     data class WidgetTask(val id: String, val label: String, val time: String?, val done: Boolean)

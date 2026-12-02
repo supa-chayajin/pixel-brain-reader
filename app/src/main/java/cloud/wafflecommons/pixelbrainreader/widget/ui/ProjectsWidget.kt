@@ -27,6 +27,7 @@ import androidx.glance.layout.padding
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
+import cloud.wafflecommons.pixelbrainreader.data.modes.ModeWidgets
 
 /**
  * The Projects page's projects (C11): the pinned first, then the most recently active, hidden ones
@@ -48,6 +49,9 @@ class ProjectsWidget : GlanceAppWidget() {
     }
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
+        // Hidden in the current mode (13.6, WM2): the mode's emblem, no data.
+        val hold = WidgetLiveData.modeHold(context, ModeWidgets.PROJECTS)
+        if (hold != null) provideContent { GlanceTheme { WidgetModePlaceholder(context, hold) } }
         val list = WidgetLiveData.activeProjects(context, ProjectsWidgetLayout.MAX_ROWS)
         provideContent {
             GlanceTheme { Content(context, list.projects, list.emptyLine) }

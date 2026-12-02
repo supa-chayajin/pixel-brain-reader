@@ -10,6 +10,8 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import androidx.work.ExistingWorkPolicy
+import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.repository.FileRepository
 import cloud.wafflecommons.pixelbrainreader.data.sync.VaultPushScheduler
 import cloud.wafflecommons.pixelbrainreader.data.system.AppClock
@@ -28,6 +30,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
@@ -96,11 +100,45 @@ class ModesRepository @Inject constructor(
 
     init {
         appScope.launch { reload() }
+        // A read-only device runs no job (13.6, WM2): the widgets' look at the mode left from before the switch goes.
+        if (VaultWriteGate.readOnly) appScope.launch { widgetUpdateManager.get().cancelModeRender() }
+        // A widget hidden in one mode follows the mode while the app runs (13.6, WM2): a manual
+        // choice, the Mode tile, a boundary while the app is open, a widget's modes changed.
+        appScope.launch {
+            visibility.map { it.mode to it.hiddenWidgets }.distinctUntilChanged().drop(1).collect {
+                widgetUpdateManager.get().triggerUpdate()
+            }
+        }
     }
 
     /** Re-reads the configuration from the vault (at start and after every sync). */
-    suspend fun reload() = withContext(Dispatchers.IO) {
-        readFromDisk()?.let { _config.value = it }
+    suspend fun reload() {
+        withContext(Dispatchers.IO) {
+            readFromDisk()?.let { _config.value = it }
+        }
+        // A job waiting (or the one running) stays: replacing it here would cancel the job that
+        // started this very process.
+        scheduleWidgetModeRender(ExistingWorkPolicy.KEEP)
+    }
+
+    /**
+     * Pins the widgets' next look at the mode (13.6, WM2) at the next moment the mode changes on its
+     * own ([ModeResolver.nextChange]), so a widget follows it while the app is closed. Nothing on a
+     * read-only device; a failure only leaves the widgets' 30-minute refresh.
+     */
+    suspend fun scheduleWidgetModeRender(policy: ExistingWorkPolicy) {
+        if (VaultWriteGate.readOnly) return
+        try {
+            val zone = ZoneId.systemDefault()
+            val prefs = devicePrefs.first()
+            val cfg = withContext(Dispatchers.IO) { readFromDisk() } ?: _config.value
+            val next = ModeResolver.nextChange(cfg, overrideOf(prefs), LocalDateTime.now(), zone)
+            widgetUpdateManager.get().scheduleModeRender(next?.atZone(zone)?.toInstant()?.toEpochMilli(), policy)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "The widgets' next look at the mode not scheduled: ${e.javaClass.simpleName}")
+        }
     }
 
     /**
@@ -143,6 +181,7 @@ class ModesRepository @Inject constructor(
             // The quick-actions widget shows the toolkit's name.
             if (updated.toolkitName != base.toolkitName) widgetUpdateManager.get().triggerUpdate()
         }
+        scheduleWidgetModeRender(ExistingWorkPolicy.REPLACE)
     }
 
     /** A manual mode, until the next schedule change or midnight. */
@@ -153,6 +192,7 @@ class ModesRepository @Inject constructor(
             it[KEY_MANUAL_MODE] = mode.name
             it[KEY_MANUAL_UNTIL] = until
         }
+        scheduleWidgetModeRender(ExistingWorkPolicy.REPLACE)
     }
 
     suspend fun clearManualMode() {
@@ -160,6 +200,7 @@ class ModesRepository @Inject constructor(
             it.remove(KEY_MANUAL_MODE)
             it.remove(KEY_MANUAL_UNTIL)
         }
+        scheduleWidgetModeRender(ExistingWorkPolicy.REPLACE)
     }
 
     suspend fun setScreenShareSafe(enabled: Boolean) {
@@ -176,7 +217,8 @@ class ModesRepository @Inject constructor(
             withChild = resolved.withChild,
             childLabel = cfg.custody.label,
             personalProjects = cfg.personalProjects,
-            hiddenTabs = ModeTabs.hiddenIn(cfg, resolved.mode)
+            hiddenTabs = ModeTabs.hiddenIn(cfg, resolved.mode),
+            hiddenWidgets = ModeWidgets.hiddenIn(cfg, resolved.mode)
         )
     }
 

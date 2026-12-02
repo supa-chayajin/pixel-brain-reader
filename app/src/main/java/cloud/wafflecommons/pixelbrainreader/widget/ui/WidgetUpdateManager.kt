@@ -7,11 +7,14 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
+import cloud.wafflecommons.pixelbrainreader.widget.data.WidgetModeWorker
 import cloud.wafflecommons.pixelbrainreader.widget.data.WidgetUpdateWorker
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -45,11 +48,47 @@ class WidgetUpdateManager @Inject constructor(
      * currently placed, so this stays cheap.
      */
     fun triggerUpdate() {
-        scope.launch {
-            allWidgets.forEach { widget ->
-                runCatching { widget.updateAll(context) }
+        scope.launch { renderAll() }
+    }
+
+    /** [triggerUpdate], awaited: for a job that must not end before the widgets have re-rendered. */
+    suspend fun renderAll() {
+        allWidgets.forEach { widget ->
+            try {
+                widget.updateAll(context)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // One widget's failure never holds the others back.
             }
         }
+    }
+
+    /** A read-only device runs no job (13.6): the look left from before the switch goes. */
+    fun cancelModeRender() {
+        WorkManager.getInstance(context).cancelUniqueWork(UNIQUE_MODE_WORK)
+    }
+
+    /**
+     * The widgets' next look at the mode (13.6, WM2): one unique job at [atMillis], the next moment
+     * the mode changes on its own (a schedule boundary, a manual choice's end, a leave's midnight),
+     * so a widget hidden in one mode follows it while the app is closed. [policy]: REPLACE when the
+     * mode's rules changed, KEEP from a start or a sync (a job waiting, or the one running, stays),
+     * APPEND_OR_REPLACE from the job itself (replacing would cancel the running job). Null: nothing
+     * ahead changes the mode; a REPLACE then cancels the job waiting.
+     */
+    fun scheduleModeRender(atMillis: Long?, policy: ExistingWorkPolicy) {
+        val workManager = WorkManager.getInstance(context)
+        if (atMillis == null) {
+            if (policy == ExistingWorkPolicy.REPLACE) workManager.cancelUniqueWork(UNIQUE_MODE_WORK)
+            return
+        }
+        val delay = (atMillis - System.currentTimeMillis()).coerceAtLeast(0L) + MODE_RENDER_MARGIN_MS
+        workManager.enqueueUniqueWork(
+            UNIQUE_MODE_WORK,
+            policy,
+            OneTimeWorkRequestBuilder<WidgetModeWorker>().setInitialDelay(delay, TimeUnit.MILLISECONDS).build()
+        )
     }
 
     /**
@@ -77,5 +116,9 @@ class WidgetUpdateManager @Inject constructor(
 
     private companion object {
         const val UNIQUE_SNAPSHOT_WORK = "widget_snapshot_update"
+        const val UNIQUE_MODE_WORK = "widget_mode_render"
+
+        /** A few seconds past the boundary, so the mode read at render is already the new one. */
+        const val MODE_RENDER_MARGIN_MS = 5_000L
     }
 }

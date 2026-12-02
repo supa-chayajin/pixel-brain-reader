@@ -32,6 +32,7 @@ import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
+import cloud.wafflecommons.pixelbrainreader.data.modes.ModeWidgets
 import cloud.wafflecommons.pixelbrainreader.widget.data.CompanionWidgetState
 import cloud.wafflecommons.pixelbrainreader.widget.data.WidgetChartRenderer
 import cloud.wafflecommons.pixelbrainreader.widget.data.WidgetDataFetcher
@@ -60,6 +61,9 @@ class CompanionWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Responsive(setOf(SMALL, MEDIUM, LARGE, XLARGE))
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
+        // Hidden in the current mode (13.6, WM2): the mode's emblem, no data.
+        val hold = WidgetLiveData.modeHold(context, ModeWidgets.COMPANION)
+        if (hold != null) provideContent { GlanceTheme { WidgetModePlaceholder(context, hold) } }
         val fetcher = WidgetDataFetcher(WidgetChartRenderer())
         val state = fetcher.fetchState(context)
         provideContent {
