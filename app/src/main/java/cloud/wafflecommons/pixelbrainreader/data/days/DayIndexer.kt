@@ -1,6 +1,8 @@
 package cloud.wafflecommons.pixelbrainreader.data.days
 
+import cloud.wafflecommons.pixelbrainreader.data.ai.EmbedderUnavailableException
 import cloud.wafflecommons.pixelbrainreader.data.ai.RunBudget
+import kotlinx.coroutines.CancellationException
 import java.time.LocalDate
 
 /** What the day indexer reads (Days like this, 13.6, SB4); faked in tests. */
@@ -37,7 +39,9 @@ interface DayVectorStore {
  * Today is never stored (settled decision #3). Private notes: with the switch off, every private
  * vector is dropped; with it on, a day's private variant is embedded only while the journal is
  * unlocked (settled decision #21), and dropped when its notes changed while it was locked or are gone.
- * [embed] failing with the model unavailable stops the run (the worker reports it).
+ * [embed] failing with the model unavailable stops the run (the worker reports it); a passage it
+ * rejects is left out (the day's vector is the mean of the others; with none, it is tried again on
+ * the next run).
  */
 class DayIndexer(
     private val source: DayFactsSource,
@@ -66,8 +70,10 @@ class DayIndexer(
         for (facts in days) {
             if (budget.exhausted()) return Tally(days.size, embedded, removed, stopped = true)
             val cache = HashMap<String, FloatArray>()
+            // A passage the model rejects is left out, the day averaged over the rest (as a note's
+            // passage is): retried on every run, it would keep every older day out for good.
             suspend fun vectorOf(passages: List<String>): FloatArray? =
-                DayRanking.meanVector(passages.map { passage -> cache.getOrPut(passage) { embed(passage) } })
+                DayRanking.meanVector(passages.mapNotNull { passage -> cache[passage] ?: embedOrSkip(passage)?.also { cache[passage] = it } })
 
             val passages = DayDocument.passages(facts)
             val publicKey = facts.day to DayVariant.PUBLIC
@@ -108,5 +114,16 @@ class DayIndexer(
             }
         }
         return Tally(days.size, embedded, removed, stopped = false)
+    }
+
+    /** The passage's vector; null when the model rejects it. Cancellation and an unavailable model still stop. */
+    private suspend fun embedOrSkip(passage: String): FloatArray? = try {
+        embed(passage)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: EmbedderUnavailableException) {
+        throw e
+    } catch (e: Exception) {
+        null
     }
 }

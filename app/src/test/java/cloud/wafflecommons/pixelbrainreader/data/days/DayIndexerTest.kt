@@ -174,6 +174,26 @@ class DayIndexerTest {
         assertTrue((yesterday to DayVariant.WITH_PRIVATE) in store.rows)
     }
 
+    @Test
+    fun `a passage the model rejects is left out, and the older days still get their vector`() = runTest {
+        val rejecting: suspend (String) -> FloatArray = { text ->
+            if (text.contains("Broken")) throw IllegalArgumentException("the tokenizer refused it")
+            embedded += text
+            floatArrayOf(1f, text.length.toFloat())
+        }
+        val source = FakeSource(
+            listOf(facts(yesterday, "Broken").copy(moodAverage = 4.0), facts(lastWeek, "Lake"))
+        )
+        val store = FakeStore()
+
+        val tally = DayIndexer(source, store, rejecting).run(today, forever)
+
+        // Yesterday keeps its facts' passage alone; last week is embedded all the same.
+        assertEquals(2, tally.embedded)
+        assertEquals(setOf(yesterday to DayVariant.PUBLIC, lastWeek to DayVariant.PUBLIC), store.rows.keys)
+        assertTrue(embedded.none { it.contains("Broken") })
+    }
+
     @Test(expected = EmbedderUnavailableException::class)
     fun `the model failing to start stops the run`() = runTest {
         val failing: suspend (String) -> FloatArray = { throw EmbedderUnavailableException("no model") }
