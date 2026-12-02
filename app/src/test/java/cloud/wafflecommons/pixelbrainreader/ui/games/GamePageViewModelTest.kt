@@ -4,12 +4,16 @@ import androidx.lifecycle.SavedStateHandle
 import cloud.wafflecommons.pixelbrainreader.data.capture.PhotoReader
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.games.GameArtRules
+import cloud.wafflecommons.pixelbrainreader.data.games.GameGuidesView
 import cloud.wafflecommons.pixelbrainreader.data.games.GameLinks
 import cloud.wafflecommons.pixelbrainreader.data.games.GamePage
 import cloud.wafflecommons.pixelbrainreader.data.games.GameSessionController
 import cloud.wafflecommons.pixelbrainreader.data.games.GameSessionRecord
 import cloud.wafflecommons.pixelbrainreader.data.games.GamesConfig
 import cloud.wafflecommons.pixelbrainreader.data.games.GamesRepository
+import cloud.wafflecommons.pixelbrainreader.data.games.GuideCreateResult
+import cloud.wafflecommons.pixelbrainreader.data.games.GuideKind
+import cloud.wafflecommons.pixelbrainreader.data.games.GuideNote
 import cloud.wafflecommons.pixelbrainreader.data.games.RunningGame
 import cloud.wafflecommons.pixelbrainreader.data.games.pictures.GamePictureSource
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
@@ -17,6 +21,7 @@ import cloud.wafflecommons.pixelbrainreader.data.modes.Visibility
 import cloud.wafflecommons.pixelbrainreader.data.system.AppClock
 import cloud.wafflecommons.pixelbrainreader.ui.cancelAndAwait
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
@@ -56,6 +61,7 @@ class GamePageViewModelTest {
     private val clock: AppClock = mockk()
     private val pictures: GamePictureSource = mockk()
     private val modes: ModesRepository = mockk()
+    private val running = MutableStateFlow<RunningGame?>(null)
     private var viewModel: GamePageViewModel? = null
 
     private fun page(favorite: Boolean) = """
@@ -79,9 +85,9 @@ class GamePageViewModelTest {
         coEvery { games.allSessions() } returns emptyList()
         every { games.resolver(any(), any()) } returns { _: GameSessionRecord -> null }
         coEvery { games.history(any()) } returns emptyList()
-        coEvery { games.folderNotes(any()) } returns emptyList()
+        coEvery { games.guides(any()) } returns GameGuidesView.EMPTY
         coEvery { games.config() } returns GamesConfig()
-        every { controller.running } returns MutableStateFlow<RunningGame?>(null)
+        every { controller.running } returns running
         every { clock.today } returns MutableStateFlow(LocalDate.of(2026, 11, 27))
         coEvery { pictures.artFor(any<GamePage>()) } returns GameArtRules.initialsOnly("Tin Orchard")
         every { modes.visibility } returns MutableStateFlow(Visibility())
@@ -163,5 +169,73 @@ class GamePageViewModelTest {
 
         assertEquals(listOf(true), hearts.dropWhile { it != true }.distinct())
         assertEquals(true, vm.heart)
+    }
+
+    // --- Builds & guides (13.6, GV1, GV2) ---------------------------------------------------------
+
+    private val folder = "30_Areas/Games/Tin_Orchard"
+    private val build = GuideNote("$folder/Builds/Ember duelist.md", GuideKind.BUILD, "Ember duelist", "Ember duelist", "Fire first", pinned = true)
+
+    @Test
+    fun `the page lists its guides, and the Notes card the other notes only`() = runTest(testDispatcher) {
+        val guides = GameGuidesView(mapOf(GuideKind.BUILD to listOf(build)), listOf("$folder/Lore.md"))
+        coEvery { games.guides(any()) } returns guides
+        val vm = viewModel()
+        runCurrent()
+
+        assertEquals(guides, vm.state.value.guides)
+        assertEquals(listOf("$folder/Lore.md"), vm.state.value.folderNotes)
+    }
+
+    @Test
+    fun `a new note opens once written, and each refusal says why`() = runTest(testDispatcher) {
+        coEvery { games.createGuide(any(), GuideKind.BOSS, "Hollow warden", any(), any()) } returns
+            GuideCreateResult.Created("$folder/Bosses/Hollow warden.md", fromTemplate = true)
+        coEvery { games.createGuide(any(), GuideKind.QUEST, any(), any(), any()) } returns GuideCreateResult.NoFolder
+        coEvery { games.createGuide(any(), GuideKind.GUIDE, any(), any(), any()) } returns GuideCreateResult.Failed
+        val vm = viewModel()
+        runCurrent()
+
+        vm.createGuide(GuideKind.BOSS, "Hollow warden", mapOf("idea" to "Dodge left"))
+        runCurrent()
+        assertEquals("$folder/Bosses/Hollow warden.md", vm.opened.first())
+        coVerify { games.createGuide(match { it.path == path }, GuideKind.BOSS, "Hollow warden", mapOf("idea" to "Dodge left"), LocalDate.of(2026, 11, 27)) }
+
+        vm.createGuide(GuideKind.QUEST, "Lost bell", emptyMap())
+        runCurrent()
+        assertEquals("This game's page has no folder of its own", vm.messages.first())
+        vm.createGuide(GuideKind.GUIDE, "Tin roads", emptyMap())
+        runCurrent()
+        assertEquals("Couldn't write the note", vm.messages.first())
+    }
+
+    @Test
+    fun `a pin on the running game's page shows on its notification, a failed one says so`() = runTest(testDispatcher) {
+        coEvery { games.setBuild(path, build.path, any()) } returns true
+        coEvery { games.setBuild(path, null, any()) } returns false
+        coEvery { controller.restore(any()) } returns Unit
+        running.value = RunningGame(1_794_686_400_000L, path)
+        val vm = viewModel()
+        runCurrent()
+
+        vm.setBuild(build.path)
+        runCurrent()
+        coVerify(exactly = 1) { controller.restore(any()) }
+
+        vm.setBuild(null)
+        runCurrent()
+        assertEquals("Couldn't save the pinned build", vm.messages.first())
+        coVerify(exactly = 1) { controller.restore(any()) }
+    }
+
+    @Test
+    fun `nothing is pinned on a read-only device`() = runTest(testDispatcher) {
+        val vm = viewModel()
+        runCurrent()
+        VaultWriteGate.readOnly = true
+
+        vm.setBuild(build.path)
+        runCurrent()
+        coVerify(exactly = 0) { games.setBuild(any(), any(), any()) }
     }
 }

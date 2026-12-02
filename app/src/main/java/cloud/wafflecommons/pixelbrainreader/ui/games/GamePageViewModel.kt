@@ -17,6 +17,7 @@ import cloud.wafflecommons.pixelbrainreader.data.games.GameConsole
 import cloud.wafflecommons.pixelbrainreader.data.games.GameCovers
 import cloud.wafflecommons.pixelbrainreader.data.games.GameDays
 import cloud.wafflecommons.pixelbrainreader.data.games.GameDayLine
+import cloud.wafflecommons.pixelbrainreader.data.games.GameGuidesView
 import cloud.wafflecommons.pixelbrainreader.data.games.GameHistoryEntry
 import cloud.wafflecommons.pixelbrainreader.data.games.GameHours
 import cloud.wafflecommons.pixelbrainreader.data.games.GameMapEdits
@@ -27,6 +28,8 @@ import cloud.wafflecommons.pixelbrainreader.data.games.GameSessionController
 import cloud.wafflecommons.pixelbrainreader.data.games.GameSessionRecord
 import cloud.wafflecommons.pixelbrainreader.data.games.GameState
 import cloud.wafflecommons.pixelbrainreader.data.games.GamesRepository
+import cloud.wafflecommons.pixelbrainreader.data.games.GuideCreateResult
+import cloud.wafflecommons.pixelbrainreader.data.games.GuideKind
 import cloud.wafflecommons.pixelbrainreader.data.games.MapEditResult
 import cloud.wafflecommons.pixelbrainreader.data.games.RunningGame
 import cloud.wafflecommons.pixelbrainreader.data.games.TrophyRecord
@@ -139,7 +142,10 @@ data class GamePageUiState(
     /** Each session of the last year, newest first: the manual ones can be fixed (13.1). */
     val sessions: List<GameSessionRecord> = emptyList(),
     val history: List<GameHistoryEntry> = emptyList(),
+    /** The folder's other notes: its builds, bosses, quests and guides are in [guides] (13.6, GV1). */
     val folderNotes: List<String> = emptyList(),
+    /** The folder's builds, bosses, quests and guides, the pinned build marked (13.6, GV1). */
+    val guides: GameGuidesView = GameGuidesView.EMPTY,
     val running: RunningGame? = null,
     val askProject: String? = null,
     val readOnly: Boolean = VaultWriteGate.readOnly,
@@ -187,6 +193,11 @@ class GamePageViewModel @Inject constructor(
 
     /** What each map or picture edit did (13.3, ME1; 13.4, P5), for the page's snackbar. */
     val messages: Flow<String> = _messages.receiveAsFlow()
+
+    private val _opened = Channel<String>(Channel.BUFFERED)
+
+    /** A note to open in the reader: one just written from a template (13.6, GV2). */
+    val opened: Flow<String> = _opened.receiveAsFlow()
 
     init {
         viewModelScope.launch {
@@ -254,6 +265,7 @@ class GamePageViewModel @Inject constructor(
             val manualMinutes = GameDays.totals(mine, resolve)[path] ?: 0
             // The picture is decoration: its own read, never an error (the initials then).
             val art = pictures.artFor(page)
+            val guides = games.guides(page)
             _state.update {
                 it.copy(
                     loading = false,
@@ -278,7 +290,8 @@ class GamePageViewModel @Inject constructor(
                     days = days,
                     sessions = sessions.sortedWith(compareByDescending<GameSessionRecord> { s -> s.date }.thenByDescending { s -> s.start ?: "" }),
                     history = history ?: games.history(listOf(page)).also { history = it },
-                    folderNotes = games.folderNotes(page),
+                    folderNotes = guides.otherNotes,
+                    guides = guides,
                     running = running,
                     askProject = games.config().askProject,
                     readOnly = VaultWriteGate.readOnly,
@@ -294,6 +307,65 @@ class GamePageViewModel @Inject constructor(
 
     fun setState(state: GameState) {
         viewModelScope.launch { games.setState(path, state, clock.today.value) }
+    }
+
+    /** The template form's fields for a new note of [kind] (13.6, GV2). */
+    suspend fun guideFormFields(kind: GuideKind): List<String> = games.guideFormFields(kind)
+
+    /**
+     * Pins the build at [buildPath] on the page, or unpins it when null (13.6, GV1): `game_build` only,
+     * read from disk at write time. A session of this game running shows the change on its
+     * notification at once. Nothing on a read-only device, which draws no pin button.
+     */
+    fun setBuild(buildPath: String?) {
+        if (VaultWriteGate.readOnly) return
+        viewModelScope.launch {
+            val saved = try {
+                games.setBuild(path, buildPath, clock.today.value)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                false
+            }
+            if (!saved) {
+                _messages.send("Couldn't save the pinned build")
+                return@launch
+            }
+            if (_state.value.running?.page == path) {
+                try {
+                    controller.restore()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // The notification shows the pin at its next update.
+                }
+            }
+        }
+    }
+
+    /**
+     * Writes a new note of [kind] named [name] beside the page, through its template's form
+     * [values] (13.6, GV2), then opens it. A refusal on a read-only device says so through the
+     * gate's own notice.
+     */
+    fun createGuide(kind: GuideKind, name: String, values: Map<String, String>) {
+        val page = _state.value.page ?: return
+        viewModelScope.launch {
+            val result = try {
+                games.createGuide(page, kind, name, values, clock.today.value)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                GuideCreateResult.Failed
+            }
+            when (result) {
+                is GuideCreateResult.Created -> _opened.send(result.path)
+                GuideCreateResult.NoName -> _messages.send("Type a name first")
+                GuideCreateResult.NoFolder -> _messages.send("This game's page has no folder of its own")
+                GuideCreateResult.Failed -> _messages.send("Couldn't write the note")
+                GuideCreateResult.Refused -> Unit
+            }
+        }
     }
 
     /**

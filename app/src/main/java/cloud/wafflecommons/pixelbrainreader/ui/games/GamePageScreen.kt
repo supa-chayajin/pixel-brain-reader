@@ -88,11 +88,13 @@ import cloud.wafflecommons.pixelbrainreader.data.games.GameSessionRecord
 import cloud.wafflecommons.pixelbrainreader.data.games.GameState
 import cloud.wafflecommons.pixelbrainreader.data.games.GameTimeline
 import cloud.wafflecommons.pixelbrainreader.data.games.GamesRepository
+import cloud.wafflecommons.pixelbrainreader.data.games.GuideKind
 import cloud.wafflecommons.pixelbrainreader.data.games.ManualSessions
 import cloud.wafflecommons.pixelbrainreader.data.games.TrophySection
 import cloud.wafflecommons.pixelbrainreader.ui.components.CardGrid
 import cloud.wafflecommons.pixelbrainreader.ui.components.EmptyHint
 import cloud.wafflecommons.pixelbrainreader.ui.components.FormScaffold
+import cloud.wafflecommons.pixelbrainreader.ui.components.NewFileBottomSheet
 import cloud.wafflecommons.pixelbrainreader.ui.components.PickDateDialog
 import cloud.wafflecommons.pixelbrainreader.ui.components.PickTimeDialog
 import cloud.wafflecommons.pixelbrainreader.ui.components.ReadOnlyNotice
@@ -125,6 +127,10 @@ fun GamePageScreen(
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { viewModel.messages.collect { snackbar.showSnackbar(it) } }
+    // 13.6 (GV2): a note just written from a template opens in the reader.
+    LaunchedEffect(viewModel) { viewModel.opened.collect { onOpenNote(it) } }
+    // 13.6 (GV2): the kind of note the template form writes, while it is open.
+    var newKind by remember { mutableStateOf<GuideKind?>(null) }
     var reveal by rememberSaveable { mutableStateOf(false) }
     // One hidden item revealed at a time (RFC-009 §4.2: "??? until reached or tapped"); Reveal shows them all.
     var revealedKeys by rememberSaveable { mutableStateOf("") }
@@ -291,6 +297,18 @@ fun GamePageScreen(
             }
         }
 
+        // 13.6 (GV1): the folder's builds, bosses, quests and guides; a read-only device shows them
+        // only when there are some.
+        if (page.folder.isNotEmpty() && (!state.readOnly || !state.guides.isEmpty)) {
+            GameGuidesCard(
+                guides = state.guides,
+                readOnly = state.readOnly,
+                onOpenNote = onOpenNote,
+                onPin = viewModel::setBuild,
+                onNew = { kind -> newKind = kind }
+            )
+        }
+
         SectionCard(title = "Notes", icon = Icons.AutoMirrored.Rounded.Article) {
             TextButton(onClick = { onOpenNote(page.path) }, shapes = ButtonDefaults.shapes()) { Text("Open this game's page") }
             state.folderNotes.forEach { note ->
@@ -315,6 +333,27 @@ fun GamePageScreen(
     }
     // 13.3: what a map edit did, above the floating toolbar (the scaffold's own host sits under it).
     SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = NavBarClearance + TOOLBAR_ROOM))
+    }
+
+    // 13.6 (GV2): a new build, boss, quest or guide through its template's form, into the folder of its kind.
+    newKind?.let { kind ->
+        if (state.readOnly) return@let
+        NewFileBottomSheet(
+            availableTemplates = emptyList(),
+            onDismiss = { newKind = null },
+            loadVariables = { viewModel.guideFormFields(kind) },
+            heading = kind.newLabel,
+            nameLabel = "Name",
+            namePlaceholder = "A name for it",
+            createLabel = "Create",
+            fixedTemplate = kind.template,
+            onCreate = { name, _, values ->
+                if (name.isNotBlank()) {
+                    viewModel.createGuide(kind, name, values)
+                    newKind = null
+                }
+            }
+        )
     }
 
     if (adding) {

@@ -24,13 +24,19 @@ fun NewFileBottomSheet(
     availableTemplates: List<String>,
     onDismiss: () -> Unit,
     loadVariables: suspend (templateName: String) -> List<String> = { emptyList() },
+    heading: String = "New Note",
+    nameLabel: String = "Filename",
+    namePlaceholder: String = "New file name (e.g. Project/Note)",
+    createLabel: String = "Create Note",
+    /** 13.6 (GV2): a fixed template: the template list is hidden, this name is selected, its form shows at once. */
+    fixedTemplate: String? = null,
     onCreate: (filename: String, templateName: String?, values: Map<String, String>) -> Unit
 ) {
     // Expressive: Allow partial expansion (half-height)
     val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
     val haptic = LocalHapticFeedback.current
     var filename by remember { mutableStateOf("") }
-    var selectedTemplate by remember { mutableStateOf<String?>(null) } // null = Blank
+    var selectedTemplate by remember { mutableStateOf(fixedTemplate) } // null = Blank
     // The selected template's form: one field per {{variable}} (E1).
     var variables by remember { mutableStateOf(emptyList<String>()) }
     val values = remember { androidx.compose.runtime.mutableStateMapOf<String, String>() }
@@ -57,7 +63,7 @@ fun NewFileBottomSheet(
         ) {
             // Header: Handle is auto-included by ModalBottomSheet
             Text(
-                text = "New Note",
+                text = heading,
                 style = MaterialTheme.typography.headlineSmall,
                 modifier = Modifier.padding(bottom = 24.dp)
             )
@@ -66,8 +72,8 @@ fun NewFileBottomSheet(
             OutlinedTextField(
                 value = filename,
                 onValueChange = { filename = it },
-                label = { Text("Filename") },
-                placeholder = { Text("New file name (e.g. Project/Note)") },
+                label = { Text(nameLabel) },
+                placeholder = { Text(namePlaceholder) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
                 shape = MaterialTheme.shapes.medium,
@@ -75,44 +81,46 @@ fun NewFileBottomSheet(
             )
             Spacer(modifier = Modifier.height(24.dp))
 
-            // 2. Templates Section
-            Text(
-                text = "Choose Template",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(bottom = 12.dp)
-            )
+            // 2. Templates Section (none to choose with a fixed template)
+            if (fixedTemplate == null) {
+                Text(
+                    text = "Choose Template",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(bottom = 12.dp)
+                )
 
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth().weight(1f, fill = false)
-                // Weight allows it to take space but not push header off if list is short? 
-                // fill=false is key for BottomSheet behavior.
-            ) {
-                // Option A: No Template (Blank)
-                item {
-                    TemplateListItem(
-                        displayName = "No Template (Blank)",
-                        isSelected = selectedTemplate == null,
-                        icon = Icons.AutoMirrored.Outlined.NoteAdd,
-                        onClick = { selectedTemplate = null }
-                    )
-                }
-
-                // Option B: Templates
-                items(availableTemplates, key = { it }) { templateName ->
-                    val displayName = formatTemplateName(templateName)
-                    Box(Modifier.animateItem()) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().weight(1f, fill = false)
+                    // Weight allows it to take space but not push header off if list is short? 
+                    // fill=false is key for BottomSheet behavior.
+                ) {
+                    // Option A: No Template (Blank)
+                    item {
                         TemplateListItem(
-                            displayName = displayName,
-                            isSelected = selectedTemplate == templateName,
-                            icon = Icons.Outlined.Description,
-                            onClick = { selectedTemplate = templateName }
+                            displayName = "No Template (Blank)",
+                            isSelected = selectedTemplate == null,
+                            icon = Icons.AutoMirrored.Outlined.NoteAdd,
+                            onClick = { selectedTemplate = null }
                         )
                     }
+
+                    // Option B: Templates
+                    items(availableTemplates, key = { it }) { templateName ->
+                        val displayName = formatTemplateName(templateName)
+                        Box(Modifier.animateItem()) {
+                            TemplateListItem(
+                                displayName = displayName,
+                                isSelected = selectedTemplate == templateName,
+                                icon = Icons.Outlined.Description,
+                                onClick = { selectedTemplate = templateName }
+                            )
+                        }
+                    }
                 }
-            }
             
-            Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(24.dp))
+            }
 
             if (variables.isNotEmpty()) {
                 TemplateForm(variables, values)
@@ -127,7 +135,7 @@ fun NewFileBottomSheet(
                 }, shapes = ButtonDefaults.shapes(),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Create Note")
+                Text(createLabel)
             }
             
             Spacer(modifier = Modifier.height(16.dp)) // Extra padding for navigation bar
