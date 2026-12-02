@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.util.Log
 import androidx.compose.foundation.draganddrop.dragAndDropTarget
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -24,6 +25,7 @@ import cloud.wafflecommons.pixelbrainreader.data.sync.VaultPushScheduler
 import cloud.wafflecommons.pixelbrainreader.data.vault.Attachments
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -34,18 +36,30 @@ class NoteDropViewModel @Inject constructor(
     private val pushScheduler: VaultPushScheduler
 ) : ViewModel() {
 
-    /** Saves the dropped files next to [notePath] and returns their embeds, in order. */
+    /**
+     * Saves the dropped files next to [notePath] and returns their embeds, in order. A file that can't
+     * be opened or copied (no read grant from the app it came from, an item already revoked, a full
+     * disk) is skipped, logged by its exception's type only, and the others still land.
+     */
     suspend fun save(notePath: String, files: List<Pair<Uri, String>>): List<String> {
         val embeds = files.mapNotNull { (uri, mime) ->
-            val name = displayName(uri)
-            val open = { context.contentResolver.openInputStream(uri) }
-            // An image is resized and compressed on its way in (13.6, L4); a PDF lands as it is.
-            val saved = if (mime.startsWith("image/")) {
-                assetRepository.saveDroppedImage(notePath, mime, name, open)
-            } else {
-                assetRepository.saveDropped(notePath, mime, name, open)
+            try {
+                val name = displayName(uri)
+                val open = { context.contentResolver.openInputStream(uri) }
+                // An image is resized and compressed on its way in (13.6, L4); a PDF lands as it is.
+                val saved = if (mime.startsWith("image/")) {
+                    assetRepository.saveDroppedImage(notePath, mime, name, open)
+                } else {
+                    assetRepository.saveDropped(notePath, mime, name, open)
+                }
+                saved?.let(Attachments::embed)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // A read-only device's refusal was already shown (VaultWriteGate emits it before it throws).
+                Log.w(TAG, "A dropped file was skipped: ${e.javaClass.simpleName}")
+                null
             }
-            saved?.let(Attachments::embed)
         }
         if (embeds.isNotEmpty()) pushScheduler.requestPush()
         return embeds
@@ -56,6 +70,10 @@ class NoteDropViewModel @Inject constructor(
             if (cursor.moveToFirst()) cursor.getString(0) else null
         }
     }.getOrNull()
+
+    private companion object {
+        const val TAG = "NoteDrop"
+    }
 }
 
 private fun Context.activity(): Activity? = when (this) {
