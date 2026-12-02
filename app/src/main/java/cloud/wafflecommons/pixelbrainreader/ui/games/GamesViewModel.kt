@@ -18,6 +18,7 @@ import cloud.wafflecommons.pixelbrainreader.data.games.GamePages
 import cloud.wafflecommons.pixelbrainreader.data.games.GameSessionController
 import cloud.wafflecommons.pixelbrainreader.data.games.GameSessionRecord
 import cloud.wafflecommons.pixelbrainreader.data.games.GamesRepository
+import cloud.wafflecommons.pixelbrainreader.data.games.GuideNote
 import cloud.wafflecommons.pixelbrainreader.data.games.LastPlayed
 import cloud.wafflecommons.pixelbrainreader.data.games.LinksRead
 import cloud.wafflecommons.pixelbrainreader.data.games.OrphanedPage
@@ -162,6 +163,8 @@ data class GamesUiState(
     val runningArt: GameArt? = null,
     /** The running session's "Still playing?", while unanswered (13.1). */
     val runningCheck: SessionCheck? = null,
+    /** The running game's pinned build (13.6, GV1): the Now playing card opens it. */
+    val runningBuild: GuideNote? = null,
     /** The game played last: the session picker's default (RFC-009 §4.3). */
     val lastPlayedPath: String? = null,
     val psn: PsnLine = PsnLine(configured = false, connected = false, status = null, expiresInDays = null),
@@ -313,6 +316,8 @@ class GamesViewModel @Inject constructor(
         }
         val readOnly = VaultWriteGate.readOnly
         val now = System.currentTimeMillis()
+        // 13.6 (GV1): the running game's pinned build, read from its note.
+        val runningBuild = inputs.session.running?.let { r -> pages.firstOrNull { it.path == r.page } }?.let { games.pinnedBuild(it) }
         GamesUiState(
             loading = false,
             today = today,
@@ -328,6 +333,7 @@ class GamesViewModel @Inject constructor(
             runningTitle = library.runningTitle,
             runningArt = library.runningArt,
             runningCheck = inputs.session.check?.takeIf { it.askedAt != null },
+            runningBuild = runningBuild,
             lastPlayedPath = library.lastPlayedPath,
             // 13.4: the statuses as they come; a Disconnect's null clears the line, it never keeps the last one.
             psn = PsnLine(

@@ -38,7 +38,8 @@ fun NavGraphBuilder.gamesDestinations(navController: NavHostController, openNote
             onOpenGame = { navController.navigate(GamesRoutes.game(it)) },
             onOpenPsn = { navController.navigate(GamesRoutes.PSN) },
             onOpenXbox = { navController.navigate(GamesRoutes.XBOX) },
-            onOpenMap = { navController.navigate(GamesRoutes.map(it)) }
+            onOpenMap = { navController.navigate(GamesRoutes.map(it)) },
+            onOpenNote = openNote
         )
     }
     composable(

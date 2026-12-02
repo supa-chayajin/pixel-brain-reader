@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Warning
@@ -134,6 +135,7 @@ fun GamesScreen(
     onOpenXbox: () -> Unit = {},
     onOpenMap: (String) -> Unit = {},
     onBack: (() -> Unit)? = null,
+    onOpenNote: (String) -> Unit = {},
     viewModel: GamesViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -164,7 +166,7 @@ fun GamesScreen(
         }
     }
 
-    val actions = remember(viewModel, onOpenGame, onOpenPsn, onOpenXbox, onOpenMap) {
+    val actions = remember(viewModel, onOpenGame, onOpenPsn, onOpenXbox, onOpenMap, onOpenNote) {
         GamesActions(
             onOpenGame = onOpenGame,
             onOpenMap = onOpenMap,
@@ -179,7 +181,8 @@ fun GamesScreen(
             onHide = viewModel::hide,
             onUnhide = viewModel::unhide,
             onLinkOrphan = { relinking = it },
-            onToggleFavorite = viewModel::toggleFavorite
+            onToggleFavorite = viewModel::toggleFavorite,
+            onOpenNote = onOpenNote
         )
     }
 
@@ -278,7 +281,9 @@ internal class GamesActions(
     /** A page that's gone: the page picker opens for its typed sessions. */
     val onLinkOrphan: (OrphanedPage) -> Unit = {},
     /** A long-press on a cover or a tile (13.5, FV3): the game starred, or unstarred when it is one. */
-    val onToggleFavorite: (GamePage) -> Unit = {}
+    val onToggleFavorite: (GamePage) -> Unit = {},
+    /** A vault note opened in the reader (13.6, GV1: the running game's pinned build). */
+    val onOpenNote: (String) -> Unit = {}
 )
 
 /** The tab's lazy keys and test tags (13.4): each item's key is unique across the grid, and the device test scrolls to one. */
@@ -612,6 +617,17 @@ private fun NowPlayingCard(state: GamesUiState, running: RunningGame, actions: G
                         Text("Stop", modifier = Modifier.padding(start = 6.dp))
                     }
                 }
+            }
+        }
+        // 13.6 (GV1): the build pinned on the game's page, one tap from the reader (it only reads).
+        state.runningBuild?.let { build ->
+            TextButton(
+                onClick = { actions.onOpenNote(build.path) },
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier.padding(horizontal = 8.dp)
+            ) {
+                Icon(Icons.Rounded.PushPin, contentDescription = null)
+                Text("Build: ${build.label}", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp))
             }
         }
         // "Still playing?" (13.1): unanswered, the session ends at the time it was asked.

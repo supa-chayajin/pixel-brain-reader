@@ -12,6 +12,8 @@ import cloud.wafflecommons.pixelbrainreader.data.games.GameSessionRecord
 import cloud.wafflecommons.pixelbrainreader.data.games.GameState
 import cloud.wafflecommons.pixelbrainreader.data.games.GameTemplate
 import cloud.wafflecommons.pixelbrainreader.data.games.GamesRepository
+import cloud.wafflecommons.pixelbrainreader.data.games.GuideKind
+import cloud.wafflecommons.pixelbrainreader.data.games.GuideNote
 import cloud.wafflecommons.pixelbrainreader.data.games.LinksRead
 import cloud.wafflecommons.pixelbrainreader.data.games.PsnSnapshot
 import cloud.wafflecommons.pixelbrainreader.data.games.PsnTitleState
@@ -798,6 +800,7 @@ class GamesTabViewModelTest {
         coEvery { games.allSessions() } returns emptyList()
         coEvery { games.coverFiles(any()) } returns emptyMap()
         every { games.resolver(any(), any()) } returns { _: GameSessionRecord -> null }
+        coEvery { games.pinnedBuild(any()) } returns null
         every { controller.running } returns running
         every { controller.runningCheck } returns checks
         every { account.configured } returns true
@@ -1064,5 +1067,17 @@ class GamesTabViewModelTest {
         val back = vm.awaitState { it.pendingFavorites.isEmpty() }
         assertTrue(back.favorites.isEmpty())
         assertEquals(listOf(orchard.path), back.groups[GameGroup.BACKLOG].orEmpty().map { it.page.path })
+    }
+
+    @Test
+    fun `the running game's pinned build is on the tab, none without a session`() = runTest(testDispatcher) {
+        val build = GuideNote("30_Areas/Games/Glass_Tower/Builds/Ember duelist.md", GuideKind.BUILD, "Ember duelist", "Ember duelist", null, pinned = true)
+        coEvery { games.pinnedBuild(glass) } returns build
+        val vm = viewModel()
+        backgroundScope.launch { vm.watch() }
+        assertNull(vm.awaitState { !it.loading }.runningBuild)
+
+        running.value = RunningGame(1_794_686_400_000L, glass.path)
+        assertEquals(build, vm.awaitState { it.running != null }.runningBuild)
     }
 }
