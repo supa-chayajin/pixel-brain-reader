@@ -3,6 +3,7 @@ package cloud.wafflecommons.pixelbrainreader.data.health
 import android.content.Context
 import android.util.Log
 import androidx.health.connect.client.HealthConnectClient
+import androidx.health.connect.client.HealthConnectFeatures
 import androidx.health.connect.client.feature.ExperimentalMindfulnessSessionApi
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.HeartRateRecord
@@ -66,6 +67,10 @@ class HealthConnectManager @Inject constructor(
         return HealthConnectClient.getSdkStatus(context)
     }
 
+    /**
+     * One day's figures (0 = not measured). Throws [HealthReadRefusedException] when Health Connect
+     * refuses a read or no grant is left: the caller writes nothing then (13.6, SM1).
+     */
     @Suppress("OPT_IN_USAGE", "OPT_IN_USAGE_ERROR")
     suspend fun getDailyMetrics(date: LocalDate): DailyHealthMetrics = withContext(Dispatchers.IO) {
         val zoneId = ZoneId.systemDefault()
@@ -89,8 +94,12 @@ class HealthConnectManager @Inject constructor(
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            emptySet()
+            throw HealthReadRefusedException()
         }
+        // No grant left: every figure would be a 0 nobody measured (SM1).
+        if (granted.isEmpty()) throw HealthReadRefusedException()
+        // A read Health Connect refuses (the app left the screen) turns the day's zeros into refusals.
+        var refused = false
 
         // 1. Professional Aggregation (Deduplicated by platform)
         val aggregateMetrics = mutableSetOf<androidx.health.connect.client.aggregate.AggregateMetric<*>>()
@@ -106,6 +115,7 @@ class HealthConnectManager @Inject constructor(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (e is SecurityException) refused = true
                 Log.e("HealthConnectManager", "failed to aggregate metrics", e)
                 null
             }
@@ -124,6 +134,7 @@ class HealthConnectManager @Inject constructor(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (e is SecurityException) refused = true
                 Log.e("HealthConnectManager", "Failed to read nutrition", e)
                 caloriesConsumed = aggregateResponse?.get(NutritionRecord.ENERGY_TOTAL)?.inKilocalories ?: 0.0
             }
@@ -138,6 +149,7 @@ class HealthConnectManager @Inject constructor(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (e is SecurityException) refused = true
                 Log.e("HealthConnectManager", "Failed to read calories burned", e)
             }
         }
@@ -159,6 +171,7 @@ class HealthConnectManager @Inject constructor(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (e is SecurityException) refused = true
                 Log.e("HealthConnectManager", "Failed to read sleep", e)
             }
         }
@@ -175,6 +188,7 @@ class HealthConnectManager @Inject constructor(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (e is SecurityException) refused = true
                 Log.e("HealthConnectManager", "Failed to read heart rate", e)
             }
         }
@@ -190,6 +204,7 @@ class HealthConnectManager @Inject constructor(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (e is SecurityException) refused = true
                 Log.e("HealthConnectManager", "Failed to read resting heart rate", e)
             }
         }
@@ -201,6 +216,7 @@ class HealthConnectManager @Inject constructor(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (e is SecurityException) refused = true
                 Log.e("HealthConnectManager", "Failed to read heart rate variability", e)
             }
         }
@@ -219,6 +235,7 @@ class HealthConnectManager @Inject constructor(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (e is SecurityException) refused = true
                 Log.e("HealthConnectManager", "Failed to read mindfulness session", e)
             }
         }
@@ -244,6 +261,7 @@ class HealthConnectManager @Inject constructor(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (e is SecurityException) refused = true
                 Log.e("HealthConnectManager", "Failed to read exercise mindfulness", e)
             }
         }
@@ -258,6 +276,7 @@ class HealthConnectManager @Inject constructor(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (e is SecurityException) refused = true
                 Log.e("HealthConnectManager", "Failed to read active calories burned", e)
             }
         }
@@ -273,10 +292,12 @@ class HealthConnectManager @Inject constructor(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (e is SecurityException) refused = true
                 Log.e("HealthConnectManager", "Failed to read weight", e)
             }
         }
 
+        if (refused) throw HealthReadRefusedException()
         DailyHealthMetrics(
             date = date.toString(),
             steps = totalSteps,
@@ -428,7 +449,9 @@ class HealthConnectManager @Inject constructor(
         HealthPermission.getReadPermission(androidx.health.connect.client.records.WeightRecord::class)
     )
 
-    private val permissions: Set<String> get() = corePermissions + recoveryPermissions
+    /** What the app asks for: core + recovery, and the history read where this phone offers it (13.6, SM1). */
+    private val permissions: Set<String>
+        get() = HealthAccess.requested(corePermissions, recoveryPermissions, historyReadAvailable())
 
     fun getSdkStatus(): Int {
         return HealthConnectClient.getSdkStatus(context)
@@ -449,6 +472,26 @@ class HealthConnectManager @Inject constructor(
     }
     
     fun getRequiredPermissions() = permissions
+
+    /** This phone's Health Connect can grant the history read (13.6, SM1); false without Health Connect. */
+    fun historyReadAvailable(): Boolean = getSdkStatus() == HealthConnectClient.SDK_AVAILABLE && try {
+        healthConnectClient.features.getFeatureStatus(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_HISTORY) ==
+            HealthConnectFeatures.FEATURE_STATUS_AVAILABLE
+    } catch (e: Exception) {
+        false
+    }
+
+    /** The history read is granted; false when it can't be told. */
+    suspend fun historyGranted(): Boolean = try {
+        HealthAccess.HISTORY_PERMISSION in healthConnectClient.permissionController.getGrantedPermissions()
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        false
+    }
+
+    /** What a permission request's [granted] set means for the Health Connect page (13.6, SM1). */
+    fun connectOutcome(granted: Set<String>): ConnectOutcome = HealthAccess.outcome(granted, corePermissions, permissions)
 
     suspend fun readSteps(start: Instant, end: Instant): Long = withContext(Dispatchers.IO) {
         try {

@@ -43,7 +43,8 @@ object AppPermissions {
         "READ_WEIGHT",
         "READ_MINDFULNESS",
         "READ_DISTANCE",
-        "READ_TOTAL_CALORIES_BURNED"
+        "READ_TOTAL_CALORIES_BURNED",
+        "READ_HEALTH_DATA_HISTORY"
     ).map { HEALTH_PREFIX + it }
 
     val ALL: List<AppPermission> = listOf(

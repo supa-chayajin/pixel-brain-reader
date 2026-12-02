@@ -3,6 +3,7 @@ package cloud.wafflecommons.pixelbrainreader.data.health
 import android.util.Log
 import androidx.health.connect.client.HealthConnectClient
 import cloud.wafflecommons.pixelbrainreader.data.repository.HealthMetricsRepository
+import cloud.wafflecommons.pixelbrainreader.data.system.AppClock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import java.time.LocalDate
@@ -15,18 +16,24 @@ data class RecoveryHistory(val nights: List<RecoveryDay>, val needsPermission: B
 /**
  * Recovery signals over weeks: Health Connect when it answers (a foreground app, with the grants),
  * the vault's daily metrics for every night it doesn't cover. The vault alone would need four
- * weeks of v11 syncs before the first baseline.
+ * weeks of v11 syncs before the first baseline. Health Connect is asked only while the app is on
+ * screen (13.6, SM1).
  */
 @Singleton
 class RecoveryRepository @Inject constructor(
     private val healthConnectManager: HealthConnectManager,
-    private val healthMetricsRepository: HealthMetricsRepository
+    private val healthMetricsRepository: HealthMetricsRepository,
+    private val appClock: AppClock
 ) {
 
     suspend fun history(last: LocalDate, nights: Int): RecoveryHistory {
         val first = last.minusDays(nights.toLong() - 1)
-        val available = healthConnectManager.getSdkStatus() == HealthConnectClient.SDK_AVAILABLE
-        val live = if (available) {
+        // Health Connect answers a foreground app only (13.6, SM1): the ON_STOP and nightly burns, the
+        // weekly review, the console syncs and the widgets read the vault's nights instead of logging a
+        // refusal each time.
+        val live = appClock.isInForeground.value &&
+            healthConnectManager.getSdkStatus() == HealthConnectClient.SDK_AVAILABLE
+        val liveNights = if (live) {
             try {
                 healthConnectManager.readRecoveryNights(first, last)
             } catch (e: CancellationException) {
@@ -40,8 +47,8 @@ class RecoveryRepository @Inject constructor(
         }
         val stored = healthMetricsRepository.getMetricsHistoryFlow(last, nights).first().mapNotNull(RecoveryDay::from)
         return RecoveryHistory(
-            nights = merge(live, stored),
-            needsPermission = available && !healthConnectManager.hasRecoveryPermissions()
+            nights = merge(liveNights, stored),
+            needsPermission = live && !healthConnectManager.hasRecoveryPermissions()
         )
     }
 

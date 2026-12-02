@@ -6,8 +6,10 @@ import androidx.health.connect.client.HealthConnectClient
 import cloud.wafflecommons.pixelbrainreader.data.device.ReadOnlyDeviceException
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.health.HealthConnectManager
+import cloud.wafflecommons.pixelbrainreader.data.health.HealthReadRefusedException
 import cloud.wafflecommons.pixelbrainreader.data.repository.FileRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.HealthMetricsRepository
+import cloud.wafflecommons.pixelbrainreader.data.system.AppClock
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -23,7 +25,8 @@ class SyncHealthDataUseCase @Inject constructor(
     private val fileRepository: FileRepository,
     private val healthMetricsRepository: HealthMetricsRepository,
     private val widgetUpdateManager: cloud.wafflecommons.pixelbrainreader.widget.ui.WidgetUpdateManager,
-    @param:ApplicationContext private val context: Context
+    @param:ApplicationContext private val context: Context,
+    private val appClock: AppClock
 ) {
 
     private val json = Json {
@@ -39,6 +42,9 @@ class SyncHealthDataUseCase @Inject constructor(
             if (healthConnectManager.checkAvailability() != HealthConnectClient.SDK_AVAILABLE) {
                 return@withContext Result.failure(Exception("Health Connect SDK is not available"))
             }
+            // Health Connect answers a foreground app only (13.6, SM1): from the background each read is
+            // refused, and its zeros would overwrite the day's measured figures.
+            if (!appClock.isInForeground.value) return@withContext Result.failure(HealthReadRefusedException())
 
             // 1) One-shot heal: move any pre-existing files written outside the vault
             // into the git-tracked vault root so the next push commits them.
@@ -46,6 +52,8 @@ class SyncHealthDataUseCase @Inject constructor(
 
             // 2) Pull the day's metrics from Health Connect and persist them into the vault.
             val metrics = healthConnectManager.getDailyMetrics(date)
+            // The app left the screen during the read: some figures may be refusals.
+            if (!appClock.isInForeground.value) return@withContext Result.failure(HealthReadRefusedException())
             val encoded = json.encodeToString(metrics)
             val vaultRelPath = "10_Journal/data/health/metrics/$date.json"
             fileRepository.saveFileLocally(vaultRelPath, encoded)
