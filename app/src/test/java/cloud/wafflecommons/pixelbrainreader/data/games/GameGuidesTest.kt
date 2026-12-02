@@ -243,7 +243,7 @@ class GameGuidesTest {
     @Test
     fun `a note from the template has its quoted title, game and idea, and today's dates`() {
         val path = "$folder/Builds/Ember duelist.md"
-        val note = GameGuides.render(GuideKind.BUILD, page, path, "Ember \"duelist\"", mapOf("idea" to "Bleed\non parry"), template, today)
+        val note = GameGuides.render(GuideKind.BUILD, page, path, "Ember \"duelist\"", mapOf("idea" to "Bleed\non parry"), template, today.atTime(21, 40))
         assertEquals("Ember \"duelist\"", FrontmatterLines.get(note, "title"))
         assertTrue(note.contains("title: \"Ember \\\"duelist\\\"\"\n"))
         assertTrue(note.contains("game: \"[[$folder/Glass_Tower|Glass Tower]]\"\n"))
@@ -255,9 +255,38 @@ class GameGuidesTest {
     }
 
     @Test
+    fun `in a folder several pages share, a guide is a page's only when its game key links it`() {
+        val shared = GamePage("30_Areas/Games/Glass_Tower.md", "Glass Tower", emptyList(), GameTemplate.SOULS_LIKE, GameState.PLAYING, null, null)
+        val other = GamePage("30_Areas/Games/Tin_Orchard.md", "Tin Orchard", emptyList(), GameTemplate.OTHER, GameState.BACKLOG, null, null)
+        val ember = "---\ntitle: \"Ember\"\ngame: \"[[30_Areas/Games/Glass_Tower|Glass Tower]]\"\n---\n"
+        assertTrue(GameGuides.belongsTo(shared, ember))
+        assertFalse(GameGuides.belongsTo(other, ember))
+        // The bare name links it too; no game key belongs to nobody there.
+        assertTrue(GameGuides.belongsTo(other, "---\ngame: \"[[Tin_Orchard]]\"\n---\n"))
+        assertFalse(GameGuides.belongsTo(shared, "# Ember\n"))
+        // A page with its folder to itself keeps every guide in it.
+        assertTrue(GameGuides.belongsTo(page, "# Ember\n"))
+    }
+
+    @Test
+    fun `the idea skips a frontmatter found as the vault finds it, the legacy hollow one included`() {
+        val hollow = "---\n---\ntitle: \"Warden\"\ntags: [gaming, boss]\n---\nPhase two at half health.\n"
+        assertEquals("Phase two at half health.", GameGuides.idea(hollow))
+        val blankFirst = "\n---\ntitle: \"Warden\"\n---\nStay behind it.\n"
+        assertEquals("Stay behind it.", GameGuides.idea(blankFirst))
+    }
+
+    @Test
+    fun `a template's time is the moment the note is written, never midnight`() {
+        val noted = "---\ntitle: x\n---\nNoted on {{date}} at {{time}}\n"
+        val note = GameGuides.render(GuideKind.BOSS, page, "$folder/Bosses/Warden.md", "Warden", emptyMap(), noted, today.atTime(21, 40))
+        assertTrue(note, note.contains("Noted on 2026-12-02 at 21:40"))
+    }
+
+    @Test
     fun `a blank idea is written empty, and a template's game key never makes the note a game page`() {
         val withGameKey = template.replace("aliases: []\n", "aliases: []\ngame_template: other\n")
-        val note = GameGuides.render(GuideKind.BUILD, page, "$folder/Builds/Ember.md", "Ember", emptyMap(), withGameKey, today)
+        val note = GameGuides.render(GuideKind.BUILD, page, "$folder/Builds/Ember.md", "Ember", emptyMap(), withGameKey, today.atTime(21, 40))
         assertTrue(note.contains("idea: ''\n"))
         assertNull(FrontmatterLines.get(note, GamePages.TEMPLATE_KEY))
     }
@@ -265,7 +294,7 @@ class GameGuidesTest {
     @Test
     fun `without a template the note has the vault's frontmatter, its heading and the kind's tags`() {
         val path = "$folder/Bosses/Hollow warden.md"
-        val note = GameGuides.render(GuideKind.BOSS, page, path, "Hollow warden", mapOf("idea" to "Stay behind it"), null, today)
+        val note = GameGuides.render(GuideKind.BOSS, page, path, "Hollow warden", mapOf("idea" to "Stay behind it"), null, today.atTime(21, 40))
         assertTrue(note.startsWith("---\ntitle: \"Hollow warden\"\ndate_created: '2026-12-02'\n"))
         assertEquals(listOf("gaming", "boss"), FrontmatterLines.getList(note, "tags"))
         assertEquals("[[$folder/Glass_Tower|Glass Tower]]", FrontmatterLines.get(note, "game"))

@@ -43,6 +43,9 @@ object FrontmatterLines {
     /** True when [content] opens with a frontmatter block. */
     fun hasFrontmatter(content: String): Boolean = locate(content.split("\n")) != null
 
+    /** The index of [content]'s first line (split on `\n`) after its frontmatter block; 0 without one. */
+    fun bodyStart(content: String): Int = locate(content.split("\n"))?.let { it.close + 1 } ?: 0
+
     /** The top-level keys of the frontmatter, in order. */
     fun keys(content: String): List<String> {
         val lines = content.split("\n")

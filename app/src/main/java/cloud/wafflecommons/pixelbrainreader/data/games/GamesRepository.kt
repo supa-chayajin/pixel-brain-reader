@@ -27,6 +27,7 @@ import kotlinx.serialization.json.Json
 import java.io.File
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.YearMonth
 import java.time.ZoneId
 import javax.inject.Inject
@@ -108,7 +109,8 @@ class GamesRepository @Inject constructor(
         if (page.folder.isEmpty()) return@withContext GameGuidesView.EMPTY
         try {
             val (guidePaths, others) = folderNotes(page).partition { GameGuides.kindOf(page.folder, it) != null }
-            val notes = guidePaths.mapNotNull { path -> read(path)?.let { path to it } }
+            // In a folder other pages share, another game's guides stay theirs.
+            val notes = guidePaths.mapNotNull { path -> read(path)?.takeIf { GameGuides.belongsTo(page, it) }?.let { path to it } }
             GameGuides.view(page, notes, others)
         } catch (e: CancellationException) {
             throw e
@@ -124,7 +126,7 @@ class GamesRepository @Inject constructor(
         try {
             val builds = folderNotes(page).filter { GameGuides.kindOf(page.folder, it) == GuideKind.BUILD }
             val path = GameGuides.pinnedPath(raw, builds) ?: return@withContext null
-            read(path)?.let { GameGuides.note(path, GuideKind.BUILD, it, pinned = true) }
+            read(path)?.takeIf { GameGuides.belongsTo(page, it) }?.let { GameGuides.note(path, GuideKind.BUILD, it, pinned = true) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -178,7 +180,8 @@ class GamesRepository @Inject constructor(
                     }
                     !taken
                 } ?: return@withLock GuideCreateResult.Failed
-                val content = GameGuides.render(kind, page, path, name, values, template, today)
+                // The day the page asked for, at the time it is written ({{time}} reads the clock).
+                val content = GameGuides.render(kind, page, path, name, values, template, today.atTime(LocalTime.now()))
                 if (save(path, content)) GuideCreateResult.Created(path, fromTemplate = template != null) else GuideCreateResult.Failed
             }
         }

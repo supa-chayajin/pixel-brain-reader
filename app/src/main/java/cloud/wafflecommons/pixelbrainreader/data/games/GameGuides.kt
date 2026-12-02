@@ -3,7 +3,7 @@ package cloud.wafflecommons.pixelbrainreader.data.games
 import cloud.wafflecommons.pixelbrainreader.data.utils.TemplateEngine
 import cloud.wafflecommons.pixelbrainreader.data.vault.FrontmatterLines
 import cloud.wafflecommons.pixelbrainreader.data.vault.VaultSchema
-import java.time.LocalDate
+import java.time.LocalDateTime
 
 /**
  * A game folder's note kinds (13.6, GV1). [key]: the fallback note's tag; [folder]: the canonical
@@ -196,6 +196,18 @@ object GameGuides {
     }
 
     /**
+     * Whether a guide note found in [page]'s folder is the page's (13.6): always when the page has the
+     * folder to itself (named like it, as [GamePageCreation] lays a page out in its own folder); in a
+     * folder several pages share, only when the note's `game` key links the page (the link [render]
+     * writes, or the page's bare name).
+     */
+    fun belongsTo(page: GamePage, content: String): Boolean {
+        if (page.folder.substringAfterLast('/') == page.key) return true
+        val target = pinTarget(FrontmatterLines.get(content, GAME_KEY)) ?: return false
+        return target.equals(page.path.removeSuffix(".md"), ignoreCase = true) || target.equals(page.key, ignoreCase = true)
+    }
+
+    /**
      * `game_build`'s target: a `[[link]]` (or `![[embed]]`) taken out of its brackets, its `|alias`
      * and `#heading` dropped; then `./` and `.md` removed, trimmed; null when blank. A plain value is
      * a path as written ([pinValue]'s quoted form, for a path a link can't hold).
@@ -290,8 +302,10 @@ object GameGuides {
         name: String,
         values: Map<String, String>,
         template: String?,
-        today: LocalDate
+        /** The moment the note is written: its day for the dates, its time for `{{time}}`. */
+        now: LocalDateTime
     ): String {
+        val today = now.toLocalDate()
         val title = oneLine(name.trim())
         val idea = oneLine(values[IDEA_KEY].orEmpty())
         val back = backLink(page)
@@ -302,7 +316,7 @@ object GameGuides {
                 "\n# $title\n"
         }
         val filled = values.filterKeys { it != GAME_KEY && it != IDEA_KEY } + (IDEA_KEY to idea) + (GAME_KEY to back.orEmpty())
-        var text = TemplateEngine.apply(template, title, filled, now = today.atStartOfDay())
+        var text = TemplateEngine.apply(template, title, filled, now = now)
         text = FrontmatterLines.set(text, "title", VaultSchema.doubleQuoted(title))
         if (back != null) text = FrontmatterLines.set(text, GAME_KEY, VaultSchema.doubleQuoted(back))
         text = FrontmatterLines.set(text, IDEA_KEY, ideaValue)
@@ -401,11 +415,9 @@ object GameGuides {
         return count
     }
 
-    /** The note's lines after its frontmatter (all of them without one). */
-    private fun bodyLines(content: String): List<String> {
-        val lines = content.split("\n")
-        if (lines.firstOrNull()?.trimEnd('\r') != "---") return lines
-        val close = (1 until lines.size).firstOrNull { lines[it].trimEnd('\r') == "---" } ?: return lines
-        return lines.drop(close + 1)
-    }
+    /**
+     * The note's lines after its frontmatter (all of them without one), the block found as the `idea`
+     * key is ([FrontmatterLines]): leading blank lines and the legacy hollow block included.
+     */
+    private fun bodyLines(content: String): List<String> = content.split("\n").drop(FrontmatterLines.bodyStart(content))
 }
