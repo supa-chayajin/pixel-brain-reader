@@ -41,17 +41,23 @@ class MoreTodayTest {
     }
 
     @Test
-    fun `the days like this count in the fold they arrive in`() {
-        val one = moreTodaySummary(
+    fun `the fold names Days like this without a count, as nothing is computed while folded`() {
+        val alone = moreTodaySummary(
             fold = setOf(DailySection.DAYS_LIKE), moments = 0, tasks = 0, gratitude = 0,
-            echoes = 0, scraps = 0, hasIdeas = false, countdowns = 0, daysLike = 1
+            echoes = 0, scraps = 0, hasIdeas = false, countdowns = 0, daysLike = true
         )
-        assertEquals("1 day like this", one)
-        val five = moreTodaySummary(
+        assertEquals("Days like this", alone)
+        val withWatch = moreTodaySummary(
             fold = setOf(DailySection.DAYS_LIKE, DailySection.WATCH), moments = 0, tasks = 0, gratitude = 0,
-            echoes = 0, scraps = 0, hasIdeas = false, countdowns = 0, headlines = 2, daysLike = 5
+            echoes = 0, scraps = 0, hasIdeas = false, countdowns = 0, headlines = 2, daysLike = true
         )
-        assertEquals("2 headlines · 5 days like this", five)
+        assertEquals("2 headlines · Days like this", withWatch)
+        // On screen, or where it can't show (a read-only device, another day's page): not named.
+        val shown = moreTodaySummary(
+            fold = setOf(DailySection.WATCH), moments = 0, tasks = 0, gratitude = 0,
+            echoes = 0, scraps = 0, hasIdeas = false, countdowns = 0, headlines = 2, daysLike = true
+        )
+        assertEquals("2 headlines", shown)
         assertEquals(DailySection.DAYS_LIKE, DailySection.entries.last()) // added by an update: it arrives last, in the fold
     }
 

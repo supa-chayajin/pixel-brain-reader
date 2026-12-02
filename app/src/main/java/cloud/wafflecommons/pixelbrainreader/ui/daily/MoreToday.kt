@@ -36,7 +36,8 @@ internal fun moreTodaySummary(
     projects: Int = 0,
     due: Int = 0,
     headlines: Int = 0,
-    daysLike: Int = 0
+    /** Days like this is in the fold: named, never counted (computed only once the fold opens). */
+    daysLike: Boolean = false
 ): String {
     val parts = buildList {
         if (DailySection.TASKS in fold && tasks > 0) add(plural(tasks, "task"))
@@ -49,7 +50,7 @@ internal fun moreTodaySummary(
         if (DailySection.PROJECTS in fold && projects > 0) add(plural(projects, "project"))
         if (DailySection.DUE in fold && due > 0) add("$due due")
         if (DailySection.WATCH in fold && headlines > 0) add(plural(headlines, "headline"))
-        if (DailySection.DAYS_LIKE in fold && daysLike > 0) add(plural(daysLike, "day like this", "days like this"))
+        if (DailySection.DAYS_LIKE in fold && daysLike) add("Days like this")
     }
     return if (parts.isEmpty()) "Gratitude, ideas, mantra and more" else parts.joinToString(" · ")
 }

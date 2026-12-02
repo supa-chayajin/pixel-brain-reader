@@ -161,11 +161,17 @@ fun DailyNoteScreen(
     // The feeds are about now: today's page only (13.4, F5: the five newest unread).
     val watch by watchViewModel.watch.collectAsStateWithLifecycle()
     val watchDaily = watch?.takeIf { it.first == state.date }?.second ?: DailyFeeds()
-    // Days like this (13.6, SB4): read each time Daily shows, so today's writing and mood count.
+    // Days like this (13.6, SB4), today's page only: computed only while the block shows (placed on
+    // screen, or the "More today" fold open; the owner's answer of 2026-12-02), read again each time it
+    // starts showing, so a folded block never loads the model.
     val daysLikeState by daysLikeViewModel.days.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { daysLikeViewModel.reload() }
-    val daysLike = daysLikeState?.takeIf { it.today == state.date }
+    val daysLikeToday by daysLikeViewModel.today.collectAsStateWithLifecycle()
+    val daysLikeOffered = !VaultWriteGate.readOnly && state.date == daysLikeToday
+    val daysLikeShowing = daysLikeOffered && (DailySection.DAYS_LIKE in shownSections || moreExpanded)
+    LaunchedEffect(daysLikeShowing) { daysLikeViewModel.setShown(daysLikeShowing) }
     val visibility by modesViewModel.visibility.collectAsStateWithLifecycle()
+    // Rows built under another screen-share safe than the current one never show, not even a frame.
+    val daysLike = daysLikeState?.takeIf { it.today == state.date && it.moodHidden == visibility.hideHealth }
     val countdowns by modesViewModel.countdowns.collectAsStateWithLifecycle()
     var showModeSheet by remember { mutableStateOf(false) }
     if (showModeSheet) {
@@ -772,7 +778,8 @@ fun DailyNoteScreen(
                     val shownGroup = sectionOrder.filter { it in shownSections }
                     val foldGroup = sectionOrder.filter { it !in shownSections }
                     renderGroup(shownGroup)
-                    if (foldGroup.any(hasContent)) {
+                    // Days like this computes only once the fold opens: until then the fold names it.
+                    if (foldGroup.any { hasContent(it) || (it == DailySection.DAYS_LIKE && daysLikeOffered) }) {
                         item(key = "more-today", span = StaggeredGridItemSpan.FullLine) {
                             MoreTodayHeader(
                                 summary = moreTodaySummary(
@@ -789,7 +796,7 @@ fun DailyNoteScreen(
                                     due = dueItems.size,
                                     // 13.4: the unread headlines.
                                     headlines = watchDaily.unread,
-                                    daysLike = daysLike?.rows?.size ?: 0
+                                    daysLike = daysLikeOffered
                                 ),
                                 expanded = moreExpanded,
                                 onToggle = { layoutViewModel.setMoreExpanded(!moreExpanded) }
