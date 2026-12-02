@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.util.Log
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -51,6 +53,13 @@ import cloud.wafflecommons.pixelbrainreader.data.modes.ModeWidgets
 import cloud.wafflecommons.pixelbrainreader.ui.games.clock
 import cloud.wafflecommons.pixelbrainreader.ui.games.hours
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 
 /**
  * Now playing (13.6, GV4): the game being played, since when, with Stop (and Keep playing while
@@ -74,17 +83,41 @@ class NowPlayingWidget : GlanceAppWidget() {
         // Hidden in the current mode (13.6, WM2): the mode's emblem, no data.
         val hold = WidgetLiveData.modeHold(context, ModeWidgets.NOW_PLAYING)
         if (hold != null) provideContent { GlanceTheme { WidgetModePlaceholder(context, hold) } }
-        val state = try {
-            WidgetLiveData.entryPoint(context).nowPlayingReader().read()
+        val initial = readState(context)
+        val changes = sessionChanges(context)
+        provideContent {
+            // Glance keeps a session alive a while after each update, and an update never runs
+            // provideGlance again inside it: a start, a stop, "Started earlier" or "Still playing?"
+            // made meanwhile is read here, so the widget never offers a stale Start or Stop.
+            val state by changes.collectAsState(initial)
+            GlanceTheme { Content(context, state) }
+        }
+    }
+
+    /** What the widget shows now; a failure shows the empty state, logged by its type. */
+    private suspend fun readState(context: Context): NowPlaying = try {
+        WidgetLiveData.entryPoint(context).nowPlayingReader().read()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "Now playing not read: ${e.javaClass.simpleName}")
+        NowPlaying.Empty(VaultWriteGate.readOnly)
+    }
+
+    /** The state read again each time the running session or its question changes. */
+    private fun sessionChanges(context: Context): Flow<NowPlaying> {
+        val controller = try {
+            WidgetLiveData.entryPoint(context).gameSessionController()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "Now playing not read: ${e.javaClass.simpleName}")
-            NowPlaying.Empty(VaultWriteGate.readOnly)
+            Log.w(TAG, "Now playing won't follow the session: ${e.javaClass.simpleName}")
+            return emptyFlow()
         }
-        provideContent {
-            GlanceTheme { Content(context, state) }
-        }
+        return combine(controller.running, controller.runningCheck) { running, check -> running to check }
+            .distinctUntilChanged()
+            .map { readState(context) }
+            .flowOn(Dispatchers.IO)
     }
 
     @Composable
@@ -258,7 +291,9 @@ class NowPlayingKeepCallback : ActionCallback {
 class NowPlayingStartCallback : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         if (VaultWriteGate.refuses()) return
-        nowPlayingAction(context) { controller -> controller.defaultPage()?.let { controller.start(it) } }
+        // Only while nothing runs, checked under the controller's lock: a stale or doubled tap never
+        // turns into a switch that splits the session and loses "Started earlier".
+        nowPlayingAction(context) { controller -> controller.defaultPage()?.let { controller.start(it, onlyWhenIdle = true) } }
     }
 }
 

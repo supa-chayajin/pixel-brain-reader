@@ -109,11 +109,14 @@ class GameSessionController @Inject constructor(
         page: GamePage,
         now: Long = System.currentTimeMillis(),
         zone: ZoneId = ZoneId.systemDefault(),
-        startedMinutesAgo: Int = 0
+        startedMinutesAgo: Int = 0,
+        /** A start that only stands while nothing runs (the widget's Start, which may be stale): never a switch. */
+        onlyWhenIdle: Boolean = false
     ): GameNightOutcome? {
         if (VaultWriteGate.refuses()) return null
         return withContext(NonCancellable) {
             lock.withLock {
+                if (onlyWhenIdle && current() != null) return@withLock null
                 val earlier = startedMinutesAgo.coerceIn(0, MAX_EARLIER_MINUTES)
                 val startAt = now - earlier * 60_000L
                 // A switch starts where the previous session ends: nothing to move back.

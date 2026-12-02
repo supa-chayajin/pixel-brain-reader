@@ -540,6 +540,24 @@ class GameSessionControllerTest {
     }
 
     @Test
+    fun `the widget's Start does nothing while a session runs, so a stale tap never splits it`() = runTest {
+        controller.start(page, saturdayEvening, zone)
+        clearMocks(platform, answers = false)
+
+        // A second tap on a Start the widget still drew: no switch, no record, the offer kept.
+        assertNull(controller.start(page, saturdayEvening + 5 * minute, zone, onlyWhenIdle = true))
+        coVerify(exactly = 0) { games.addSessions(any()) }
+        assertEquals(RunningGame(saturdayEvening, page.path), controller.current())
+        assertEquals(saturdayEvening, tap.value)
+        verify(exactly = 0) { platform.postRunning(any(), any(), any(), any(), any()) }
+
+        // Once stopped, the same Start starts.
+        controller.stop(saturdayEvening + hour, zone)
+        controller.start(page, saturdayEvening + 2 * hour, zone, onlyWhenIdle = true)
+        assertEquals(RunningGame(saturdayEvening + 2 * hour, page.path), controller.current())
+    }
+
+    @Test
     fun `a running session that started after the new start leaves no record`() = runTest {
         controller.start(page, saturdayEvening, zone) // Ring of Ash since 21:00
         val tap = saturdayEvening + 10 * 60_000L // 21:10: Tin Orchard "started 20 min ago", since 20:50
