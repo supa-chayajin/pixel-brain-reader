@@ -10,6 +10,7 @@ import cloud.wafflecommons.pixelbrainreader.data.modes.ContextMode
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModeResolver
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesConfig
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
+import cloud.wafflecommons.pixelbrainreader.data.notifications.NotificationModes
 import cloud.wafflecommons.pixelbrainreader.data.repository.DailyDashboardRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.UserPreferencesRepository
 import cloud.wafflecommons.pixelbrainreader.di.AppScopeErrors
@@ -437,6 +438,13 @@ class GameSessionController @Inject constructor(
             is GameSessionGuard.Step.Ask -> {
                 val shown = shownFor(session)
                 platform.postRunning(session, shown.title, shown.hasMap, shown.icon, shown.notice(session, tap, now))
+                if (!stillPlayingShows()) {
+                    // 13.6 (WM3): hidden in this mode, the question isn't asked and the session runs on.
+                    val later = GameSessionGuard.unasked(check, now)
+                    preferences.setGameSessionCheck(later.encode())
+                    next(EarlierStart.nextLook(later.nextAskAt, tap, now) - now)
+                    return
+                }
                 preferences.setGameSessionCheck(check.copy(askedAt = now).encode())
                 platform.postAsk(shown.title, session.startMillis, endsAt = check.nextAskAt, answerBy = step.answerBy, largeIcon = shown.icon)
                 next(step.answerBy - now)
@@ -455,6 +463,18 @@ class GameSessionController @Inject constructor(
                 if (outcome == StopOutcome.Kept) next(RETRY_MS)
             }
         }
+    }
+
+    /**
+     * Whether the current mode, read from disk, shows "Still playing?" (13.6, WM3: Settings ›
+     * Reminders, every mode by default). A failure reads as shown: the guard works as before.
+     */
+    private suspend fun stillPlayingShows(): Boolean = try {
+        preferences.notificationShows(NotificationModes.STILL_PLAYING, modesRepository.currentVisibility().mode)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        true
     }
 
     /**

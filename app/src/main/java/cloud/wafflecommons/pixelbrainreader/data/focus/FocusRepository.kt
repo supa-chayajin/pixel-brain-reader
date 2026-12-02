@@ -3,6 +3,7 @@ package cloud.wafflecommons.pixelbrainreader.data.focus
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.local.dao.FileContentDao
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
+import cloud.wafflecommons.pixelbrainreader.data.notifications.NotificationModes
 import cloud.wafflecommons.pixelbrainreader.data.remote.GitFileAges
 import cloud.wafflecommons.pixelbrainreader.data.repository.UserPreferencesRepository
 import cloud.wafflecommons.pixelbrainreader.data.usecase.GrantXpUseCase
@@ -75,9 +76,13 @@ class FocusRepository @Inject constructor(
         platform.cancelRunning()
         if (VaultWriteGate.readOnly) return
         grantXp(FocusSession.xpFor(session.minutes))
+        val visibility = modesRepository.currentVisibility()
+        // Notifications per mode (13.6, WM3): Focus done shows in the modes ticked for it (not in Off
+        // by default). The XP above is earned either way.
+        if (!preferences.notificationShows(NotificationModes.FOCUS_DONE, visibility.mode)) return
         val notes = edited(session)
         // An encrypted log needs the private journal unlocked (12.18, V3), which a notification can't ask for.
-        val canLog = !modesRepository.currentVisibility().muteWorkNotifications && !missionLogRepository.reloadSettings().encrypted
+        val canLog = !visibility.muteWorkNotifications && !missionLogRepository.reloadSettings().encrypted
         platform.postDone(session.minutes, notes, canLog = canLog)
     }
 

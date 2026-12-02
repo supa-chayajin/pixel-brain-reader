@@ -3,7 +3,10 @@ package cloud.wafflecommons.pixelbrainreader.ui.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cloud.wafflecommons.pixelbrainreader.data.meetings.MeetingReminderScheduler
+import cloud.wafflecommons.pixelbrainreader.data.modes.ContextMode
+import cloud.wafflecommons.pixelbrainreader.data.modes.ModeAppearance
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
+import cloud.wafflecommons.pixelbrainreader.data.notifications.NotificationModes
 import cloud.wafflecommons.pixelbrainreader.data.notifications.ReminderScheduler
 import cloud.wafflecommons.pixelbrainreader.data.repository.UserPreferencesRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -36,6 +39,23 @@ class RemindersViewModel @Inject constructor(
             userPrefs.setOneOnOneReminders(enabled)
             meetingReminderScheduler.reschedule()
         }
+    }
+
+    /** The owner's names and icons for the modes, for "Shows in" (13.6, WM3). */
+    val appearance: StateFlow<ModeAppearance> = modesRepository.visibility.map { it.appearance }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), modesRepository.visibility.value.appearance)
+
+    /** Notifications per mode (13.6, WM3): each [NotificationModes] key → the modes it shows in. */
+    val shownIn: StateFlow<Map<String, Set<ContextMode>>> = userPrefs.notificationModes
+        .map { stored -> NotificationModes.KEYS.associateWith { NotificationModes.shownIn(stored, it) } }
+        .stateIn(
+            viewModelScope, SharingStarted.WhileSubscribed(5000),
+            NotificationModes.KEYS.associateWith { NotificationModes.defaultFor(it) }
+        )
+
+    /** A device setting: usable on any device, each poster reads it at post time. */
+    fun setShownIn(key: String, shown: Set<ContextMode>) {
+        viewModelScope.launch { userPrefs.setNotificationShownIn(key, shown) }
     }
 
     /** The owner's name for Work mode, for the copy. */

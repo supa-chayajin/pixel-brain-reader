@@ -6,7 +6,9 @@ import android.util.Log
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
 import cloud.wafflecommons.pixelbrainreader.data.notifications.NotificationHelper
+import cloud.wafflecommons.pixelbrainreader.data.notifications.NotificationModes
 import cloud.wafflecommons.pixelbrainreader.data.notifications.ReminderScheduler
 import cloud.wafflecommons.pixelbrainreader.data.repository.UserPreferencesRepository
 import dagger.assisted.Assisted
@@ -16,8 +18,9 @@ import kotlinx.coroutines.flow.first
 
 /**
  * Reminds the user to write in the private vault at the user-chosen time (scheduled
- * daily by [ReminderScheduler]). The reminder is ALWAYS posted when enabled — it is
- * never suppressed, even if the user already wrote today (explicit product decision).
+ * daily by [ReminderScheduler]). The reminder is ALWAYS posted when enabled and the current mode
+ * shows it (13.6, WM3: "Shows in", every mode by default) — it is never suppressed because the user
+ * already wrote today (explicit product decision).
  * Non-fatal: any failure just skips this occurrence (it fires again tomorrow).
  */
 @HiltWorker
@@ -25,13 +28,17 @@ class VaultReminderWorker @AssistedInject constructor(
     @Assisted appContext: Context,
     @Assisted workerParams: WorkerParameters,
     private val userPrefs: UserPreferencesRepository,
-    private val reminderScheduler: ReminderScheduler
+    private val reminderScheduler: ReminderScheduler,
+    private val modesRepository: ModesRepository
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
         if (VaultWriteGate.readOnly) return Result.success() // a read-only device runs no writer
         try {
-            if (userPrefs.vaultReminderEnabled.first()) {
+            // Notifications per mode (13.6, WM3): the mode read from disk at post time.
+            if (userPrefs.vaultReminderEnabled.first() &&
+                userPrefs.notificationShows(NotificationModes.VAULT_REMINDER, modesRepository.currentVisibility().mode)
+            ) {
                 NotificationHelper.postVaultReminder(applicationContext)
             }
         } catch (e: CancellationException) {

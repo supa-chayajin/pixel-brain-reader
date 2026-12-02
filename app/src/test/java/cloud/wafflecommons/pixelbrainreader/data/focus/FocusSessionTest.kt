@@ -1,5 +1,6 @@
 package cloud.wafflecommons.pixelbrainreader.data.focus
 
+import cloud.wafflecommons.pixelbrainreader.data.notifications.NotificationModes
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.local.dao.FileContentDao
 import cloud.wafflecommons.pixelbrainreader.data.modes.ContextMode
@@ -120,6 +121,10 @@ class FocusSessionTest {
     fun setUp() {
         every { preferences.focusSession } returns stored
         coEvery { preferences.setFocusSession(any()) } answers { stored.value = firstArg() }
+        // Focus done's default (13.6, WM3): every mode but Off.
+        coEvery { preferences.notificationShows(NotificationModes.FOCUS_DONE, any()) } answers {
+            NotificationModes.shows(emptyMap(), NotificationModes.FOCUS_DONE, secondArg())
+        }
         coEvery { modesRepository.currentVisibility() } returns Visibility(mode = ContextMode.WORK)
         coEvery { gitFileAges.history() } returns FileHistory(lastChanged = mapOf("30_Areas/Plan.md" to start + 10 * minute))
         coEvery { fileContentDao.getContent(any()) } returns "# Plan\n"
@@ -163,6 +168,21 @@ class FocusSessionTest {
 
         coVerify { grantXp(25) }
         verify { platform.postDone(50, listOf("30_Areas/Plan.md"), canLog = false) }
+    }
+
+    @Test
+    fun `in a mode that hides Focus done the end earns XP and posts nothing (13_6, WM3)`() = runTest {
+        stored.value = fifty.encode()
+        // Off hides it by default.
+        coEvery { modesRepository.currentVisibility() } returns Visibility(mode = ContextMode.OFF)
+
+        repository.step(fifty.endMillis)
+
+        assertNull(stored.value)
+        verify { platform.cancelRunning() }
+        coVerify { grantXp(25) }
+        verify(exactly = 0) { platform.postDone(any(), any(), any()) }
+        coVerify(exactly = 0) { gitFileAges.history() }
     }
 
     @Test

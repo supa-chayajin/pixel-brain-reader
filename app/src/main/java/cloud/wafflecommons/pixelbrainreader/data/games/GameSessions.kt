@@ -418,6 +418,13 @@ object GameSessionGuard {
 
     /** The answer "Keep playing": the next question an hour from now. */
     fun keep(check: SessionCheck, now: Long): SessionCheck = check.copy(nextAskAt = now + KEEP_MS, askedAt = null)
+
+    /**
+     * A question the current mode hides (13.6, WM3: "Still playing?" per mode): it isn't asked, and
+     * nobody can answer a question that isn't asked, so the session never ends on its own; the next
+     * look comes an hour later, as after Keep playing, and asks once a mode shows the question.
+     */
+    fun unasked(check: SessionCheck, now: Long): SessionCheck = check.copy(nextAskAt = now + KEEP_MS, askedAt = null)
 }
 
 internal val HH_MM: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")

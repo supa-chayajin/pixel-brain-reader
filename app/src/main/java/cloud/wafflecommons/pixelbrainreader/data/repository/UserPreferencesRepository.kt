@@ -12,10 +12,13 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import cloud.wafflecommons.pixelbrainreader.data.modes.ContextMode
+import cloud.wafflecommons.pixelbrainreader.data.notifications.NotificationModes
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import java.io.IOException
 import javax.inject.Inject
@@ -248,6 +251,15 @@ class UserPreferencesRepository @Inject constructor(
         context.dataStore.edit { preferences -> preferences[KEY_WEEKLY_REVIEW_WRITTEN] = weekKey }
     }
 
+    // --- Security watch (13.6, WM1): the last ISO week written ("2026-W49"), so a deleted note isn't written again ---
+    private val KEY_SECURITY_WATCH_WRITTEN = stringPreferencesKey("security_watch_written")
+
+    val securityWatchWritten: Flow<String?> = setting { it[KEY_SECURITY_WATCH_WRITTEN] }
+
+    suspend fun setSecurityWatchWritten(weekKey: String) {
+        context.dataStore.edit { preferences -> preferences[KEY_SECURITY_WATCH_WRITTEN] = weekKey }
+    }
+
     // --- Monthly reports (12.13, D7): the last month written ("2026-10") ---
     private val KEY_MONTHLY_REPORTS_WRITTEN = stringPreferencesKey("monthly_reports_written")
 
@@ -402,6 +414,23 @@ class UserPreferencesRepository @Inject constructor(
     suspend fun setReviewNotifications(enabled: Boolean) {
         context.dataStore.edit { preferences -> preferences[KEY_REVIEW_NOTIFICATIONS] = enabled }
     }
+
+    // --- Notifications per mode (13.6, WM3): only the ones the owner changed; the rest show by default ---
+    private val KEY_NOTIFICATION_MODES = stringPreferencesKey("notification_modes")
+
+    /** [NotificationModes] key → the modes it shows in, for the keys the owner changed. */
+    val notificationModes: Flow<Map<String, Set<ContextMode>>> = setting { NotificationModes.decode(it[KEY_NOTIFICATION_MODES]) }
+
+    suspend fun setNotificationShownIn(key: String, shown: Set<ContextMode>) {
+        context.dataStore.edit { preferences ->
+            val next = NotificationModes.withShownIn(NotificationModes.decode(preferences[KEY_NOTIFICATION_MODES]), key, shown)
+            if (next.isEmpty()) preferences.remove(KEY_NOTIFICATION_MODES) else preferences[KEY_NOTIFICATION_MODES] = NotificationModes.encode(next)
+        }
+    }
+
+    /** For a poster, at post time: whether the notification [key] shows in [mode]. */
+    suspend fun notificationShows(key: String, mode: ContextMode): Boolean =
+        NotificationModes.shows(notificationModes.first(), key, mode)
 
     // --- Reminders (Phase 3) ---
     private val KEY_VAULT_REMINDER_ENABLED = booleanPreferencesKey("vault_reminder_enabled")

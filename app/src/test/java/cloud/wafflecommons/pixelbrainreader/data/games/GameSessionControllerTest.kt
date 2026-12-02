@@ -1,5 +1,6 @@
 package cloud.wafflecommons.pixelbrainreader.data.games
 
+import cloud.wafflecommons.pixelbrainreader.data.notifications.NotificationModes
 import android.graphics.Bitmap
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.games.pictures.GameNotificationPicture
@@ -63,6 +64,8 @@ class GameSessionControllerTest {
         coEvery { setGameNightRule(any()) } answers { rule.value = firstArg() }
         coEvery { setGameSessionCheck(any()) } answers { check.value = firstArg() }
         coEvery { setGameSessionTap(any()) } answers { tap.value = firstArg() }
+        // "Still playing?" shows in every mode by default (13.6, WM3); a test hides it itself.
+        coEvery { notificationShows(any(), any()) } returns true
     }
     private val games: GamesRepository = mockk(relaxed = true) {
         coEvery { addSessions(any()) } answers { firstArg<List<GameSessionRecord>>().map { LocalDate.parse(it.date) }.toSet() }
@@ -257,6 +260,32 @@ class GameSessionControllerTest {
         coVerify(exactly = 0) { dashboard.burnToDisk(any()) }
         verify { platform.cancelAsk() }
         verify { platform.endGameNight("rule-1") }
+    }
+
+    @Test
+    fun `a mode that hides Still playing asks nothing and never ends the session (13_6, WM3)`() = runTest {
+        coEvery { preferences.notificationShows(NotificationModes.STILL_PLAYING, ContextMode.PERSONAL) } returns false
+        controller.start(page, saturdayEvening, zone)
+
+        // At 3 hours: no question, the next look an hour later, as after Keep playing.
+        controller.check(saturdayEvening + 3 * hour, zone)
+        verify(exactly = 0) { platform.postAsk(any(), any(), any(), any(), any()) }
+        val unasked = SessionCheck.decode(check.value)!!
+        assertNull(unasked.askedAt)
+        assertEquals(saturdayEvening + 4 * hour, unasked.nextAskAt)
+        verify { platform.scheduleCheck(hour, true) }
+
+        // Hours later, still hidden: the session runs on.
+        controller.check(saturdayEvening + 4 * hour, zone)
+        controller.check(saturdayEvening + 5 * hour, zone)
+        assertEquals(RunningGame(saturdayEvening, page.path), controller.current())
+        coVerify(exactly = 0) { games.addSessions(any()) }
+
+        // A mode that shows it: the question comes at the next look, and the usual hour follows.
+        coEvery { preferences.notificationShows(NotificationModes.STILL_PLAYING, ContextMode.PERSONAL) } returns true
+        controller.check(saturdayEvening + 6 * hour, zone)
+        verify { platform.postAsk(any(), saturdayEvening, any(), saturdayEvening + 7 * hour, any()) }
+        assertEquals(saturdayEvening + 6 * hour, SessionCheck.decode(check.value)!!.askedAt)
     }
 
     @Test

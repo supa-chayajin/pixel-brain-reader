@@ -10,6 +10,7 @@ import androidx.work.WorkerParameters
 import cloud.wafflecommons.pixelbrainreader.data.local.dao.HabitDao
 import cloud.wafflecommons.pixelbrainreader.data.model.HabitStatus
 import cloud.wafflecommons.pixelbrainreader.data.notifications.NotificationHelper
+import cloud.wafflecommons.pixelbrainreader.data.notifications.NotificationModes
 import cloud.wafflecommons.pixelbrainreader.data.notifications.ReminderScheduler
 import cloud.wafflecommons.pixelbrainreader.data.repository.ChoreRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.UserPreferencesRepository
@@ -41,7 +42,12 @@ class ChoresHabitsReminderWorker @AssistedInject constructor(
     override suspend fun doWork(): Result {
         if (VaultWriteGate.readOnly) return Result.success() // a read-only device runs no writer
         try {
-            if (userPrefs.choresReminderEnabled.first()) postReminderIfDue()
+            // Notifications per mode (13.6, WM3): the mode read from disk at post time.
+            if (userPrefs.choresReminderEnabled.first() &&
+                userPrefs.notificationShows(NotificationModes.CHORES, modesRepository.currentVisibility().mode)
+            ) {
+                postReminderIfDue()
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

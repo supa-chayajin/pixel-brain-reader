@@ -3,6 +3,7 @@ package cloud.wafflecommons.pixelbrainreader.data.review
 import android.content.Context
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
 import cloud.wafflecommons.pixelbrainreader.data.notifications.NotificationHelper
+import cloud.wafflecommons.pixelbrainreader.data.notifications.NotificationModes
 import cloud.wafflecommons.pixelbrainreader.data.repository.UserPreferencesRepository
 import cloud.wafflecommons.pixelbrainreader.data.work.EvidenceScope
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -41,12 +42,15 @@ class ReviewNotifier @Inject constructor(
     suspend fun weeklyWritten(path: String) {
         if (!userPrefs.reviewNotifications.first()) return
         val week = ReviewWeek.fromPath(path) ?: return
+        // Notifications per mode (13.6, WM3): the mode read from disk at post time.
+        if (!userPrefs.notificationShows(NotificationModes.REVIEWS, modesRepository.currentVisibility().mode)) return
         NotificationHelper.postWeeklyReview(context, week.week)
     }
 
     suspend fun monthlyWritten(month: YearMonth, reports: List<WrittenReport>) {
         if (reports.isEmpty() || !userPrefs.reviewNotifications.first()) return
         val visibility = modesRepository.currentVisibility()
+        if (!userPrefs.notificationShows(NotificationModes.REVIEWS, visibility.mode)) return
         if (ReviewNotifications.announceMonthly(reports, !visibility.muteWorkNotifications, visibility.workFolders.isNotEmpty())) {
             NotificationHelper.postMonthlyReports(context, month)
         }

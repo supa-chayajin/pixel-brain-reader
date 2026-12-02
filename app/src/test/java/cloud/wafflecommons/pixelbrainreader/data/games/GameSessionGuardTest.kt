@@ -32,6 +32,17 @@ class GameSessionGuardTest {
     }
 
     @Test
+    fun `a question the mode hides is not asked, and the session never ends on its own (13_6, WM3)`() {
+        val first = SessionCheck.first(session)
+        val unasked = GameSessionGuard.unasked(first, start + 3 * hour)
+        assertNull(unasked.askedAt)
+        assertEquals(start + 4 * hour, unasked.nextAskAt)
+        // Hours later, still nothing to end: the next look asks (when a mode shows it).
+        assertEquals(GameSessionGuard.Step.Ask(start + 5 * hour), GameSessionGuard.step(unasked, start + 4 * hour))
+        assertTrue(GameSessionGuard.step(unasked, start + 3 * hour + 30 * 60_000) is GameSessionGuard.Step.Wait)
+    }
+
+    @Test
     fun `nothing happens for 3 hours, then the question, then an hour to answer`() {
         val first = SessionCheck.first(session)
         assertEquals(GameSessionGuard.Step.Wait(start + 3 * hour), GameSessionGuard.step(first, start + hour))

@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
@@ -13,9 +14,12 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Diversity3
 import androidx.compose.material.icons.rounded.EditCalendar
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mood
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -34,13 +38,18 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
+import cloud.wafflecommons.pixelbrainreader.data.modes.ContextMode
+import cloud.wafflecommons.pixelbrainreader.data.modes.ModeAppearance
+import cloud.wafflecommons.pixelbrainreader.data.notifications.NotificationModes
 import cloud.wafflecommons.pixelbrainreader.ui.components.PickTimeDialog
+import cloud.wafflecommons.pixelbrainreader.ui.components.ShowsInButtons
 
 /**
  * Settings › Your day › Reminders: the six reminders, each a switch row (with its time, or its
  * windows, under it while it is on), each an anchor the search opens the page at (13.4, S6). One
- * time picker for all of them, the app's own. This device's settings; they don't run on a read-only
- * device, which says so.
+ * time picker for all of them, the app's own. 13.6 (WM3): the modes each of the check-in, the
+ * journal reminder, the reviews, chores & habits, Focus done and "Still playing?" shows in. This
+ * device's settings; they don't run on a read-only device, which says so.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -58,7 +67,18 @@ fun RemindersScreen(
     val oneOnOneEnabled by viewModel.oneOnOneEnabled.collectAsStateWithLifecycle()
     val reviewNotificationsEnabled by viewModel.reviewNotificationsEnabled.collectAsStateWithLifecycle()
     val workLabel by viewModel.workLabel.collectAsStateWithLifecycle()
+    val appearance by viewModel.appearance.collectAsStateWithLifecycle()
+    val shownIn by viewModel.shownIn.collectAsStateWithLifecycle()
     val haptic = LocalHapticFeedback.current
+
+    // 13.6, WM3: the modes a notification shows in, a row of its group (a device setting).
+    val showsInRow: @Composable (String) -> Unit = { key ->
+        ShowsInRow(
+            shown = shownIn[key] ?: NotificationModes.defaultFor(key),
+            appearance = appearance,
+            onChange = { viewModel.setShownIn(key, it) }
+        )
+    }
 
     // When set, holds the initial "HH:mm" and the callback to run on confirm.
     var timePicker by remember { mutableStateOf<Pair<String, (String) -> Unit>?>(null) }
@@ -87,6 +107,7 @@ fun RemindersScreen(
                         timePicker = checkInTime to { hhmm -> viewModel.setCheckInTime(hhmm) }
                     }
                 }
+                row { showsInRow(NotificationModes.CHECK_IN) }
             }
         }
 
@@ -108,6 +129,7 @@ fun RemindersScreen(
                         timePicker = vaultTime to { hhmm -> viewModel.setVaultTime(hhmm) }
                     }
                 }
+                row { showsInRow(NotificationModes.VAULT_REMINDER) }
             }
         }
 
@@ -154,6 +176,7 @@ fun RemindersScreen(
                     anchor = SettingsAnchors.REVIEWS
                 )
             }
+            if (reviewNotificationsEnabled) row { showsInRow(NotificationModes.REVIEWS) }
         }
 
         // --- Chores & habits reminder ---
@@ -200,7 +223,35 @@ fun RemindersScreen(
                         }
                     )
                 }
+                row { showsInRow(NotificationModes.CHORES) }
             }
+        }
+
+        // --- Focus done (12.14; per mode since 13.6, WM3) ---
+        SettingsGroup {
+            row {
+                SettingsRow(
+                    title = "Focus done",
+                    description = "The notification when a focus session runs to its end. Its XP is earned in every mode.",
+                    icon = Icons.Rounded.Timer,
+                    anchor = SettingsAnchors.FOCUS_DONE
+                )
+            }
+            row { showsInRow(NotificationModes.FOCUS_DONE) }
+        }
+
+        // --- "Still playing?" (13.1; per mode since 13.6, WM3) ---
+        SettingsGroup {
+            row {
+                SettingsRow(
+                    title = "Still playing?",
+                    description = "Three hours into a game session. Where it's hidden, it waits for a mode that shows " +
+                        "it, and the session runs on until you stop it.",
+                    icon = Icons.Rounded.SportsEsports,
+                    anchor = SettingsAnchors.STILL_PLAYING
+                )
+            }
+            row { showsInRow(NotificationModes.STILL_PLAYING) }
         }
     }
 
@@ -215,6 +266,18 @@ fun RemindersScreen(
             onDismiss = { timePicker = null }
         )
     }
+}
+
+/** The modes a notification shows in (13.6, WM3): a row of its group; the last mode on stays on. */
+@Composable
+private fun ShowsInRow(shown: Set<ContextMode>, appearance: ModeAppearance, onChange: (Set<ContextMode>) -> Unit) {
+    SettingsRow(
+        title = "Shows in",
+        icon = Icons.Rounded.Layers,
+        below = {
+            ShowsInButtons(shown = shown, appearance = appearance, onChange = onChange, modifier = Modifier.fillMaxWidth())
+        }
+    )
 }
 
 /** A reminder's time: a row of its group, the time at its end, a tap to change it. */
