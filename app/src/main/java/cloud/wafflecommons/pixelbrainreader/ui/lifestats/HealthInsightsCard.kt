@@ -27,6 +27,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import cloud.wafflecommons.pixelbrainreader.data.games.GamingInsights
 import cloud.wafflecommons.pixelbrainreader.data.health.HealthInsights
 import cloud.wafflecommons.pixelbrainreader.data.health.HealthInsightsRepository
 import cloud.wafflecommons.pixelbrainreader.data.system.AppClock
@@ -67,11 +68,16 @@ class HealthInsightsViewModel @Inject constructor(
 /**
  * How your measures move together over 90 days (L1, the owner's D10), each pair as a strength bar
  * (12.21, D8): its two icons, where ρ sits between −1 and +1, the words and N. Each pair shows
- * from 14 paired days, and the card says a correlation is not a cause.
+ * from 14 paired days, and the card says a correlation is not a cause. 13.6 (GV3): then sleep and
+ * mood on gaming days, from [gaming] (the Gaming card's instance), with what a gaming day is.
  */
 @Composable
-fun HealthInsightsCard(viewModel: HealthInsightsViewModel = hiltViewModel()) {
+fun HealthInsightsCard(
+    viewModel: HealthInsightsViewModel = hiltViewModel(),
+    gaming: GamingStatsViewModel = hiltViewModel()
+) {
     val insights by viewModel.insights.collectAsStateWithLifecycle()
+    val gamingInsights by gaming.insights.collectAsStateWithLifecycle()
     StatsCard(
         title = "Honest insights",
         icon = Icons.Rounded.Insights,
@@ -82,6 +88,14 @@ fun HealthInsightsCard(viewModel: HealthInsightsViewModel = hiltViewModel()) {
             null -> Text("Reading your days…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             else -> Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 list.forEach { InsightRow(it) }
+                if (gamingInsights.isNotEmpty()) {
+                    gamingInsights.forEach { GamingInsightRow(it) }
+                    Text(
+                        "Gaming day: ${GamingInsights.GAMING_MINUTES} min or more of play; other days: none. Sleep is the night after.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
         Text(

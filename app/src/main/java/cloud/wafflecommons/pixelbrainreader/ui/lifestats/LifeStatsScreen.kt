@@ -142,6 +142,8 @@ fun LifeStatsScreen(
                     item { MoodSummaryCard(uiState) }
                     item { CompletionRingsCard(uiState, globalCompletion) }
                     item { HabitsSummaryCard(uiState) }
+                    // 13.6 (GV3): last, after Habits (the owner's answer).
+                    item { GamingCard() }
                 }
             }
         }
