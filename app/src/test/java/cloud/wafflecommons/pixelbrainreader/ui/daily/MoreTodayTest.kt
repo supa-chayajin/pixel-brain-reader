@@ -38,7 +38,21 @@ class MoreTodayTest {
             echoes = 0, scraps = 0, hasIdeas = false, countdowns = 0, headlines = 7
         )
         assertEquals("7 headlines", withWatch)
-        assertEquals(DailySection.WATCH, DailySection.entries.last()) // added by an update: it arrives last, in the fold
+    }
+
+    @Test
+    fun `the days like this count in the fold they arrive in`() {
+        val one = moreTodaySummary(
+            fold = setOf(DailySection.DAYS_LIKE), moments = 0, tasks = 0, gratitude = 0,
+            echoes = 0, scraps = 0, hasIdeas = false, countdowns = 0, daysLike = 1
+        )
+        assertEquals("1 day like this", one)
+        val five = moreTodaySummary(
+            fold = setOf(DailySection.DAYS_LIKE, DailySection.WATCH), moments = 0, tasks = 0, gratitude = 0,
+            echoes = 0, scraps = 0, hasIdeas = false, countdowns = 0, headlines = 2, daysLike = 5
+        )
+        assertEquals("2 headlines · 5 days like this", five)
+        assertEquals(DailySection.DAYS_LIKE, DailySection.entries.last()) // added by an update: it arrives last, in the fold
     }
 
     @Test

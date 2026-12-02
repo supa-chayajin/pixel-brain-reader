@@ -1,6 +1,7 @@
 package cloud.wafflecommons.pixelbrainreader.data.model
 
 import cloud.wafflecommons.pixelbrainreader.data.model.DailySection.COUNTDOWNS
+import cloud.wafflecommons.pixelbrainreader.data.model.DailySection.DAYS_LIKE
 import cloud.wafflecommons.pixelbrainreader.data.model.DailySection.DUE
 import cloud.wafflecommons.pixelbrainreader.data.model.DailySection.WATCH
 import cloud.wafflecommons.pixelbrainreader.data.model.DailySection.ECHOES
@@ -45,14 +46,14 @@ class DailySectionTest {
         // Mantra is after Projects, Gratitude and Countdowns (folded): up swaps it with Timeline, the last shown block.
         val moved = DailySection.moved(default, shown, MANTRA, up = true)
         assertEquals(listOf(WEATHER, VITALS, TASKS, MANTRA, TIMELINE), moved.filter { it in shown })
-        assertEquals(listOf(PROJECTS, GRATITUDE, COUNTDOWNS, ECHOES, SECOND_BRAIN, SCRATCHPAD, DUE, WATCH), moved.filter { it !in shown })
+        assertEquals(listOf(PROJECTS, GRATITUDE, COUNTDOWNS, ECHOES, SECOND_BRAIN, SCRATCHPAD, DUE, WATCH, DAYS_LIKE), moved.filter { it !in shown })
     }
 
     @Test
     fun `folded blocks move among themselves`() {
         val shown = DailySection.DEFAULT_SHOWN
         val moved = DailySection.moved(default, shown, COUNTDOWNS, up = true)
-        assertEquals(listOf(PROJECTS, COUNTDOWNS, GRATITUDE, MANTRA, ECHOES, SECOND_BRAIN, SCRATCHPAD, DUE, WATCH), moved.filter { it !in shown })
+        assertEquals(listOf(PROJECTS, COUNTDOWNS, GRATITUDE, MANTRA, ECHOES, SECOND_BRAIN, SCRATCHPAD, DUE, WATCH, DAYS_LIKE), moved.filter { it !in shown })
         assertEquals(listOf(WEATHER, VITALS, TASKS, TIMELINE), moved.filter { it in shown })
     }
 
@@ -62,8 +63,8 @@ class DailySectionTest {
         assertEquals(default, DailySection.moved(default, shown, WEATHER, up = true))
         // Timeline is the last block on screen: the folded blocks after it don't count.
         assertEquals(default, DailySection.moved(default, shown, TIMELINE, up = false))
-        // The tech watch (12.12.0) is the last block of all by default.
-        assertEquals(default, DailySection.moved(default, shown, WATCH, up = false))
+        // Days like this (13.6) is the last block of all by default.
+        assertEquals(default, DailySection.moved(default, shown, DAYS_LIKE, up = false))
         // Projects (12.8.0) is the first folded block by default.
         assertEquals(default, DailySection.moved(default, shown, PROJECTS, up = true))
     }
@@ -89,6 +90,19 @@ class DailySectionTest {
     }
 
     @Test
+    fun `Days like this joins a saved order at its end and starts in the fold`() {
+        // 13.6 (SB4): the last entry, so an install from before it gets it last, folded.
+        assertEquals(DAYS_LIKE, DailySection.entries.last())
+        val saved = DailySection.toKeys(DailySection.entries - DAYS_LIKE)
+        assertEquals(DAYS_LIKE, DailySection.orderFromKeys(saved).last())
+        assertEquals(false, DAYS_LIKE in DailySection.fromKeys(setOf("weather", "tasks")))
+        assertEquals(false, DAYS_LIKE in DailySection.DEFAULT_SHOWN)
+        // The key is persisted: never renamed.
+        assertEquals("days_like", DAYS_LIKE.key)
+        assertEquals("Days like this", DAYS_LIKE.label)
+    }
+
+    @Test
     fun `the watch block is called Feeds and keeps its key`() {
         assertEquals("Feeds", WATCH.label)
         assertEquals("watch", WATCH.key)
@@ -109,13 +123,13 @@ class DailySectionTest {
 
         // A folded block moves among the folded ones only.
         val folded = DailySection.movedTo(default, shown, WATCH, 1)
-        assertEquals(listOf(PROJECTS, WATCH, GRATITUDE, COUNTDOWNS, MANTRA, ECHOES, SECOND_BRAIN, SCRATCHPAD, DUE), folded.filter { it !in shown })
+        assertEquals(listOf(PROJECTS, WATCH, GRATITUDE, COUNTDOWNS, MANTRA, ECHOES, SECOND_BRAIN, SCRATCHPAD, DUE, DAYS_LIKE), folded.filter { it !in shown })
         assertEquals(listOf(WEATHER, VITALS, TASKS, TIMELINE), folded.filter { it in shown })
 
         // Groups interleaved in the order: each group's slots are refilled in its new order.
         val mixed = DailySection.movedTo(default, shown + MANTRA, MANTRA, 1)
         assertEquals(
-            listOf(WEATHER, MANTRA, VITALS, TASKS, PROJECTS, GRATITUDE, COUNTDOWNS, TIMELINE, ECHOES, SECOND_BRAIN, SCRATCHPAD, DUE, WATCH),
+            listOf(WEATHER, MANTRA, VITALS, TASKS, PROJECTS, GRATITUDE, COUNTDOWNS, TIMELINE, ECHOES, SECOND_BRAIN, SCRATCHPAD, DUE, WATCH, DAYS_LIKE),
             mixed
         )
         // Where it already is: the same order.

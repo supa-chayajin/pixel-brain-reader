@@ -23,7 +23,10 @@ enum class DailySection(val key: String, val label: String, val description: Str
     DUE("due", "Due today", "Objective milestones, your @moi actions and the chores due today or overdue"),
     // 12.12.0, like DUE: it arrives in "More today" until the owner places it. 13.4.0 (F5): titled
     // Feeds like the tab, its key kept.
-    WATCH("watch", "Feeds", "The five newest unread headlines of the mode's feeds");
+    WATCH("watch", "Feeds", "The five newest unread headlines of the mode's feeds"),
+    // 13.6 (SB4): the past days most like today. Added by an update: last, so it joins a saved order at
+    // its end and stays in the fold until the owner places it.
+    DAYS_LIKE("days_like", "Days like this", "The five past days most like today, a tap opens the day");
 
     companion object {
         /** Shown by default: what a busy day needs at a glance. Everything else is in the fold. */

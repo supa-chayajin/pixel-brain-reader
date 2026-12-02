@@ -124,7 +124,9 @@ fun DailyNoteScreen(
     gamesViewModel: DailyGamesViewModel = hiltViewModel(),
     syncConflictViewModel: cloud.wafflecommons.pixelbrainreader.ui.sync.PendingConflictViewModel = hiltViewModel(),
     /** The tag book the vitals' top tags are read through, the Mood tab's look (13.5, MD15). */
-    moodLook: cloud.wafflecommons.pixelbrainreader.ui.mood.MoodLookViewModel = hiltViewModel()
+    moodLook: cloud.wafflecommons.pixelbrainreader.ui.mood.MoodLookViewModel = hiltViewModel(),
+    /** The past days most like today (13.6, SB4). */
+    daysLikeViewModel: DaysLikeViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val shownSections by layoutViewModel.shown.collectAsStateWithLifecycle()
@@ -159,6 +161,10 @@ fun DailyNoteScreen(
     // The feeds are about now: today's page only (13.4, F5: the five newest unread).
     val watch by watchViewModel.watch.collectAsStateWithLifecycle()
     val watchDaily = watch?.takeIf { it.first == state.date }?.second ?: DailyFeeds()
+    // Days like this (13.6, SB4): read each time Daily shows, so today's writing and mood count.
+    val daysLikeState by daysLikeViewModel.days.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { daysLikeViewModel.reload() }
+    val daysLike = daysLikeState?.takeIf { it.today == state.date }
     val visibility by modesViewModel.visibility.collectAsStateWithLifecycle()
     val countdowns by modesViewModel.countdowns.collectAsStateWithLifecycle()
     var showModeSheet by remember { mutableStateOf(false) }
@@ -538,6 +544,7 @@ fun DailyNoteScreen(
                             DailySection.DUE -> dueItems.isNotEmpty()
                             // Shown once the mode's feeds have headlines, all read included (it says so).
                             DailySection.WATCH -> watchDaily.hasFeeds && watchDaily.anyCached
+                            DailySection.DAYS_LIKE -> daysLike?.rows?.isNotEmpty() == true
                             else -> true
                         }
                     }
@@ -697,6 +704,21 @@ fun DailyNoteScreen(
                                     )
                                 }
                             }
+                            DailySection.DAYS_LIKE -> item(key = "days-like") {
+                                cloud.wafflecommons.pixelbrainreader.ui.utils.StaggeredEntry(index = index) {
+                                    val emojiSet by moodLook.emojiSet.collectAsStateWithLifecycle()
+                                    val moodWords by moodLook.words.collectAsStateWithLifecycle()
+                                    daysLike?.let { days ->
+                                        DaysLikeSection(
+                                            days = days,
+                                            emojiSet = emojiSet,
+                                            words = moodWords,
+                                            onOpenDay = onOpenNote,
+                                            modifier = Modifier.padding(bottom = 16.dp)
+                                        )
+                                    }
+                                }
+                            }
                             DailySection.SCRATCHPAD -> item(key = "scratchpad") {
                                 cloud.wafflecommons.pixelbrainreader.ui.utils.StaggeredEntry(index = index) {
                                     ScratchpadWidget(
@@ -766,7 +788,8 @@ fun DailyNoteScreen(
                                     projects = dailyProjects.size,
                                     due = dueItems.size,
                                     // 13.4: the unread headlines.
-                                    headlines = watchDaily.unread
+                                    headlines = watchDaily.unread,
+                                    daysLike = daysLike?.rows?.size ?: 0
                                 ),
                                 expanded = moreExpanded,
                                 onToggle = { layoutViewModel.setMoreExpanded(!moreExpanded) }
