@@ -79,7 +79,7 @@ class FocusRepository @Inject constructor(
         val visibility = modesRepository.currentVisibility()
         // Notifications per mode (13.6, WM3): Focus done shows in the modes ticked for it (not in Off
         // by default). The XP above is earned either way.
-        if (!preferences.notificationShows(NotificationModes.FOCUS_DONE, visibility.mode)) return
+        if (!preferences.notificationShows(NotificationModes.FOCUS_DONE, modesRepository.modeAtPostTime())) return
         val notes = edited(session)
         // An encrypted log needs the private journal unlocked (12.18, V3), which a notification can't ask for.
         val canLog = !visibility.muteWorkNotifications && !missionLogRepository.reloadSettings().encrypted

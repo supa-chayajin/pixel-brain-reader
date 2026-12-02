@@ -80,6 +80,7 @@ class GameSessionControllerTest {
     private val modes: ModesRepository = mockk {
         coEvery { currentConfig() } returns ModesConfig()
         coEvery { currentVisibility() } returns Visibility(mode = ContextMode.PERSONAL)
+        coEvery { modeAtPostTime() } returns ContextMode.PERSONAL
     }
     private val dashboard: DailyDashboardRepository = mockk(relaxed = true)
     private val pictureSource: GamePictureSource = mockk {

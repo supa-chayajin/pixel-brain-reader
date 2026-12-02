@@ -43,14 +43,14 @@ class ReviewNotifier @Inject constructor(
         if (!userPrefs.reviewNotifications.first()) return
         val week = ReviewWeek.fromPath(path) ?: return
         // Notifications per mode (13.6, WM3): the mode read from disk at post time.
-        if (!userPrefs.notificationShows(NotificationModes.REVIEWS, modesRepository.currentVisibility().mode)) return
+        if (!userPrefs.notificationShows(NotificationModes.REVIEWS, modesRepository.modeAtPostTime())) return
         NotificationHelper.postWeeklyReview(context, week.week)
     }
 
     suspend fun monthlyWritten(month: YearMonth, reports: List<WrittenReport>) {
         if (reports.isEmpty() || !userPrefs.reviewNotifications.first()) return
+        if (!userPrefs.notificationShows(NotificationModes.REVIEWS, modesRepository.modeAtPostTime())) return
         val visibility = modesRepository.currentVisibility()
-        if (!userPrefs.notificationShows(NotificationModes.REVIEWS, visibility.mode)) return
         if (ReviewNotifications.announceMonthly(reports, !visibility.muteWorkNotifications, visibility.workFolders.isNotEmpty())) {
             NotificationHelper.postMonthlyReports(context, month)
         }

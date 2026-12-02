@@ -428,9 +428,9 @@ class UserPreferencesRepository @Inject constructor(
         }
     }
 
-    /** For a poster, at post time: whether the notification [key] shows in [mode]. */
-    suspend fun notificationShows(key: String, mode: ContextMode): Boolean =
-        NotificationModes.shows(notificationModes.first(), key, mode)
+    /** For a poster, at post time: whether the notification [key] shows in [mode]; a mode not known (null) shows it. */
+    suspend fun notificationShows(key: String, mode: ContextMode?): Boolean =
+        mode == null || NotificationModes.shows(notificationModes.first(), key, mode)
 
     // --- Reminders (Phase 3) ---
     private val KEY_VAULT_REMINDER_ENABLED = booleanPreferencesKey("vault_reminder_enabled")

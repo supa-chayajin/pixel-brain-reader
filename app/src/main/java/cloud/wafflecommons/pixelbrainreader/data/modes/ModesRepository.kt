@@ -72,6 +72,10 @@ class ModesRepository @Inject constructor(
     private val _config = MutableStateFlow(ModesConfig())
     val config: StateFlow<ModesConfig> = _config.asStateFlow()
 
+    /** Whether [config] holds what this process read from (or wrote to) the vault, not the defaults. */
+    @Volatile
+    private var loadedFromDisk = false
+
     private val devicePrefs: Flow<Preferences> = context.modesStore.data.catch { e ->
         if (e is IOException) emit(emptyPreferences()) else throw e
     }
@@ -113,12 +117,18 @@ class ModesRepository @Inject constructor(
 
     /** Re-reads the configuration from the vault (at start and after every sync). */
     suspend fun reload() {
-        withContext(Dispatchers.IO) {
-            readFromDisk()?.let { _config.value = it }
+        val changed = withContext(Dispatchers.IO) {
+            val read = readFromDisk() ?: return@withContext false
+            val wasLoaded = loadedFromDisk
+            val differs = read != _config.value
+            _config.value = read
+            loadedFromDisk = true
+            wasLoaded && differs
         }
-        // A job waiting (or the one running) stays: replacing it here would cancel the job that
-        // started this very process.
-        scheduleWidgetModeRender(ExistingWorkPolicy.KEEP)
+        // The first read in a process keeps the job waiting (or the one running): replacing it
+        // here would cancel the job that started this very process. A configuration that changed
+        // since (a leave or a rule a sync pulled) moves it.
+        scheduleWidgetModeRender(if (changed) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP)
     }
 
     /**
@@ -155,6 +165,25 @@ class ModesRepository @Inject constructor(
     }
 
     /**
+     * For a notification's poster (13.6, WM3): the mode now, read from disk; null when it can't be
+     * known — the file is there but doesn't read and this process never read one (its defaults
+     * would say Work), or anything fails. Null means the notification shows.
+     */
+    suspend fun modeAtPostTime(): ContextMode? = try {
+        withContext(Dispatchers.IO) {
+            val cfg = readFromDisk()
+                ?: if (!loadedFromDisk && fileRepository.fileExists(PATH)) return@withContext null else _config.value
+            val prefs = devicePrefs.first()
+            compute(cfg, overrideOf(prefs), prefs[KEY_SCREEN_SHARE_SAFE] ?: false).mode
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "The mode at post time not read: ${e.javaClass.simpleName}")
+        null
+    }
+
+    /**
      * The calendar's leaves (E3): [events] replace the leaves the calendar made, typed ones untouched;
      * written only when something changed. True when it wrote.
      */
@@ -177,6 +206,7 @@ class ModesRepository @Inject constructor(
             val updated = transform(base)
             fileRepository.saveFileLocally(PATH, json.encodeToString(ModesConfig.serializer(), updated) + "\n")
             _config.value = updated
+            loadedFromDisk = true
             pushScheduler.requestPush()
             // The quick-actions widget shows the toolkit's name.
             if (updated.toolkitName != base.toolkitName) widgetUpdateManager.get().triggerUpdate()

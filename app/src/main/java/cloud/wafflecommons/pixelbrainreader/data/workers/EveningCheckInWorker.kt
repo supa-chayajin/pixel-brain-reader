@@ -36,7 +36,7 @@ class EveningCheckInWorker @AssistedInject constructor(
         try {
             // Notifications per mode (13.6, WM3): the mode read from disk at post time.
             if (userPrefs.eveningCheckInEnabled.first() &&
-                userPrefs.notificationShows(NotificationModes.CHECK_IN, modesRepository.currentVisibility().mode)
+                userPrefs.notificationShows(NotificationModes.CHECK_IN, modesRepository.modeAtPostTime())
             ) {
                 NotificationHelper.postCheckInMood(applicationContext, gamificationPreferences.moodEmojiSetFlow.first())
             }

@@ -126,6 +126,8 @@ class FocusSessionTest {
             NotificationModes.shows(emptyMap(), NotificationModes.FOCUS_DONE, secondArg())
         }
         coEvery { modesRepository.currentVisibility() } returns Visibility(mode = ContextMode.WORK)
+        // The poster's mode follows each test's visibility.
+        coEvery { modesRepository.modeAtPostTime() } coAnswers { modesRepository.currentVisibility().mode }
         coEvery { gitFileAges.history() } returns FileHistory(lastChanged = mapOf("30_Areas/Plan.md" to start + 10 * minute))
         coEvery { fileContentDao.getContent(any()) } returns "# Plan\n"
     }

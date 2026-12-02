@@ -44,7 +44,7 @@ class ChoresHabitsReminderWorker @AssistedInject constructor(
         try {
             // Notifications per mode (13.6, WM3): the mode read from disk at post time.
             if (userPrefs.choresReminderEnabled.first() &&
-                userPrefs.notificationShows(NotificationModes.CHORES, modesRepository.currentVisibility().mode)
+                userPrefs.notificationShows(NotificationModes.CHORES, modesRepository.modeAtPostTime())
             ) {
                 postReminderIfDue()
             }

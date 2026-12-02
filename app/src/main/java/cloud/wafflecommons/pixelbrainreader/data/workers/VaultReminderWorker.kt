@@ -37,7 +37,7 @@ class VaultReminderWorker @AssistedInject constructor(
         try {
             // Notifications per mode (13.6, WM3): the mode read from disk at post time.
             if (userPrefs.vaultReminderEnabled.first() &&
-                userPrefs.notificationShows(NotificationModes.VAULT_REMINDER, modesRepository.currentVisibility().mode)
+                userPrefs.notificationShows(NotificationModes.VAULT_REMINDER, modesRepository.modeAtPostTime())
             ) {
                 NotificationHelper.postVaultReminder(applicationContext)
             }

@@ -473,7 +473,7 @@ class GameSessionController @Inject constructor(
      * Reminders, every mode by default). A failure reads as shown: the guard works as before.
      */
     private suspend fun stillPlayingShows(): Boolean = try {
-        preferences.notificationShows(NotificationModes.STILL_PLAYING, modesRepository.currentVisibility().mode)
+        preferences.notificationShows(NotificationModes.STILL_PLAYING, modesRepository.modeAtPostTime())
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {
