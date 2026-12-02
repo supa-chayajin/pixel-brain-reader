@@ -26,23 +26,26 @@ needs tools this Mac lacks, and its gate is a measurement on the Fold.
   - New build, New boss, New quest and New guide fill in the vault's templates (`T_Build`, `T_Boss`,
     `T_Quest`, `T_Guide` in `99_System/Templates`, else a built-in shape) into that subfolder. A note
     is never overwritten.
-  - A pinned build (`game_build`) shows on the session's notification and on the Now playing card.
+  - Each build on the card has a pin. The pinned build (`game_build`) shows on the session's
+    notification and on the Games tab's Now playing card.
 - **Gaming in the stats (GV3):**
   - A Gaming card, last in Life Stats: hours this week and this month, 12 weekly bars, the top 3
     games, and the trophies and achievements earned.
   - Honest insights compares sleep the night after and the day's mood on gaming days (30 minutes of
-    play or more) with days without play, under the usual rules (nothing below 14 paired days).
+    play or more) with days without play, under the usual rules (nothing below 14 paired days), and
+    only with at least 7 gaming days and 7 days without play.
   - A `## 🎮 Jeux` section in the weekly note, after sleep, and at the end of the personal monthly
     report.
 - **A Now playing widget (GV4),** from 2×2 to 4×2. While a session runs: its cover, "Since 21:05",
   Stop, and Keep playing when asked. Otherwise the game played last, its hours and Start. The cover
   comes from the phone's cache only.
-- **"Started earlier" (GV5):** for 15 minutes after a session starts at once (from the app or the
-  tile), its notification offers to move the start 10, 20 or 30 minutes back.
+- **"Started earlier" (GV5):** for 15 minutes after a session starts at once (from the app, the
+  tile or the widget), its notification offers to move the start 10, 20 or 30 minutes back.
 - **Days like this (SB4):**
-  - A Daily block lists the 5 past days most like today: the date, the mood and one line. A tap opens
-    that day's note. It arrives in the "More today" fold, and computes nothing and loads no model
-    until it shows.
+  - A Daily block lists up to 5 past days most like today: the date, the mood and one line. A tap
+    opens that day's note. Only days close enough count, so fewer may show. The block stays hidden
+    until today has a check-in, a written line or a game, and while no day is close enough. It
+    arrives in the "More today" fold, and computes nothing and loads no model until it shows.
   - A daily note in the reader lists the days like it, after its text. A tap opens that day's note,
     so you can hop from day to day.
   - Chat answers "days like today", in French or English, from those days.
@@ -59,28 +62,32 @@ needs tools this Mac lacks, and its gate is a measurement on the Fold.
   - The note, `Security watch/<yyyy>-W<ww>.md` in the first work folder (the inbox without work
     folders), is in French: each advisory linked to osv.dev, its severity, and the affected and fixed
     versions.
-  - Its notification shows in Work mode only, when something was found. The work report counts the
-    advisories.
+  - Its notification shows in Work mode only, when an advisory was found or a package couldn't be
+    checked. The work report counts the advisories.
 - **Widgets per mode (WM2):** Settings › Navigation › Widgets chooses the modes each widget shows
-  in. A hidden widget shows the mode's emblem and name and no data; a tap opens the app. Widgets
-  follow the mode whether the app is open or closed.
+  in, except the Toolkit widget, which still shows in Work mode only. A hidden widget shows the
+  mode's emblem and name and no data; a tap opens the app. Widgets follow the mode whether the app
+  is open or closed.
 - **Notifications per mode (WM3):** Settings › Reminders gains "Shows in" buttons for the evening
   check-in, the private vault reminder, chores & habits, the reviews, Focus done and "Still
   playing?". Focus done shows in Work and Personal by default. A hidden "Still playing?" isn't asked,
   and the session runs on.
 - **Changed files (WM4):** Settings › Vault & device › Changed files lists what isn't on GitHub yet.
-  Each file shows its diff and when it was saved. Push now sends them; the page itself makes no
-  network call.
+  Each file shows when it was saved, and a tap shows a text file's diff (up to 256 KB). An encrypted
+  note only says it changed; a work file outside Work mode, or any file while the screen is shared,
+  shows only its path. Push now sends them; the page itself makes no network call.
 - **Older history (SM1):** Settings › Health Connect can allow Health Connect's older history
   (`READ_HEALTH_DATA_HISTORY`, approved by the owner) where the phone offers it. The row says why
-  when it can't.
+  when it can't. Connecting Health Connect asks for it too. Declining it, or the recovery figures,
+  still connects: the page says "Connected, without some permissions" and reads today's figures at
+  once.
 
 ### Changed
 
 - **Dropped images are resized (SM4):** an image dropped on a note becomes a JPEG at quality 85,
-  at most 1,600 px on its longest side. An image with transparency stays a PNG. The original bytes
-  are kept when the result isn't at least 10 % smaller, and for GIFs, animations, small files and
-  vector images.
+  at most 1,600 px on its longest side. An image with transparency becomes a PNG instead, resized
+  the same way. The original bytes are kept when the result isn't at least 10 % smaller, and for
+  GIFs, animations, small files and vector images.
 - **The Mode tile shows each mode's chosen icon (SM5).**
 - **Health Connect is read on screen only (SM1):** with the app in the background, the readers use
   the vault's health files.
