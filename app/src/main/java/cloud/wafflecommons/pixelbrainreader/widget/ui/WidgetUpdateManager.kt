@@ -35,7 +35,8 @@ class WidgetUpdateManager @Inject constructor(
             ProjectsWidget(),
             QuickActionsWidget(),
             EchoWidget(),
-            ToolkitWidget()
+            ToolkitWidget(),
+            NowPlayingWidget()
         )
 
     /**

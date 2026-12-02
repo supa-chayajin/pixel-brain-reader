@@ -23,6 +23,8 @@
     <string name="widget_chores_desc">Chores due today — mark them done and earn XP.</string>
     <string name="widget_quickactions_label">Quick Actions</string>
     <string name="widget_quickactions_desc">Capture, journal, mood, habits, chores and search — one tap away.</string>
+    <string name="widget_now_playing_label">Now playing</string>
+    <string name="widget_now_playing_desc">The game being played, with Stop, or the last one played, with Start.</string>
 
     <!-- Launcher shortcuts (long-press the app icon) -->
     <string name="shortcut_capture_short">Capture</string>
