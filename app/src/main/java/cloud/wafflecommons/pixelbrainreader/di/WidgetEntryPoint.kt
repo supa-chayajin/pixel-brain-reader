@@ -57,4 +57,8 @@ interface WidgetEntryPoint {
     fun missionLogRepository(): cloud.wafflecommons.pixelbrainreader.data.work.MissionLogRepository
     fun dailyDashboardDao(): cloud.wafflecommons.pixelbrainreader.data.local.dao.DailyDashboardDao
     fun loadRecoveryRepository(): cloud.wafflecommons.pixelbrainreader.data.work.LoadRecoveryRepository
+
+    /** The Now playing widget (13.6, GV4): what it shows, and its Stop / Keep playing / Start. */
+    fun nowPlayingReader(): cloud.wafflecommons.pixelbrainreader.data.games.NowPlayingReader
+    fun gameSessionController(): cloud.wafflecommons.pixelbrainreader.data.games.GameSessionController
 }
