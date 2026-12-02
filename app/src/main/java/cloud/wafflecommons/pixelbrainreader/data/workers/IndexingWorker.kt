@@ -20,6 +20,9 @@ import cloud.wafflecommons.pixelbrainreader.data.ai.PassageCodec
 import cloud.wafflecommons.pixelbrainreader.data.ai.RoomPassageStore
 import cloud.wafflecommons.pixelbrainreader.data.ai.RunBudget
 import cloud.wafflecommons.pixelbrainreader.data.ai.VectorSearchEngine
+import cloud.wafflecommons.pixelbrainreader.data.days.DayFactsReader
+import cloud.wafflecommons.pixelbrainreader.data.days.DayIndexer
+import cloud.wafflecommons.pixelbrainreader.data.days.RoomDayVectorStore
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.local.AppDatabase
 import cloud.wafflecommons.pixelbrainreader.data.local.dao.EmbeddingDao
@@ -60,6 +63,9 @@ import java.io.File
  *   smallest first; a passage the model rejects is left out instead of retried on every run.
  * - **Loads the model only when a passage needs it**: a run that only reuses never starts it.
  *
+ * After the notes, in the same budget: the past days' vectors for Days like this (13.6, SB4,
+ * [DayIndexer]), kept apart from the notes' embeddings so no note search ever reads a day.
+ *
  * No mood/habit/chore reconcile — that's handled elsewhere (PixelBrainApplication.runStartupReconcile
  * + SyncOrchestrator Phase 4).
  */
@@ -74,7 +80,9 @@ class IndexingWorker @AssistedInject constructor(
     private val database: AppDatabase,
     private val userPrefs: UserPreferencesRepository,
     private val cryptoManager: CryptoManager,
-    private val privateVaultSession: PrivateVaultSession
+    private val privateVaultSession: PrivateVaultSession,
+    private val dayFactsReader: DayFactsReader,
+    private val dayVectorStore: RoomDayVectorStore
 ) : CoroutineWorker(appContext, workerParams) {
 
     /** What a run did: the progress Settings shows and the summary the log keeps (counts only, no paths). */
@@ -114,7 +122,8 @@ class IndexingWorker @AssistedInject constructor(
 
             val candidates = findCandidates()
             if (candidates.isEmpty()) {
-                Log.d(TAG, "No embeddable candidates — nothing to do, model not loaded.")
+                Log.d(TAG, "No embeddable candidates — only the days, if any changed.")
+                if (!indexDays(budget)) return@withContext handOver(Tally(0))
                 userPrefs.setLastIndexTime(startTime)
                 return@withContext Result.success()
             }
@@ -133,6 +142,7 @@ class IndexingWorker @AssistedInject constructor(
                 tally.notesDone++
                 reportProgress(tally)
             }
+            if (!indexDays(budget)) return@withContext handOver(tally)
 
             userPrefs.setLastIndexTime(startTime)
             Log.i(TAG, "IndexingWorker done: ${tally.summary()}")
@@ -230,6 +240,27 @@ class IndexingWorker @AssistedInject constructor(
             tally.failedNotes++
             null
         }
+    }
+
+    /**
+     * Days like this (13.6, SB4): the past days' vectors, after the notes and in the same budget.
+     * False when the run's time is spent (a new run carries on). Any failure but the model's leaves
+     * the days for the next run, the notes' result standing. Logs carry counts only.
+     */
+    private suspend fun indexDays(budget: RunBudget): Boolean = try {
+        val days = DayIndexer(dayFactsReader, dayVectorStore, vectorSearchEngine::embed)
+            .run(java.time.LocalDate.now(), budget)
+        if (days.embedded > 0 || days.removed > 0) {
+            Log.i(TAG, "Days like this: ${days.embedded} day vector(s) embedded, ${days.removed} removed, ${days.days} day(s)")
+        }
+        !days.stopped
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: EmbedderUnavailableException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "Days like this left for the next run: ${e.javaClass.simpleName}")
+        true
     }
 
     /** Time's up: a new run under the same unique name picks up where this one stops. */
