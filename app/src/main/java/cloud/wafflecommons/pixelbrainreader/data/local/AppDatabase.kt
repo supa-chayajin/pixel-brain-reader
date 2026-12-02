@@ -39,9 +39,10 @@ import cloud.wafflecommons.pixelbrainreader.data.local.entity.ChoreEntity
         cloud.wafflecommons.pixelbrainreader.data.local.entity.GratitudeEntity::class, // RFC-009
         cloud.wafflecommons.pixelbrainreader.data.local.entity.HomeRoomEntity::class, // V4.6.1 Home Config
         ChoreEntity::class, // V4.6 Home OS
-        cloud.wafflecommons.pixelbrainreader.data.local.entity.ChatMessageEntity::class // Nano chat memory (RAG + CREATIVE)
+        cloud.wafflecommons.pixelbrainreader.data.local.entity.ChatMessageEntity::class, // Nano chat memory (RAG + CREATIVE)
+        cloud.wafflecommons.pixelbrainreader.data.local.entity.DayVectorEntity::class // 13.6 Days like this
     ],
-    version = 34, // a check-in's own row: moods keyed by date + entry (MIGRATION_33_34)
+    version = 35, // the past days' vectors for Days like this (MIGRATION_34_35)
     exportSchema = false
 )
 @androidx.room.TypeConverters(RoomTypeConverters::class)
@@ -63,6 +64,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun choreDao(): ChoreDao
     abstract fun homeRoomDao(): cloud.wafflecommons.pixelbrainreader.data.local.dao.HomeRoomDao
     abstract fun chatDao(): cloud.wafflecommons.pixelbrainreader.data.local.dao.ChatDao
+    abstract fun dayVectorDao(): cloud.wafflecommons.pixelbrainreader.data.local.dao.DayVectorDao
 
     companion object {
         /**
@@ -99,6 +101,21 @@ abstract class AppDatabase : RoomDatabase() {
                         "PRIMARY KEY(`date`, `entryKey`))"
                 )
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_moods_date` ON `moods` (`date`)")
+            }
+        }
+
+        /**
+         * 34 → 35 (13.6, SB4): the past days' vectors for Days like this, a table of their own. Added in
+         * place: the chat history and the notes' vectors stay; the new table starts empty and the next
+         * indexing run fills it.
+         */
+        val MIGRATION_34_35 = object : Migration(34, 35) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `day_vectors` (`day` TEXT NOT NULL, `variant` INTEGER NOT NULL, " +
+                        "`vector` TEXT NOT NULL, `signature` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`day`, `variant`))"
+                )
             }
         }
     }

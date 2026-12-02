@@ -40,13 +40,14 @@ class MoodMigrationTest {
     }
 
     @Test
-    fun `the database registers every in-place migration and is at version 34`() {
+    fun `the database registers every in-place migration and is at version 35`() {
         val database = File(sourceRoot, "data/local/AppDatabase.kt").readText()
         val module = File(sourceRoot, "di/DatabaseModule.kt").readText()
 
-        assertTrue("AppDatabase is at version 34", database.contains("version = 34,"))
+        // 13.6 (SB4): 34 → 35 adds the day vectors' table (DayVectorMigrationTest).
+        assertTrue("AppDatabase is at version 35", database.contains("version = 35,"))
         val migrations = Regex("val (MIGRATION_[0-9]+_[0-9]+) = object : Migration").findAll(database).map { it.groupValues[1] }.toList()
-        assertEquals(listOf("MIGRATION_31_32", "MIGRATION_32_33", "MIGRATION_33_34"), migrations)
+        assertEquals(listOf("MIGRATION_31_32", "MIGRATION_32_33", "MIGRATION_33_34", "MIGRATION_34_35"), migrations)
         // Each one registered, before the destructive fallback: the chat history and the vectors stay.
         val registered = module.substringAfter(".addMigrations(").substringBefore(")")
         migrations.forEach { assertTrue("$it is registered", registered.contains("AppDatabase.$it")) }

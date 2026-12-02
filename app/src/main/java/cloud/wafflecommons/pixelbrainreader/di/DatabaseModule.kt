@@ -24,7 +24,7 @@ object DatabaseModule {
             "pixel_brain_db"
         )
         // .openHelperFactory(...) // Logic for SQLCipher Phase A
-        .addMigrations(AppDatabase.MIGRATION_31_32, AppDatabase.MIGRATION_32_33, AppDatabase.MIGRATION_33_34) // keeps the chat history and the vectors
+        .addMigrations(AppDatabase.MIGRATION_31_32, AppDatabase.MIGRATION_32_33, AppDatabase.MIGRATION_33_34, AppDatabase.MIGRATION_34_35) // keeps the chat history and the vectors
         .fallbackToDestructiveMigration(dropAllTables = true) // Default for development, Refined for Prod
         .build()
     }
@@ -129,5 +129,11 @@ object DatabaseModule {
     @Singleton
     fun provideChatDao(database: AppDatabase): cloud.wafflecommons.pixelbrainreader.data.local.dao.ChatDao {
         return database.chatDao()
+    }
+
+    @Provides
+    @Singleton
+    fun provideDayVectorDao(database: AppDatabase): cloud.wafflecommons.pixelbrainreader.data.local.dao.DayVectorDao {
+        return database.dayVectorDao()
     }
 }
