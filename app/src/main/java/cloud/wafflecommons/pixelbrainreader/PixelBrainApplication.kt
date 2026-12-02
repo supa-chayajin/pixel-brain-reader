@@ -19,6 +19,7 @@ import cloud.wafflecommons.pixelbrainreader.data.sync.SyncOrchestrator
 import cloud.wafflecommons.pixelbrainreader.data.system.AppClock
 import cloud.wafflecommons.pixelbrainreader.data.workers.DailyExportWorker
 import cloud.wafflecommons.pixelbrainreader.data.workers.DailyWorkScheduler
+import cloud.wafflecommons.pixelbrainreader.data.workers.SecurityWatchWorker
 import cloud.wafflecommons.pixelbrainreader.widget.ui.WidgetUpdateManager
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CancellationException
@@ -87,6 +88,7 @@ class PixelBrainApplication : Application(), Configuration.Provider {
         appScope.launch { safely("Foreground refresher") { foregroundRefresher.get().start() } }
         if (!VaultWriteGate.readOnly) scheduleDailyBurnWork()
         if (!VaultWriteGate.readOnly) scheduleGamesSync()
+        scheduleSecurityWatch()
         cancelLegacyGoogleOutboxWorkers()
         // Hydrate the gamification profile from disk first thing so the level/XP shown across the
         // app (and the mutation baseline) is the real saved state from the first frame.
@@ -198,6 +200,23 @@ class PixelBrainApplication : Application(), Configuration.Provider {
     /** The Games sync's two daily slots (12.17; 13.3: PlayStation and Xbox), kept while either console is connected. */
     private fun scheduleGamesSync() {
         appScope.launch { safely("Games sync scheduling") { gamesSyncScheduler.get().update() } }
+    }
+
+    /**
+     * The security watch (13.6, WM1), pinned each day like the burn (KEEP-based). A read-only device
+     * runs no job: one left from before the switch goes.
+     */
+    private fun scheduleSecurityWatch() {
+        appScope.launch {
+            safely("Security watch scheduling") {
+                val workManager = WorkManager.getInstance(this@PixelBrainApplication)
+                if (VaultWriteGate.readOnly) {
+                    workManager.cancelUniqueWork(SecurityWatchWorker.UNIQUE_WORK_NAME)
+                } else {
+                    SecurityWatchWorker.ensureScheduled(workManager)
+                }
+            }
+        }
     }
 
     /**

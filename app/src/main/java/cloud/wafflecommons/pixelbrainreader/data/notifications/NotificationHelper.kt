@@ -44,6 +44,7 @@ object NotificationHelper {
     private const val NOTIF_CHECKIN = 2005
     private const val NOTIF_WEEKLY_REVIEW = 2006
     private const val NOTIF_MONTHLY_REPORTS = 2007
+    private const val NOTIF_SECURITY_WATCH = 2008
     /** One per meeting: this base plus a hash of the entry, so two meetings never replace each other. */
     private const val NOTIF_MEETING_BASE = 2100
     private const val NOTIF_ONE_ON_ONE_BASE = 4200
@@ -147,6 +148,23 @@ object NotificationHelper {
             text = "Drafts from your log, projects and objectives, to check before you use them."
         ).setContentIntent(activityPending(context, 6, WidgetNav.openIntent(context, WidgetNav.SCREEN_MONTHLY_REPORT)))
         notify(context, NOTIF_MONTHLY_REPORTS, builder)
+    }
+
+    /**
+     * The week's security watch is written (13.6, WM1): Work mode only, on the work channel; opens
+     * the note. Counts only: never a package or an advisory in the notification.
+     */
+    fun postSecurityWatch(context: Context, week: Int, advisories: Int, packages: Int, unchecked: Int) {
+        ensureChannels(context)
+        val found = when (advisories) {
+            0 -> "No advisory"
+            1 -> "1 advisory"
+            else -> "$advisories advisories"
+        } + " for " + if (packages == 1) "1 package" else "$packages packages"
+        val text = if (unchecked > 0) "$found; $unchecked couldn't be checked." else "$found."
+        val builder = baseBuilder(context, CHANNEL_WORK, title = "Security watch: week $week", text = text)
+            .setContentIntent(activityPending(context, 7, WidgetNav.openIntent(context, WidgetNav.SCREEN_SECURITY_WATCH)))
+        notify(context, NOTIF_SECURITY_WATCH, builder)
     }
 
     /** Deep-links to [PrivateJournalActivity]. */

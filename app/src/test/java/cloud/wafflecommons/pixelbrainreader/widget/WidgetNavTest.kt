@@ -32,6 +32,9 @@ class WidgetNavTest {
     fun `a review notification opens a fixed route, never a path`() {
         assertEquals("review_note/weekly", WidgetNav.screenToRoute(WidgetNav.SCREEN_WEEKLY_REVIEW))
         assertEquals("review_note/monthly", WidgetNav.screenToRoute(WidgetNav.SCREEN_MONTHLY_REPORT))
+        // 13.6 (WM1): the security watch's week note, found by the app too.
+        assertEquals("review_note/security", WidgetNav.screenToRoute(WidgetNav.SCREEN_SECURITY_WATCH))
+        assertEquals("review_note/security", WidgetNav.screenToRoute(WidgetNav.SCREEN_SECURITY_WATCH, "20_Projects/x.md"))
         // A parameter is ignored: the app finds the note itself.
         assertEquals("review_note/weekly", WidgetNav.screenToRoute(WidgetNav.SCREEN_WEEKLY_REVIEW, "3f0c1d2e-4b5a-4c6d-8e7f-901234567890"))
         assertNull(WidgetNav.screenToRoute("review_note/../settings"))

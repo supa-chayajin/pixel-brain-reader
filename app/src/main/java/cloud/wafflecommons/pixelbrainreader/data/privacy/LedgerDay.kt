@@ -22,6 +22,8 @@ enum class NetPurpose(val key: String, val label: String) {
     GAME_PICTURES("game_pictures", "Game pictures"),
     /** 13.4 (F7): the feeds' thumbnails, from any public https host, through the feeds' image loader only. */
     FEED_PICTURES("feed_pictures", "Feed pictures"),
+    /** 13.6 (WM1): the security watch's weekly osv.dev queries, one per package of the watchlist. */
+    SECURITY_WATCH("security_watch", "Security watch"),
     OTHER("other", "Other");
 
     companion object {

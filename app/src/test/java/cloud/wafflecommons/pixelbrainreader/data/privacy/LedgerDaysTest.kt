@@ -108,6 +108,20 @@ class LedgerDaysTest {
     }
 
     @Test
+    fun `the security watch purpose reads back from its key (13_6, WM1)`() {
+        assertEquals(NetPurpose.SECURITY_WATCH, NetPurpose.of("security_watch"))
+        assertEquals("security_watch", NetPurpose.SECURITY_WATCH.key)
+        assertEquals("Security watch", NetPurpose.SECURITY_WATCH.label)
+        // Right after the feeds' pictures and before Other, which stays last; the keys stay unique.
+        assertEquals(NetPurpose.FEED_PICTURES.ordinal + 1, NetPurpose.SECURITY_WATCH.ordinal)
+        assertEquals(NetPurpose.OTHER, NetPurpose.entries.last())
+        assertEquals(NetPurpose.entries.size, NetPurpose.entries.map { it.key }.toSet().size)
+        // osv.dev's queries list under their own purpose.
+        val day = LedgerDays.add(empty, "api.osv.example", NetPurpose.SECURITY_WATCH, 600, 4_000)
+        assertEquals(listOf(NetPurpose.SECURITY_WATCH), LedgerDays.byHost(day).first().purposes)
+    }
+
+    @Test
     fun `the feed pictures purpose reads back from its key`() {
         assertEquals(NetPurpose.FEED_PICTURES, NetPurpose.of("feed_pictures"))
         assertEquals("feed_pictures", NetPurpose.FEED_PICTURES.key)

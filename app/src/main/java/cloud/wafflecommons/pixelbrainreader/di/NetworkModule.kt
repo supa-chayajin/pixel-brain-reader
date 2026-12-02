@@ -1,6 +1,8 @@
 package cloud.wafflecommons.pixelbrainreader.di
 
 import cloud.wafflecommons.pixelbrainreader.BuildConfig
+import cloud.wafflecommons.pixelbrainreader.data.securitywatch.OkHttpOsvTransport
+import cloud.wafflecommons.pixelbrainreader.data.securitywatch.OsvClient
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -73,4 +75,9 @@ object NetworkModule {
     fun provideGitHubDeviceAuthService(@javax.inject.Named("GitHubAuthRetrofit") retrofit: Retrofit): cloud.wafflecommons.pixelbrainreader.data.auth.GitHubDeviceAuthService {
         return retrofit.create(cloud.wafflecommons.pixelbrainreader.data.auth.GitHubDeviceAuthService::class.java)
     }
+
+    /** The security watch's osv.dev client (13.6, WM1): its own OkHttp client, in the privacy ledger. */
+    @Provides
+    @Singleton
+    fun provideOsvClient(): OsvClient = OsvClient(OkHttpOsvTransport())
 }
