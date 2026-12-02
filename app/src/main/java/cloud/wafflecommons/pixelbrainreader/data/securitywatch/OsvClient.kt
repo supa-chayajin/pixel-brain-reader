@@ -1,5 +1,6 @@
 package cloud.wafflecommons.pixelbrainreader.data.securitywatch
 
+import cloud.wafflecommons.pixelbrainreader.data.ai.RunBudget
 import cloud.wafflecommons.pixelbrainreader.data.privacy.NetPurpose
 import cloud.wafflecommons.pixelbrainreader.data.privacy.PrivacyLedger
 import kotlinx.coroutines.CancellationException
@@ -64,12 +65,18 @@ class OkHttpOsvTransport : OsvTransport {
  */
 class OsvClient(private val transport: OsvTransport) {
 
-    suspend fun query(pkg: WatchedPackage): PackageResult {
+    /**
+     * [budget]: the run's time, checked before each page after the first; spent, the package is a
+     * [PackageResult.Failed] worth another try (a partial answer is never kept, as when a later page fails).
+     */
+    suspend fun query(pkg: WatchedPackage, budget: RunBudget? = null): PackageResult {
         val advisories = LinkedHashMap<String, Advisory>()
         var skipped = 0
         var token: String? = null
+        val sent = HashSet<String>()
         var pages = 0
         while (true) {
+            if (pages > 0 && budget?.exhausted() == true) return PackageResult.Failed(pkg, transient = true)
             val response = try {
                 transport.post(OsvAdvisories.QUERY_URL, OsvAdvisories.body(pkg, token))
             } catch (e: CancellationException) {
@@ -91,7 +98,10 @@ class OsvClient(private val transport: OsvTransport) {
                 if (advisory == null) skipped++ else advisories.putIfAbsent(advisory.id, advisory)
             }
             pages++
-            token = page.nextPageToken ?: break
+            val next = page.nextPageToken ?: break
+            // A page that names one already asked for has nothing new: the answer is complete.
+            if (!sent.add(next)) break
+            token = next
             if (pages >= OsvAdvisories.MAX_PAGES) return found(pkg, advisories.values, skipped, truncated = true)
         }
         return found(pkg, advisories.values, skipped, truncated = false)

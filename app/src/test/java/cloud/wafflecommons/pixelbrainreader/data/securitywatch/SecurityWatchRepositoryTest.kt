@@ -1,5 +1,6 @@
 package cloud.wafflecommons.pixelbrainreader.data.securitywatch
 
+import cloud.wafflecommons.pixelbrainreader.data.ai.RunBudget
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesConfig
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
@@ -124,6 +125,44 @@ class SecurityWatchRepositoryTest {
 
         assertEquals(2, outcome.unchecked)
         assertTrue(content.captured.contains("## Non vérifiés"))
+    }
+
+    @Test
+    fun `a run past its time keeps what answered and lists the packages not asked`() = runTest {
+        var clock = 0L
+        repository.newBudget = { RunBudget(SecurityWatchRepository.RUN_BUDGET_MS) { clock } }
+        coEvery { noteRepository.getNoteContent(SecurityWatchlist.PATH) } returns watchlist + "Maven: org.example:widget 1.4.2\n"
+        // Each answer takes four minutes: the third package is past the run's time.
+        answer = {
+            clock += 4 * 60_000L
+            OsvHttpResponse(200, "{}")
+        }
+        val content = slot<String>()
+        coEvery { draftWriter.write(notePath, capture(content)) } answers { firstArg() }
+
+        val outcome = repository.writeDue(monday) as SecurityWatchOutcome.Written
+
+        assertEquals(2, calls)
+        assertEquals(3, outcome.packages)
+        assertEquals(1, outcome.unchecked)
+        assertTrue(content.captured.contains("## Non vérifiés\n\n- Maven : `org.example:widget` `1.4.2` — osv.dev n'a pas répondu"))
+    }
+
+    @Test
+    fun `a run whose time ran out before anything answered is tried again later`() = runTest {
+        var clock = 0L
+        repository.newBudget = { RunBudget(SecurityWatchRepository.RUN_BUDGET_MS) { clock } }
+        // The first package's first page takes the whole run: its partial answer isn't kept.
+        answer = {
+            clock += 8 * 60_000L
+            OsvHttpResponse(200, """{"vulns":[{"id":"GHSA-aaaa-bbbb-cccc"}],"next_page_token":"p2"}""")
+        }
+
+        assertEquals(SecurityWatchOutcome.Retry, repository.writeDue(monday))
+
+        assertEquals(1, calls)
+        coVerify(exactly = 0) { draftWriter.write(any(), any()) }
+        coVerify(exactly = 0) { userPrefs.setSecurityWatchWritten(any()) }
     }
 
     @Test

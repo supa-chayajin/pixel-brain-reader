@@ -1,6 +1,7 @@
 package cloud.wafflecommons.pixelbrainreader.data.securitywatch
 
 import android.util.Log
+import cloud.wafflecommons.pixelbrainreader.data.ai.RunBudget
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.FileRepository
@@ -54,7 +55,13 @@ class SecurityWatchRepository @Inject constructor(
         val watchlist = SecurityWatchlist.parse(text)
         if (watchlist.packages.isEmpty()) return@withContext SecurityWatchOutcome.NotDue
 
-        val run = SecurityWatchRun(watchlist, watchlist.packages.map { client.query(it) })
+        // A run ends before the system's 10-minute limit: what answered is kept, the packages not
+        // asked are failures worth another try (the note lists them under "Non vérifiés").
+        val budget = newBudget()
+        val results = watchlist.packages.map { pkg ->
+            if (budget.exhausted()) PackageResult.Failed(pkg, transient = true) else client.query(pkg, budget)
+        }
+        val run = SecurityWatchRun(watchlist, results)
         if (run.worthRetrying) {
             Log.i(TAG, "Security watch for ${week.key}: no answer from osv.dev, tried again later")
             return@withContext SecurityWatchOutcome.Retry
@@ -73,7 +80,13 @@ class SecurityWatchRepository @Inject constructor(
         return true
     }
 
-    private companion object {
-        const val TAG = "SecurityWatch"
+    /** A run's time, checked before each package and page; a test's clock replaces it. */
+    internal var newBudget: () -> RunBudget = { RunBudget(RUN_BUDGET_MS) }
+
+    companion object {
+        private const val TAG = "SecurityWatch"
+
+        /** A run's time: under the system's 10-minute limit with one slow call (60 s at most) still going. */
+        const val RUN_BUDGET_MS = 7 * 60_000L
     }
 }

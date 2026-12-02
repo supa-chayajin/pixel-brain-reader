@@ -1,5 +1,6 @@
 package cloud.wafflecommons.pixelbrainreader.data.securitywatch
 
+import cloud.wafflecommons.pixelbrainreader.data.ai.RunBudget
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -84,6 +85,37 @@ class OsvClientTest {
         assertEquals(OsvAdvisories.MAX_PAGES, transport.sent.size)
         assertEquals(OsvAdvisories.MAX_PAGES, result.advisories.size)
         assertTrue(result.truncated)
+    }
+
+    @Test
+    fun `a page token already asked for ends the answer, complete`() = runTest {
+        val same = ok("""{"vulns":[${vuln("CVE-2026-1", "2026-01-01T00:00:00Z")}],"next_page_token":"again"}""")
+        val transport = FakeTransport(List(OsvAdvisories.MAX_PAGES) { same })
+
+        val result = OsvClient(transport).query(tool) as PackageResult.Found
+
+        assertEquals(2, transport.sent.size)
+        assertEquals(listOf("CVE-2026-1"), result.advisories.map { it.id })
+        assertFalse(result.truncated)
+    }
+
+    @Test
+    fun `a page asked past the run's time drops the package's answer, worth another try`() = runTest {
+        var clock = 0L
+        val transport = FakeTransport(
+            listOf(
+                {
+                    clock += 8 * 60_000L
+                    OsvHttpResponse(200, """{"vulns":[${vuln("CVE-2026-1", "2026-01-01T00:00:00Z")}],"next_page_token":"p2"}""")
+                },
+                ok("{}")
+            )
+        )
+
+        val result = OsvClient(transport).query(tool, RunBudget(7 * 60_000L) { clock })
+
+        assertEquals(PackageResult.Failed(tool, transient = true), result)
+        assertEquals(1, transport.sent.size)
     }
 
     @Test
