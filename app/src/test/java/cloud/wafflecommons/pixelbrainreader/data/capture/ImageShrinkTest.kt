@@ -45,6 +45,20 @@ class ImageShrinkTest {
         return out.toByteArray()
     }
 
+    /** An ISO-BMFF header: an "ftyp" box with its [major] brand and [compatible] ones, then a "meta" box. */
+    private fun ftyp(major: String, vararg compatible: String): ByteArray {
+        val size = 16 + compatible.size * 4
+        val out = ByteArrayOutputStream()
+        out.write(byteArrayOf(0, 0, 0, size.toByte()))
+        out.write("ftyp$major".toByteArray(Charsets.US_ASCII))
+        out.write(ByteArray(4))
+        compatible.forEach { out.write(it.toByteArray(Charsets.US_ASCII)) }
+        out.write(byteArrayOf(0, 0, 0, 40))
+        out.write("meta".toByteArray(Charsets.US_ASCII))
+        out.write(ByteArray(32))
+        return out.toByteArray()
+    }
+
     private val stillPng = png("IHDR" to 13, "IDAT" to 100)
     private val animatedPng = png("IHDR" to 13, "acTL" to 8, "IDAT" to 100)
 
@@ -91,6 +105,31 @@ class ImageShrinkTest {
         assertTrue(ImageShrink.isAnimatedPng(png("IHDR" to 13, "iCCP" to 3_000, "acTL" to 8, "IDAT" to 100)))
         // Not a PNG at all.
         assertFalse(ImageShrink.isAnimatedPng(jpeg))
+    }
+
+    @Test
+    fun `an animated AVIF keeps its bytes, by its major or a compatible brand`() {
+        assertFalse(ImageShrink.mayShrink("image/avif", big, ftyp("avis", "avif", "mif1", "msf1")))
+        assertTrue(ImageShrink.isImageSequence(ftyp("avif", "mif1", "avis")))
+        // A still AVIF shrinks.
+        assertTrue(ImageShrink.mayShrink("image/avif", big, ftyp("avif", "mif1", "miaf")))
+    }
+
+    @Test
+    fun `a HEIF image sequence keeps its bytes, whatever type it was given`() {
+        assertFalse(ImageShrink.mayShrink("image/heif", big, ftyp("msf1", "msf1", "hevc")))
+        assertTrue(ImageShrink.isImageSequence(ftyp("mif1", "heic", "msf1")))
+        // A still HEIC shrinks.
+        assertTrue(ImageShrink.mayShrink("image/heic", big, ftyp("heic", "mif1", "heic")))
+    }
+
+    @Test
+    fun `a scalable HEVC sequence keeps its bytes`() {
+        assertFalse(ImageShrink.mayShrink("image/heic", big, ftyp("hevs")))
+        assertTrue(ImageShrink.isImageSequence(ftyp("heix", "mif1", "hevs")))
+        // A brand past the ftyp box's end, or a file that isn't ISO-BMFF, says nothing.
+        assertFalse(ImageShrink.isImageSequence(ftyp("heic", "mif1") + "hevs".toByteArray(Charsets.US_ASCII)))
+        assertFalse(ImageShrink.isImageSequence(jpeg))
     }
 
     @Test

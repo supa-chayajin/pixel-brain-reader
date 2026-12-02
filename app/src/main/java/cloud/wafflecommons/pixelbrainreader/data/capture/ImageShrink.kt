@@ -9,8 +9,9 @@ enum class ShrinkFormat(val mime: String, val quality: Int) {
 /**
  * A dropped image is resized and compressed before it lands in the vault (13.6, L4), by the photo
  * notes' rules ([PhotoCapture.MAX_SIDE], [PhotoCapture.JPEG_QUALITY]): an opaque still becomes a
- * JPEG, one with transparency stays a PNG; an animation, a small file, a type the phone doesn't
- * re-encode, or a re-encode that saves too little keeps its own bytes. The pure side.
+ * JPEG, one with transparency stays a PNG; an animation (GIF, WebP, APNG, an AVIF or HEIF sequence),
+ * a small file, a type the phone doesn't re-encode, or a re-encode that saves too little keeps its own
+ * bytes. The pure side.
  */
 object ImageShrink {
 
@@ -32,7 +33,21 @@ object ImageShrink {
         mime.lowercase() in STILL_TYPES && sizeBytes > SMALL_BYTES && !isAnimated(header)
 
     /** A re-encode would keep only the first frame. */
-    fun isAnimated(header: ByteArray): Boolean = isGif(header) || isAnimatedWebp(header) || isAnimatedPng(header)
+    fun isAnimated(header: ByteArray): Boolean =
+        isGif(header) || isAnimatedWebp(header) || isAnimatedPng(header) || isImageSequence(header)
+
+    /**
+     * An ISO-BMFF image (AVIF, HEIF) whose leading "ftyp" box names a sequence brand, as its major
+     * brand (at 8) or a compatible one (from 16 to the box's end): an animated AVIF ("avis") or a HEIF
+     * image sequence ("msf1", "hevs"), whatever type the file was given.
+     */
+    fun isImageSequence(header: ByteArray): Boolean {
+        if (header.size < FTYP_COMPATIBLE || !header.hasAscii(4, "ftyp")) return false
+        if (header.brandAt(8) in SEQUENCE_BRANDS) return true
+        // A box size under 16 (0: to the file's end, 1: a 64-bit size) names no compatible brand we trust.
+        val end = header.uInt32(0).takeIf { it >= FTYP_COMPATIBLE }?.coerceAtMost(header.size.toLong())?.toInt() ?: return false
+        return (FTYP_COMPATIBLE until end - 3 step 4).any { header.brandAt(it) in SEQUENCE_BRANDS }
+    }
 
     /** "GIF8" at 0, whatever the type says. */
     fun isGif(header: ByteArray): Boolean = header.hasAscii(0, "GIF8")
@@ -78,6 +93,9 @@ object ImageShrink {
     private fun ByteArray.startsWith(prefix: ByteArray): Boolean =
         size >= prefix.size && prefix.indices.all { this[it] == prefix[it] }
 
+    /** The four characters at [at], as an ISO-BMFF brand. */
+    private fun ByteArray.brandAt(at: Int): String = String(this, at, 4, Charsets.ISO_8859_1)
+
     /** The big-endian unsigned 32-bit number at [at]. */
     private fun ByteArray.uInt32(at: Int): Long =
         (0 until 4).fold(0L) { value, i -> (value shl 8) or (this[at + i].toLong() and 0xFF) }
@@ -87,6 +105,12 @@ object ImageShrink {
 
     /** A chunk's CRC, after its data. */
     private const val CHUNK_CRC = 4
+
+    /** Where an "ftyp" box's compatible brands start, after its size, type, major brand and minor version. */
+    private const val FTYP_COMPATIBLE = 16
+
+    /** An animated AVIF, a HEIF image sequence (any codec), a scalable HEVC sequence. */
+    private val SEQUENCE_BRANDS = setOf("avis", "msf1", "hevs")
 
     /** The VP8X chunk's flags byte, and its animation bit. */
     private const val WEBP_FLAGS = 20

@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -25,6 +26,8 @@ class ImageShrinker @Inject constructor() {
         if (!ImageShrink.mayShrink(mime, original, header)) return null
         val bitmap = try {
             ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
+                // A second net behind the header check: whatever its type says, an animation keeps its bytes.
+                if (info.isAnimated) throw IOException("animated")
                 val (width, height) = PhotoCapture.targetSize(info.size.width, info.size.height)
                 decoder.setTargetSize(width, height)
                 // The encoder and the transparency check read the pixels: no hardware bitmap.
