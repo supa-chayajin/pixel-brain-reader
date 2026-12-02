@@ -27,6 +27,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -52,17 +53,22 @@ class GameSessionControllerTest {
     private val session = MutableStateFlow<String?>(null)
     private val rule = MutableStateFlow<String?>(null)
     private val check = MutableStateFlow<String?>(null)
+    private val tap = MutableStateFlow<Long?>(null)
     private val preferences: UserPreferencesRepository = mockk(relaxed = true) {
         every { gameSession } returns session
         every { gameNightRule } returns rule
         every { gameSessionCheck } returns check
+        every { gameSessionTap } returns tap
         coEvery { setGameSession(any()) } answers { session.value = firstArg() }
         coEvery { setGameNightRule(any()) } answers { rule.value = firstArg() }
         coEvery { setGameSessionCheck(any()) } answers { check.value = firstArg() }
+        coEvery { setGameSessionTap(any()) } answers { tap.value = firstArg() }
     }
     private val games: GamesRepository = mockk(relaxed = true) {
         coEvery { addSessions(any()) } answers { firstArg<List<GameSessionRecord>>().map { LocalDate.parse(it.date) }.toSet() }
         coEvery { page(any()) } returns null
+        coEvery { pinnedBuild(any()) } returns null
+        coEvery { sessionsBetween(any(), any()) } returns emptyList()
     }
     private val platform: GamePlatform = mockk(relaxed = true) {
         every { canGuard() } returns true
@@ -95,7 +101,7 @@ class GameSessionControllerTest {
     fun `a Perso evening turns the game night on and remembers the day`() = runTest {
         assertEquals(GameNightOutcome.ON, controller.start(page, saturdayEvening, zone))
         assertEquals(RunningGame(saturdayEvening, page.path), controller.current())
-        verify { platform.postRunning(any(), "Ring of Ash", false) }
+        verify { platform.postRunning(any(), "Ring of Ash", false, notice = RunningNotice(earlier = EarlierActions.OFFER, tapMillis = saturdayEvening)) }
         coVerify { preferences.setGameNightDay(LocalDate.of(2026, 11, 14)) }
         assertEquals("rule-1", rule.value)
     }
@@ -160,7 +166,7 @@ class GameSessionControllerTest {
         VaultWriteGate.readOnly = true
         assertNull(controller.start(page, saturdayEvening, zone))
         assertNull(controller.current())
-        verify(exactly = 0) { platform.postRunning(any(), any(), any(), any()) }
+        verify(exactly = 0) { platform.postRunning(any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -280,7 +286,7 @@ class GameSessionControllerTest {
     fun `coming back to the app puts the notification back and schedules a session started before 13_1`() = runTest {
         session.value = RunningGame(saturdayEvening, page.path).encode()
         controller.restore(saturdayEvening + hour)
-        verify { platform.postRunning(RunningGame(saturdayEvening, page.path), any(), any()) }
+        verify { platform.postRunning(RunningGame(saturdayEvening, page.path), any(), any(), notice = any()) }
         verify { platform.scheduleCheck(2 * hour, false) }
         assertEquals(SessionCheck.first(RunningGame(saturdayEvening, page.path)), SessionCheck.decode(check.value))
         // An unanswered question isn't posted again: the tab shows it.
@@ -340,10 +346,10 @@ class GameSessionControllerTest {
     fun `a game with a map offers it on the running session's notification (13_2)`() = runTest {
         val withMap = page.copy(maps = GameMaps.parse(listOf("Interactive map | https://ringofash.wiki.example.com/Interactive+Map")))
         controller.start(withMap, saturdayEvening, zone)
-        verify { platform.postRunning(any(), "Ring of Ash", true) }
+        verify { platform.postRunning(any(), "Ring of Ash", true, notice = any()) }
         coEvery { games.page(withMap.path) } returns withMap
         controller.restore(saturdayEvening + hour)
-        verify(exactly = 2) { platform.postRunning(any(), "Ring of Ash", true) }
+        verify(exactly = 2) { platform.postRunning(any(), "Ring of Ash", true, notice = any()) }
     }
 
     // --- 13.4: the stop runs to its end (the audit's critical finding) ------------------------
@@ -530,7 +536,7 @@ class GameSessionControllerTest {
         coEvery { games.addSessions(any()) } returns null
         assertNull(controller.start(tin, saturdayEvening + hour, zone))
         assertEquals(RunningGame(saturdayEvening, page.path), controller.current())
-        verify(exactly = 0) { platform.postRunning(any(), "Tin Orchard", any(), any()) }
+        verify(exactly = 0) { platform.postRunning(any(), "Tin Orchard", any(), any(), any()) }
     }
 
     // --- 13.4: nothing left behind, nothing interleaved ----------------------------------------
@@ -541,7 +547,7 @@ class GameSessionControllerTest {
         verify { platform.cancelRunning() }
         verify { platform.cancelAsk() }
         coVerify { preferences.setGameSessionCheck(null) }
-        verify(exactly = 0) { platform.postRunning(any(), any(), any(), any()) }
+        verify(exactly = 0) { platform.postRunning(any(), any(), any(), any(), any()) }
         verify(exactly = 0) { platform.scheduleCheck(any(), any()) }
     }
 
@@ -553,7 +559,7 @@ class GameSessionControllerTest {
         verify { platform.cancelAsk() }
         coVerify { preferences.setGameSessionCheck(null) }
         verify { platform.endGameNight("rule-1") }
-        verify(exactly = 0) { platform.postRunning(any(), any(), any(), any()) }
+        verify(exactly = 0) { platform.postRunning(any(), any(), any(), any(), any()) }
         verify(exactly = 0) { platform.scheduleCheck(any(), any()) }
     }
 
@@ -569,7 +575,7 @@ class GameSessionControllerTest {
     fun `a stop racing a check leaves no running notification`() = runTest {
         controller.start(page, saturdayEvening, zone)
         val events = mutableListOf<String>()
-        every { platform.postRunning(any(), any(), any(), any()) } answers { events += "posted" }
+        every { platform.postRunning(any(), any(), any(), any(), any()) } answers { events += "posted" }
         every { platform.cancelRunning() } answers { events += "cancelled" }
         val read = CompletableDeferred<GamePage?>()
         coEvery { games.page(page.path) } coAnswers { read.await() }
@@ -604,7 +610,7 @@ class GameSessionControllerTest {
         restoring.join()
 
         assertNull(controller.current())
-        verify(exactly = 0) { platform.postRunning(any(), any(), any(), any()) }
+        verify(exactly = 0) { platform.postRunning(any(), any(), any(), any(), any()) }
         // Nothing replaced (and so cancelled) the ending check's job.
         verify(exactly = 0) { platform.scheduleCheck(any(), any()) }
         verify(exactly = 0) { platform.cancelCheck() }
@@ -655,8 +661,8 @@ class GameSessionControllerTest {
         coEvery { notificationPicture.largeIcon(any(), any()) } returns icon
         controller.start(page, saturdayEvening, zone)
         verifyOrder {
-            platform.postRunning(any(), "Ring of Ash", false, null)
-            platform.postRunning(any(), "Ring of Ash", false, icon)
+            platform.postRunning(any(), "Ring of Ash", false, null, any())
+            platform.postRunning(any(), "Ring of Ash", false, icon, any())
         }
         coVerify { notificationPicture.largeIcon(GameArtRules.initialsOnly("Ring of Ash"), any()) }
 
@@ -665,8 +671,8 @@ class GameSessionControllerTest {
         coEvery { games.page(page.path) } returns page
         controller.restore(saturdayEvening + hour)
         controller.check(saturdayEvening + 3 * hour, zone)
-        verify(exactly = 0) { platform.postRunning(any(), any(), any(), null) }
-        verify(exactly = 2) { platform.postRunning(any(), "Ring of Ash", false, icon) }
+        verify(exactly = 0) { platform.postRunning(any(), any(), any(), null, any()) }
+        verify(exactly = 2) { platform.postRunning(any(), "Ring of Ash", false, icon, any()) }
         verify { platform.postAsk("Ring of Ash", saturdayEvening, any(), any(), icon) }
 
         // A page that's gone: the initials of its file name.
@@ -680,6 +686,188 @@ class GameSessionControllerTest {
         coEvery { notificationPicture.largeIcon(any(), any()) } throws IllegalStateException("no picture")
         assertEquals(GameNightOutcome.ON, controller.start(page, saturdayEvening, zone))
         assertEquals(RunningGame(saturdayEvening, page.path), controller.current())
-        verify(exactly = 1) { platform.postRunning(any(), "Ring of Ash", false, null) }
+        verify(exactly = 1) { platform.postRunning(any(), "Ring of Ash", false, null, any()) }
+    }
+
+    // --- 13.6: "Started earlier" (GV5) and the pinned build (GV1) ------------------------------
+
+    private val minute = 60_000L
+
+    private fun offer(tapMillis: Long, build: String? = null) = RunningNotice(build, EarlierActions.OFFER, tapMillis)
+
+    private fun none(tapMillis: Long?, build: String? = null) = RunningNotice(build, EarlierActions.NONE, tapMillis)
+
+    @Test
+    fun `a start at once keeps the tap, offers Started earlier and looks again at the window's end`() = runTest {
+        controller.start(page, saturdayEvening, zone)
+        assertEquals(saturdayEvening, tap.value)
+        verify { platform.postRunning(RunningGame(saturdayEvening, page.path), "Ring of Ash", false, null, offer(saturdayEvening)) }
+        verify { platform.scheduleCheck(15 * minute, false) }
+        verify { platform.refreshWidgets() }
+        // The question is still set for 3 hours.
+        assertEquals(SessionCheck.first(RunningGame(saturdayEvening, page.path)), SessionCheck.decode(check.value))
+    }
+
+    @Test
+    fun `a switch from another game and a backdated start keep no tap and offer nothing`() = runTest {
+        controller.start(page, saturdayEvening, zone)
+        clearMocks(platform, answers = false)
+        controller.start(tin, saturdayEvening + hour, zone)
+        assertNull(tap.value)
+        verify { platform.postRunning(RunningGame(saturdayEvening + hour, tin.path), "Tin Orchard", false, null, RunningNotice.NONE) }
+        verify { platform.scheduleCheck(3 * hour, false) }
+        controller.stop(saturdayEvening + 2 * hour, zone)
+        clearMocks(platform, answers = false)
+        controller.start(page, saturdayEvening + 3 * hour, zone, startedMinutesAgo = 20)
+        assertNull(tap.value)
+        verify { platform.postRunning(any(), "Ring of Ash", false, null, RunningNotice.NONE) }
+        verify { platform.scheduleCheck(3 * hour - 20 * minute, false) }
+    }
+
+    @Test
+    fun `a choice moves the start back from the tap, sets the question again and looks at the window's end`() = runTest {
+        coEvery { games.page(page.path) } returns page
+        controller.start(page, saturdayEvening, zone)
+        clearMocks(platform, answers = false)
+        val now = saturdayEvening + 4 * minute
+        assertTrue(controller.startedEarlier(20, now, zone))
+        val moved = RunningGame(saturdayEvening - 20 * minute, page.path)
+        assertEquals(moved, controller.current())
+        assertEquals(SessionCheck.first(moved), SessionCheck.decode(check.value))
+        verify { platform.postRunning(moved, "Ring of Ash", false, null, offer(saturdayEvening)) }
+        verify { platform.scheduleCheck(11 * minute, false) }
+        verify { platform.refreshWidgets() }
+        coVerify { games.sessionsBetween(LocalDate.of(2026, 11, 13), LocalDate.of(2026, 11, 14)) }
+        // A second choice counts from the tap again: it replaces the first, never drifts.
+        assertTrue(controller.startedEarlier(10, now + minute, zone))
+        assertEquals(RunningGame(saturdayEvening - 10 * minute, page.path), controller.current())
+        // The same choice again moves nothing; the offer is posted back.
+        clearMocks(platform, answers = false)
+        assertFalse(controller.startedEarlier(10, now + 2 * minute, zone))
+        verify { platform.postRunning(RunningGame(saturdayEvening - 10 * minute, page.path), "Ring of Ash", false, null, offer(saturdayEvening)) }
+        verify(exactly = 0) { platform.scheduleCheck(any(), any()) }
+        // A choice that isn't one of the three moves nothing either.
+        assertFalse(controller.startedEarlier(15, now + 3 * minute, zone))
+        assertEquals(RunningGame(saturdayEvening - 10 * minute, page.path), controller.current())
+        // The game night stays as the tap decided it.
+        verify(exactly = 0) { platform.endGameNight(any()) }
+        assertEquals("rule-1", rule.value)
+    }
+
+    @Test
+    fun `a choice never goes back past the play recorded before the tap`() = runTest {
+        // Tin Orchard from 20:00 for 50 minutes: Ring of Ash, tapped at 21:00, starts at 20:50 at the earliest.
+        coEvery { games.sessionsBetween(any(), any()) } returns listOf(
+            GameSessionRecord("m1", "2026-11-14", "20:00", 50, GameSessionRecord.SOURCE_MANUAL, page = tin.path),
+            // Undated: left out.
+            GameSessionRecord("p1", "2026-11-14", "20:55", 600, GameSessionRecord.SOURCE_PSN, titleId = "PPSA1", since = "2026-11-01")
+        )
+        controller.start(page, saturdayEvening, zone)
+        assertTrue(controller.startedEarlier(30, saturdayEvening + minute, zone))
+        assertEquals(RunningGame(saturdayEvening - 10 * minute, page.path), controller.current())
+    }
+
+    @Test
+    fun `a choice past midnight starts the evening before, and the stop goes to that evening`() = runTest {
+        val tapped = ZonedDateTime.of(2026, 11, 15, 0, 5, 0, 0, zone).toInstant().toEpochMilli()
+        controller.start(page, tapped, zone)
+        assertTrue(controller.startedEarlier(30, tapped + minute, zone))
+        assertEquals(tapped - 30 * minute, controller.current()!!.startMillis)
+        coVerify { games.sessionsBetween(LocalDate.of(2026, 11, 14), LocalDate.of(2026, 11, 15)) }
+        val record = controller.stop(tapped + hour, zone)!!
+        assertEquals("2026-11-14", record.date)
+        assertEquals("23:35", record.start)
+        assertEquals(90, record.minutes)
+        coVerify { games.applyPastDay(LocalDate.of(2026, 11, 14), LocalDate.of(2026, 11, 15)) }
+    }
+
+    @Test
+    fun `past the window a choice moves nothing and the actions go`() = runTest {
+        coEvery { games.page(page.path) } returns page
+        controller.start(page, saturdayEvening, zone)
+        clearMocks(platform, answers = false)
+        assertFalse(controller.startedEarlier(10, saturdayEvening + 15 * minute, zone))
+        assertEquals(RunningGame(saturdayEvening, page.path), controller.current())
+        verify { platform.postRunning(any(), "Ring of Ash", false, null, none(saturdayEvening)) }
+        verify(exactly = 0) { platform.scheduleCheck(any(), any()) }
+    }
+
+    @Test
+    fun `the window's look takes the actions away and waits for the question`() = runTest {
+        coEvery { games.page(page.path) } returns page
+        controller.start(page, saturdayEvening, zone)
+        clearMocks(platform, answers = false)
+        controller.check(saturdayEvening + 15 * minute, zone)
+        verify { platform.postRunning(any(), "Ring of Ash", false, null, none(saturdayEvening)) }
+        verify { platform.scheduleCheck(3 * hour - 15 * minute, true) }
+        verify(exactly = 0) { platform.postAsk(any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `Started earlier shows the three choices inside the window only`() = runTest {
+        coEvery { games.page(page.path) } returns page
+        controller.start(page, saturdayEvening, zone)
+        clearMocks(platform, answers = false)
+        controller.showEarlierChoices(saturdayEvening + 5 * minute)
+        verify { platform.postRunning(any(), "Ring of Ash", false, null, RunningNotice(null, EarlierActions.CHOICES, saturdayEvening)) }
+        controller.showEarlierChoices(saturdayEvening + 16 * minute)
+        verify { platform.postRunning(any(), "Ring of Ash", false, null, none(saturdayEvening)) }
+        // With no session, the running notification goes.
+        controller.stop(saturdayEvening + hour, zone)
+        clearMocks(platform, answers = false)
+        controller.showEarlierChoices(saturdayEvening + hour)
+        verify { platform.cancelRunning() }
+        verify(exactly = 0) { platform.postRunning(any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a stop removes the tap and the widgets follow`() = runTest {
+        controller.start(page, saturdayEvening, zone)
+        assertEquals(saturdayEvening, tap.value)
+        clearMocks(platform, answers = false)
+        controller.stop(saturdayEvening + hour, zone)
+        assertNull(tap.value)
+        verify { platform.refreshWidgets() }
+    }
+
+    @Test
+    fun `a return to the app inside the window keeps the offer and its look`() = runTest {
+        coEvery { games.page(page.path) } returns page
+        controller.start(page, saturdayEvening, zone)
+        clearMocks(platform, answers = false)
+        controller.restore(saturdayEvening + 5 * minute)
+        verify { platform.postRunning(any(), "Ring of Ash", false, null, offer(saturdayEvening)) }
+        verify { platform.scheduleCheck(10 * minute, false) }
+    }
+
+    @Test
+    fun `the pinned build's label rides on the notification`() = runTest {
+        val pinned = page.copy(build = "[[30_Areas/Games/Ring/Builds/Ember duelist]]")
+        coEvery { games.page(page.path) } returns pinned
+        coEvery { games.pinnedBuild(any()) } returns
+            GuideNote("30_Areas/Games/Ring/Builds/Ember duelist.md", GuideKind.BUILD, "Build: Ember duelist", "Ember duelist", null, pinned = true)
+        controller.start(pinned, saturdayEvening, zone)
+        verifyOrder {
+            platform.postRunning(any(), "Ring of Ash", false, null, offer(saturdayEvening))
+            platform.postRunning(any(), "Ring of Ash", false, null, offer(saturdayEvening, "Ember duelist"))
+        }
+        controller.check(saturdayEvening + 15 * minute, zone)
+        verify { platform.postRunning(any(), "Ring of Ash", false, null, none(saturdayEvening, "Ember duelist")) }
+        // A build that can't be read is no build.
+        coEvery { games.pinnedBuild(any()) } throws IllegalStateException("unreadable")
+        clearMocks(platform, answers = false)
+        controller.restore(saturdayEvening + hour)
+        verify { platform.postRunning(any(), "Ring of Ash", false, null, none(saturdayEvening)) }
+    }
+
+    @Test
+    fun `a read-only device moves nothing and shows no choices`() = runTest {
+        controller.start(page, saturdayEvening, zone)
+        VaultWriteGate.readOnly = true
+        clearMocks(platform, answers = false)
+        assertFalse(controller.startedEarlier(10, saturdayEvening + minute, zone))
+        controller.showEarlierChoices(saturdayEvening + minute)
+        assertEquals(RunningGame(saturdayEvening, page.path), controller.current())
+        verify(exactly = 0) { platform.postRunning(any(), any(), any(), any(), any()) }
     }
 }

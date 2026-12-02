@@ -317,6 +317,17 @@ class UserPreferencesRepository @Inject constructor(
         }
     }
 
+    // 13.6 (GV5): when the running session was started at once; "Started earlier" counts back from it. Device-only.
+    private val KEY_GAME_SESSION_TAP = longPreferencesKey("game_session_tap")
+
+    val gameSessionTap: Flow<Long?> = setting { it[KEY_GAME_SESSION_TAP] }
+
+    suspend fun setGameSessionTap(millis: Long?) {
+        context.dataStore.edit { preferences ->
+            if (millis == null) preferences.remove(KEY_GAME_SESSION_TAP) else preferences[KEY_GAME_SESSION_TAP] = millis
+        }
+    }
+
     val gameNightDay: Flow<String?> = setting { it[KEY_GAME_NIGHT_DAY] }
 
     suspend fun setGameNightDay(day: java.time.LocalDate) {

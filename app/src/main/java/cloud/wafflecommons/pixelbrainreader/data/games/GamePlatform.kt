@@ -25,7 +25,9 @@ import cloud.wafflecommons.pixelbrainreader.MainActivity
 import cloud.wafflecommons.pixelbrainreader.R
 import cloud.wafflecommons.pixelbrainreader.data.workers.GameSessionCheckWorker
 import cloud.wafflecommons.pixelbrainreader.widget.ui.WidgetNav
+import cloud.wafflecommons.pixelbrainreader.widget.ui.WidgetUpdateManager
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
@@ -42,20 +44,36 @@ import javax.inject.Singleton
  * [GameSessionController] stays testable.
  */
 @Singleton
-class GamePlatform @Inject constructor(@param:ApplicationContext private val context: Context) {
+class GamePlatform @Inject constructor(
+    @param:ApplicationContext private val context: Context,
+    private val widgets: dagger.Lazy<WidgetUpdateManager>
+) {
 
     /**
      * The running session's Live Update; [hasMap] adds "Open the map" (13.2: the phone as a second
      * screen); [largeIcon] is the game's picture (13.4, P1), shown as it is (never a tint from it).
+     * [notice] (13.6): the pinned build's label after the time (GV1), and "Started earlier" (GV5):
+     * beside Stop while it is offered, or the three choices in place of the actions (Android shows
+     * three at most; Stop stays on the Games tab and the tile meanwhile).
      */
-    fun postRunning(session: RunningGame, title: String, hasMap: Boolean = false, largeIcon: Bitmap? = null) {
+    fun postRunning(
+        session: RunningGame,
+        title: String,
+        hasMap: Boolean = false,
+        largeIcon: Bitmap? = null,
+        notice: RunningNotice = RunningNotice.NONE
+    ) {
         if (!notificationsAllowed()) return
         val manager = manager() ?: return
-        val since = LocalTime.ofInstant(Instant.ofEpochMilli(session.startMillis), ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm"))
+        val text = if (notice.earlier == EarlierActions.CHOICES) {
+            "Started before ${hhmm(notice.tapMillis ?: session.startMillis)}? Pick how much earlier."
+        } else {
+            "Playing since ${hhmm(session.startMillis)}" + (notice.build?.let { " · Build: $it" } ?: "")
+        }
         val builder = Notification.Builder(context, CHANNEL_RUNNING)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("🎮 $title")
-            .setContentText("Playing since $since")
+            .setContentText(text)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setUsesChronometer(true)
@@ -63,20 +81,35 @@ class GamePlatform @Inject constructor(@param:ApplicationContext private val con
             .setShowWhen(true)
             .setCategory(Notification.CATEGORY_PROGRESS)
             .setContentIntent(openGames())
-            .addAction(
-                Notification.Action.Builder(Icon.createWithResource(context, R.drawable.ic_notification), "Stop", stopIntent()).build()
-            )
         largeIcon?.let { builder.setLargeIcon(Icon.createWithBitmap(it)) }
-        if (hasMap) {
-            builder.addAction(
-                Notification.Action.Builder(Icon.createWithResource(context, R.drawable.ic_notification), "Open the map", openMap()).build()
-            )
+        if (notice.earlier == EarlierActions.CHOICES) {
+            EarlierStart.CHOICES.forEachIndexed { index, minutes ->
+                builder.addAction(action("$minutes min earlier", earlierIntent(minutes, REQUEST_EARLIER + index)))
+            }
+        } else {
+            builder.addAction(action("Stop", stopIntent()))
+            if (notice.earlier == EarlierActions.OFFER) builder.addAction(action("Started earlier", earlierMenuIntent()))
+            if (hasMap) builder.addAction(action("Open the map", openMap()))
         }
         // Promotion arrived in Android 16 QPR2 (36.1); on 36.0 the session stays an ordinary ongoing notification.
         if (Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.BAKLAVA_1) {
             builder.setRequestPromotedOngoing(true)
         }
         manager.notify(ID_RUNNING, builder.build())
+    }
+
+    /**
+     * Re-renders the widgets (13.6, GV4: the Now playing widget follows the session). Never fails
+     * the caller: a widget that can't follow shows the session at its next render.
+     */
+    fun refreshWidgets() {
+        try {
+            widgets.get().triggerUpdate()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Widgets not refreshed: ${e.javaClass.simpleName}")
+        }
     }
 
     /** Safe to repeat (13.4: a return to the app with no session calls it); a cancel creates no channel. */
@@ -241,11 +274,38 @@ class GamePlatform @Inject constructor(@param:ApplicationContext private val con
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+    /** "Started earlier" (13.6, GV5): the three choices in place of the actions. */
+    private fun earlierMenuIntent(): PendingIntent =
+        PendingIntent.getBroadcast(
+            context, 44, Intent(context, GameReceiver::class.java).setAction(ACTION_EARLIER_MENU),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+    /** One choice, [minutes] earlier; each its own request code, so the three never share an extra. */
+    private fun earlierIntent(minutes: Int, requestCode: Int): PendingIntent =
+        PendingIntent.getBroadcast(
+            context, requestCode,
+            Intent(context, GameReceiver::class.java).setAction(ACTION_EARLIER).putExtra(EXTRA_MINUTES, minutes),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+    private fun action(label: String, intent: PendingIntent): Notification.Action =
+        Notification.Action.Builder(Icon.createWithResource(context, R.drawable.ic_notification), label, intent).build()
+
+    private fun hhmm(millis: Long): String =
+        LocalTime.ofInstant(Instant.ofEpochMilli(millis), ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm"))
+
     companion object {
         private const val TAG = "GamePlatform"
         const val CHANNEL_RUNNING = "game_running"
         const val ACTION_STOP = "cloud.wafflecommons.pixelbrainreader.games.STOP"
         const val ACTION_KEEP = "cloud.wafflecommons.pixelbrainreader.games.KEEP"
+        const val ACTION_EARLIER_MENU = "cloud.wafflecommons.pixelbrainreader.games.EARLIER_MENU"
+        const val ACTION_EARLIER = "cloud.wafflecommons.pixelbrainreader.games.EARLIER"
+        const val EXTRA_MINUTES = "cloud.wafflecommons.pixelbrainreader.games.extra.MINUTES"
+
+        /** The choices' request codes: 45, 46 and 47 (40 to 44 are the other actions'). */
+        private const val REQUEST_EARLIER = 45
         const val CHANNEL_CHECK = "game_check"
         private const val CHECK_WORK = "game_session_check"
         private const val ID_RUNNING = 2020

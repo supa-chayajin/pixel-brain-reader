@@ -28,6 +28,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import javax.inject.Inject
+import kotlin.math.abs
 import javax.inject.Singleton
 
 /** When a game night guards a session (D7, D13), pure. */
@@ -99,7 +100,9 @@ class GameSessionController @Inject constructor(
      * stopped and kept first, ending where this one begins (13.4: the overlap never counts for both
      * games; one that began after that leaves no record). When that session can't be saved it keeps
      * running and nothing new starts: null, as on a read-only device. The game night follows the
-     * moment of the tap; the notification goes out at once and gets the game's picture after.
+     * moment of the tap; the notification goes out at once and gets the game's picture and its pinned
+     * build after. 13.6 (GV5): a start at once that switched nothing keeps the tap, and its
+     * notification offers "Started earlier" for [EarlierStart.WINDOW_MS] (the first look comes then).
      */
     suspend fun start(
         page: GamePage,
@@ -110,20 +113,31 @@ class GameSessionController @Inject constructor(
         if (VaultWriteGate.refuses()) return null
         return withContext(NonCancellable) {
             lock.withLock {
-                val startAt = now - startedMinutesAgo.coerceIn(0, MAX_EARLIER_MINUTES) * 60_000L
-                if (current() != null && stopLocked(now, zone, endAt = startAt, fromCheck = false) == StopOutcome.Kept) {
+                val earlier = startedMinutesAgo.coerceIn(0, MAX_EARLIER_MINUTES)
+                val startAt = now - earlier * 60_000L
+                // A switch starts where the previous session ends: nothing to move back.
+                val switched = current() != null
+                if (switched && stopLocked(now, zone, endAt = startAt, fromCheck = false) == StopOutcome.Kept) {
                     return@withLock null
                 }
                 val session = RunningGame(startAt, page.path)
                 val hasMap = page.maps.isNotEmpty()
+                val tap = if (earlier == 0 && !switched) now else null
                 preferences.setGameSession(session.encode())
-                platform.postRunning(session, page.title, hasMap)
+                preferences.setGameSessionTap(tap)
+                val notice = RunningNotice(earlier = EarlierStart.actionsAt(session, tap, now), tapMillis = tap)
+                platform.postRunning(session, page.title, hasMap, notice = notice)
                 val check = SessionCheck.first(session)
                 preferences.setGameSessionCheck(check.encode())
-                platform.scheduleCheck(check.nextAskAt - now)
+                platform.scheduleCheck(EarlierStart.nextLook(check.nextAskAt, tap, now) - now)
                 val outcome = gameNightLocked(now, zone)
-                // The picture never holds the notification back: it follows, once read.
-                largeIconOf(page, session)?.let { icon -> platform.postRunning(session, page.title, hasMap, largeIcon = icon) }
+                // The picture and the build never hold the notification back: they follow, once read.
+                val icon = largeIconOf(page, session)
+                val build = buildOf(page)
+                if (icon != null || build != null) {
+                    platform.postRunning(session, page.title, hasMap, largeIcon = icon, notice = notice.copy(build = build))
+                }
+                platform.refreshWidgets()
                 outcome
             }
         }
@@ -175,6 +189,7 @@ class GameSessionController @Inject constructor(
                 preferences.setGameSessionCheck(next.encode())
                 platform.cancelAsk()
                 platform.scheduleCheck(next.nextAskAt - now)
+                platform.refreshWidgets()
             }
         }
     }
@@ -194,20 +209,92 @@ class GameSessionController @Inject constructor(
                     platform.cancelRunning()
                     platform.cancelAsk()
                     preferences.setGameSessionCheck(null)
+                    preferences.setGameSessionTap(null)
                     platform.endGameNight(preferences.gameNightRule.first())
                     return@withLock
                 }
                 val check = checkOf(session)
+                val tap = tapOf()
                 val shown = shownFor(session)
-                platform.postRunning(session, shown.title, shown.hasMap, shown.icon)
+                platform.postRunning(session, shown.title, shown.hasMap, shown.icon, shown.notice(session, tap, now))
                 preferences.setGameSessionCheck(check.encode())
-                platform.scheduleCheck((check.askedAt?.plus(GameSessionGuard.ANSWER_MS) ?: check.nextAskAt) - now)
+                val at = check.askedAt?.plus(GameSessionGuard.ANSWER_MS) ?: check.nextAskAt
+                platform.scheduleCheck(EarlierStart.nextLook(at, tap, now) - now)
             }
         }
     }
 
     /** The running session's check, for the Games tab's "Still playing?" line. */
     val runningCheck: Flow<SessionCheck?> = preferences.gameSessionCheck.map(SessionCheck::decode)
+
+    // --- "Started earlier" (13.6, GV5) ---------------------------------------------------------
+
+    /**
+     * The notification's "Started earlier": its actions swapped for the three choices while the
+     * window is open; past it, the notification goes back without them. With no session, the
+     * running notification goes.
+     */
+    suspend fun showEarlierChoices(now: Long = System.currentTimeMillis()) {
+        if (VaultWriteGate.readOnly) return
+        withContext(NonCancellable) {
+            lock.withLock {
+                val session = current() ?: run {
+                    platform.cancelRunning()
+                    return@withLock
+                }
+                val tap = tapOf()
+                val shown = shownFor(session)
+                val earlier = if (EarlierStart.offered(session, tap, now)) EarlierActions.CHOICES else EarlierActions.NONE
+                platform.postRunning(session, shown.title, shown.hasMap, shown.icon, RunningNotice(shown.build, earlier, tap))
+            }
+        }
+    }
+
+    /**
+     * A choice: the session started [minutes] before the tap, never before the end of the play
+     * recorded before the tap (any game, any source, the tap's day and the day before), so it never
+     * overlaps it; a later choice replaces an earlier one. The question is set again from the new
+     * start, the notification goes back to the offer, and the next look comes at the window's end or
+     * at the question; the game night stays as the tap decided it. False, with the notification posted
+     * back as it applies: a read-only device, a choice not offered, no session, outside the window, or
+     * a move under a minute.
+     */
+    suspend fun startedEarlier(
+        minutes: Int,
+        now: Long = System.currentTimeMillis(),
+        zone: ZoneId = ZoneId.systemDefault()
+    ): Boolean {
+        if (VaultWriteGate.refuses()) return false
+        return withContext(NonCancellable) {
+            lock.withLock {
+                val session = current() ?: run {
+                    platform.cancelRunning()
+                    return@withLock false
+                }
+                val tap = tapOf()
+                val moved = if (tap != null && minutes in EarlierStart.CHOICES && EarlierStart.offered(session, tap, now)) {
+                    val tapDay = Instant.ofEpochMilli(tap).atZone(zone).toLocalDate()
+                    val floor = EarlierStart.floor(games.sessionsBetween(tapDay.minusDays(1), tapDay), tap, zone)
+                    val start = EarlierStart.newStart(tap, minutes, floor)
+                    session.copy(startMillis = start).takeIf { abs(start - session.startMillis) >= 60_000L }
+                } else {
+                    null
+                }
+                val shown = shownFor(moved ?: session)
+                if (moved == null) {
+                    platform.postRunning(session, shown.title, shown.hasMap, shown.icon, shown.notice(session, tap, now))
+                    return@withLock false
+                }
+                preferences.setGameSession(moved.encode())
+                val check = SessionCheck.first(moved)
+                preferences.setGameSessionCheck(check.encode())
+                platform.postRunning(moved, shown.title, shown.hasMap, shown.icon, shown.notice(moved, tap, now))
+                platform.scheduleCheck(EarlierStart.nextLook(check.nextAskAt, tap, now) - now)
+                platform.refreshWidgets()
+                true
+            }
+        }
+    }
 
     // --- Sessions fixed by hand (13.1, the owner's interview of 2026-11-16) ------------------
 
@@ -319,9 +406,11 @@ class GameSessionController @Inject constructor(
     private suspend fun clearLocked(fromCheck: Boolean) {
         preferences.setGameSession(null)
         preferences.setGameSessionCheck(null)
+        preferences.setGameSessionTap(null)
         platform.cancelRunning()
         platform.cancelAsk()
         if (!fromCheck) platform.cancelCheck()
+        platform.refreshWidgets()
     }
 
     private suspend fun checkLocked(now: Long, zone: ZoneId, superseded: () -> Boolean) {
@@ -336,19 +425,22 @@ class GameSessionController @Inject constructor(
             return
         }
         val check = checkOf(session)
+        val tap = tapOf()
         when (val step = GameSessionGuard.step(check, now)) {
             is GameSessionGuard.Step.Wait -> {
+                // 13.6 (GV5): the window's end is a look too, and takes "Started earlier" away.
                 val shown = shownFor(session)
-                platform.postRunning(session, shown.title, shown.hasMap, shown.icon)
+                platform.postRunning(session, shown.title, shown.hasMap, shown.icon, shown.notice(session, tap, now))
                 preferences.setGameSessionCheck(check.encode())
-                next(step.at - now)
+                next(EarlierStart.nextLook(step.at, tap, now) - now)
             }
             is GameSessionGuard.Step.Ask -> {
                 val shown = shownFor(session)
-                platform.postRunning(session, shown.title, shown.hasMap, shown.icon)
+                platform.postRunning(session, shown.title, shown.hasMap, shown.icon, shown.notice(session, tap, now))
                 preferences.setGameSessionCheck(check.copy(askedAt = now).encode())
                 platform.postAsk(shown.title, session.startMillis, endsAt = check.nextAskAt, answerBy = step.answerBy, largeIcon = shown.icon)
                 next(step.answerBy - now)
+                platform.refreshWidgets()
             }
             is GameSessionGuard.Step.End -> {
                 val outcome = try {
@@ -380,13 +472,31 @@ class GameSessionController @Inject constructor(
         return if (rule != null) GameNightOutcome.ON else GameNightOutcome.NEEDS_ACCESS
     }
 
-    /** What the session's notifications show: its page's title (the file name once the page is gone), its maps, its picture. */
-    private class Shown(val title: String, val hasMap: Boolean, val icon: Bitmap?)
+    /**
+     * What the session's notifications show: its page's title (the file name once the page is gone),
+     * its maps, its picture, and its pinned build's label (13.6, GV1).
+     */
+    private class Shown(val title: String, val hasMap: Boolean, val icon: Bitmap?, val build: String?) {
+        /** The running notification's notice at [now]: the build, and "Started earlier" while the window is open. */
+        fun notice(session: RunningGame, tap: Long?, now: Long) = RunningNotice(build, EarlierStart.actionsAt(session, tap, now), tap)
+    }
 
     private suspend fun shownFor(session: RunningGame): Shown {
         val page = games.page(session.page)
-        return Shown(page?.title ?: fallbackTitle(session), page?.maps?.isNotEmpty() == true, largeIconOf(page, session))
+        return Shown(page?.title ?: fallbackTitle(session), page?.maps?.isNotEmpty() == true, largeIconOf(page, session), buildOf(page))
     }
+
+    /** The pinned build's label (13.6, GV1); null without one, or on any failure (it is a hint). */
+    private suspend fun buildOf(page: GamePage?): String? = try {
+        page?.let { games.pinnedBuild(it) }?.label?.takeIf { it.isNotBlank() }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    }
+
+    /** The running session's at-once start (13.6, GV5); null for a backdated or switched start. */
+    private suspend fun tapOf(): Long? = preferences.gameSessionTap.first()
 
     /**
      * The session notification's large icon (13.4, P1): the page's picture, or the initials of the
