@@ -36,4 +36,8 @@ interface DayVectorDao {
     /** Every vector of a variant: the private ones when the owner keeps private notes out of the AI. */
     @Query("DELETE FROM day_vectors WHERE variant = :variant")
     suspend fun deleteVariant(variant: Int)
+
+    /** Every day's vector: the embedder changed, so none compares with a new query any more. */
+    @Query("DELETE FROM day_vectors")
+    suspend fun deleteAll()
 }

@@ -32,6 +32,9 @@ class RoomDayVectorStore @Inject constructor(private val dao: DayVectorDao) : Da
 
     override suspend fun deleteVariant(variant: DayVariant) = dao.deleteVariant(variant.code)
 
+    /** Every day's vector, when the embedder changes ([DayVectorReset]). */
+    suspend fun deleteAll() = dao.deleteAll()
+
     /** Every stored vector, read [PAGE] rows at a time (never the table whole); an unreadable row is skipped. */
     suspend fun all(): List<StoredDayVector> {
         val out = ArrayList<StoredDayVector>()

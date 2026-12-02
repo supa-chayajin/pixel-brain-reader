@@ -62,7 +62,9 @@ class VectorSearchEngine @Inject constructor(
     private val cryptoManager: CryptoManager,
     private val privateVaultSession: PrivateVaultSession,
     private val modesRepository: dagger.Lazy<cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository>,
-    private val userPreferences: dagger.Lazy<cloud.wafflecommons.pixelbrainreader.data.repository.UserPreferencesRepository>
+    private val userPreferences: dagger.Lazy<cloud.wafflecommons.pixelbrainreader.data.repository.UserPreferencesRepository>,
+    /** Wipes the days' vectors with the notes' on an embedder change (13.6, SB4); deletes only. */
+    private val dayVectorReset: dagger.Lazy<cloud.wafflecommons.pixelbrainreader.data.days.DayVectorReset>
 ) {
     private data class Engine(
         val interpreter: Interpreter,
@@ -341,6 +343,14 @@ class VectorSearchEngine @Inject constructor(
         )
         runCatching { embeddingDao.deleteAll() }
             .onFailure { Log.w("RAG_DEBUG", "deleteAll failed: ${it.message}") }
+        // The days' vectors came from the same model: none may be compared with a new one (13.6, SB4).
+        try {
+            dayVectorReset.get().clear()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("RAG_DEBUG", "The days' vectors weren't cleared: ${e.javaClass.simpleName}")
+        }
         prefs.edit { putString(PREFS_KEY_VERSION, EMBEDDER_SCHEMA_VERSION) }
     }
 
@@ -562,31 +572,33 @@ class VectorSearchEngine @Inject constructor(
         return@withContext hits
     }
 
-    private companion object {
+    companion object {
         /** Output of `scripts/convert_minilm.py`. Drop this in via the same path. */
-        const val MODEL_FILE = "sentences_encoder.tflite"
-        const val TOKENIZER_FILE = "tokenizer.json"
+        private const val MODEL_FILE = "sentences_encoder.tflite"
+        private const val TOKENIZER_FILE = "tokenizer.json"
 
         /** Must match the `MAX_SEQ_LEN` constant in `scripts/convert_minilm.py`. */
-        const val MAX_SEQ_LEN = 256
+        private const val MAX_SEQ_LEN = 256
 
         /** MiniLM-L12 hidden size; output of the L2-normalized mean-pool. */
-        const val EMBED_DIM = 384
+        private const val EMBED_DIM = 384
 
         /** Stored vectors read per query when the index is (re)built. */
-        const val VECTOR_PAGE = 2_000
+        private const val VECTOR_PAGE = 2_000
 
         /**
          * Measured with TFLite's benchmark_model on a Snapdragon 865 (4 big + 4 little cores, like
          * the Fold's Tensor G4), 2026-11-11: 1 thread 290 ms per passage, 2 → 224 ms, 4 → 110 ms,
          * 6 → 126 ms, 8 → 122 ms. Four threads keep to the big cores; more spill onto the little ones.
          */
-        val INFERENCE_THREADS = minOf(4, Runtime.getRuntime().availableProcessors()).coerceAtLeast(1)
+        private val INFERENCE_THREADS = minOf(4, Runtime.getRuntime().availableProcessors()).coerceAtLeast(1)
 
         /**
          * Bump when the model OR output dimension changes. Mismatch triggers
          * a one-shot `embeddings` table wipe; IndexingWorker then re-embeds
          * every `.md` via the existing `getFilesWithoutEmbeddings` backfill.
+         * The days' vectors (Days like this) are wiped with them, and every
+         * day's signature hashes this version, so each day is embedded again.
          */
         const val EMBEDDER_SCHEMA_VERSION = "minilm-multilingual-v4-code-aware"
         private const val PREFS_NAME = "embedder_state"

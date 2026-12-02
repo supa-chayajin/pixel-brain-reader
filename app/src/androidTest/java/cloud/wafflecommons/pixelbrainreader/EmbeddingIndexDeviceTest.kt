@@ -9,6 +9,8 @@ import cloud.wafflecommons.pixelbrainreader.data.ai.PassageCodec
 import cloud.wafflecommons.pixelbrainreader.data.ai.RoomPassageStore
 import cloud.wafflecommons.pixelbrainreader.data.ai.RunBudget
 import cloud.wafflecommons.pixelbrainreader.data.ai.VectorSearchEngine
+import cloud.wafflecommons.pixelbrainreader.data.days.DayVectorReset
+import cloud.wafflecommons.pixelbrainreader.data.days.RoomDayVectorStore
 import cloud.wafflecommons.pixelbrainreader.data.local.AppDatabase
 import cloud.wafflecommons.pixelbrainreader.data.local.dao.absorbMtimeDrift
 import cloud.wafflecommons.pixelbrainreader.data.local.entity.EmbeddingEntity
@@ -88,7 +90,8 @@ class EmbeddingIndexDeviceTest {
             context, db.embeddingDao(), CryptoManager(),
             PrivateVaultSession(CryptoManager(), UserPreferencesRepository(context), kotlinx.coroutines.MainScope()),
             dagger.Lazy<ModesRepository> { error("not used by embed") },
-            dagger.Lazy<UserPreferencesRepository> { error("not used by embed") }
+            dagger.Lazy<UserPreferencesRepository> { error("not used by embed") },
+            dagger.Lazy<DayVectorReset> { DayVectorReset(RoomDayVectorStore(db.dayVectorDao())) }
         )
         note("big.md", 1_000L)
         val passages = (1..40).map { "[Note: big (Vault) > Général]\nLigne $it d'une longue note copiée depuis le bureau, mise à jour souvent." }
