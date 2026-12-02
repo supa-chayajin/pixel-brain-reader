@@ -94,30 +94,28 @@ fun HealthSettingsScreen(onBack: () -> Unit, viewModel: HealthSettingsViewModel 
                 )
             }
             // Health Connect's own limit (13.6, SM1): nothing older than 30 days before the first grant without it.
-            if (!readOnly && status.granted && status.historyAvailable) {
+            // On every writing device, so the settings search always lands on it; it says why when it can't act.
+            if (!readOnly) {
+                val canAllow = status.granted && status.historyAvailable
                 row {
                     SettingsRow(
                         title = "Older history",
-                        description = if (status.historyGranted) {
-                            "Life Stats, Wrapped and experiments can read your whole health history"
-                        } else {
-                            "Health Connect shares nothing older than 30 days before you first connected"
-                        },
+                        description = olderHistoryLine(status),
                         icon = Icons.Rounded.History,
                         anchor = SettingsAnchors.OLDER_HISTORY,
-                        trailing = if (status.historyGranted) {
+                        trailing = if (canAllow && status.historyGranted) {
                             { Icon(Icons.Rounded.CheckCircle, contentDescription = "Allowed", tint = MaterialTheme.colorScheme.primary) }
                         } else {
                             null
                         },
-                        below = if (status.historyGranted) {
-                            null
-                        } else {
+                        below = if (canAllow && !status.historyGranted) {
                             {
                                 Button(onClick = { historyLauncher.launch(viewModel.historyPermissions()) }, shapes = ButtonDefaults.shapes()) {
                                     Text("Allow older history")
                                 }
                             }
+                        } else {
+                            null
                         }
                     )
                 }
@@ -127,6 +125,15 @@ fun HealthSettingsScreen(onBack: () -> Unit, viewModel: HealthSettingsViewModel 
             }
         }
     }
+}
+
+/** The Older history row's line: what it allows, or why it can't act yet. */
+internal fun olderHistoryLine(status: HealthStatus): String = when {
+    status.sdk == 0 -> "Checking…"
+    !status.granted -> "Connect Health Connect first"
+    !status.historyAvailable -> "This phone's Health Connect doesn't offer it"
+    status.historyGranted -> "Life Stats, Wrapped and experiments can read your whole health history"
+    else -> "Health Connect shares nothing older than 30 days before you first connected"
 }
 
 private fun healthStatusLine(status: HealthStatus): String = when {

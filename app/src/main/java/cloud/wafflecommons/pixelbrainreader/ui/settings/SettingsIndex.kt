@@ -233,7 +233,7 @@ object SettingsIndex {
         on(SettingsPage.RPG, "rpg.rules", "Tag rules", "Which #tag on a ticked task sends its XP to which of your hero's stats", Icons.Rounded.Sell, SettingsAnchors.TAG_RULES)
     )
 
-    /** The Health Connect page's row (13.6, SM1): a writing device whose Health Connect offers the history read. */
+    /** The Health Connect page's row (13.6, SM1): on every writing device, saying why when it can't act. */
     private val HEALTH: List<SettingsEntry> = listOf(
         on(
             SettingsPage.HEALTH, "health.older_history", "Older history",
