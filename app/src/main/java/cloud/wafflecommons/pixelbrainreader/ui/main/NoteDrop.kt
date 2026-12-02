@@ -37,8 +37,15 @@ class NoteDropViewModel @Inject constructor(
     /** Saves the dropped files next to [notePath] and returns their embeds, in order. */
     suspend fun save(notePath: String, files: List<Pair<Uri, String>>): List<String> {
         val embeds = files.mapNotNull { (uri, mime) ->
-            assetRepository.saveDropped(notePath, mime, displayName(uri)) { context.contentResolver.openInputStream(uri) }
-                ?.let(Attachments::embed)
+            val name = displayName(uri)
+            val open = { context.contentResolver.openInputStream(uri) }
+            // An image is resized and compressed on its way in (13.6, L4); a PDF lands as it is.
+            val saved = if (mime.startsWith("image/")) {
+                assetRepository.saveDroppedImage(notePath, mime, name, open)
+            } else {
+                assetRepository.saveDropped(notePath, mime, name, open)
+            }
+            saved?.let(Attachments::embed)
         }
         if (embeds.isNotEmpty()) pushScheduler.requestPush()
         return embeds
@@ -61,8 +68,8 @@ private val ACCEPTED_FILES = setOf("application/pdf")
 
 /**
  * Drag & drop into a note (E6), e.g. from a browser beside the app on the unfolded screen: text
- * is handed to [onInsert] as it is; images and PDFs are stored in the vault's attachment folder
- * and handed over as `![[embeds]]`.
+ * is handed to [onInsert] as it is; images (resized and compressed, 13.6 L4) and PDFs are stored
+ * in the vault's attachment folder and handed over as `![[embeds]]`.
  */
 @Composable
 fun Modifier.noteDropTarget(notePath: String?, onInsert: (String) -> Unit): Modifier {

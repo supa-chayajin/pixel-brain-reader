@@ -2,6 +2,7 @@ package cloud.wafflecommons.pixelbrainreader.data.repository
 
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import android.content.Context
+import cloud.wafflecommons.pixelbrainreader.data.capture.ImageShrinker
 import cloud.wafflecommons.pixelbrainreader.data.remote.JGitProvider
 import cloud.wafflecommons.pixelbrainreader.data.utils.SafeFileProvider
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -22,7 +23,8 @@ class AssetRepository @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val jGitProvider: JGitProvider,
     private val vaultDiscoveryRepository: VaultDiscoveryRepository,
-    private val safeFileProvider: SafeFileProvider
+    private val safeFileProvider: SafeFileProvider,
+    private val imageShrinker: ImageShrinker
 ) {
     private val rootDir: File
         get() = File(context.filesDir, "vault")
@@ -68,6 +70,36 @@ class AssetRepository @Inject constructor(
             }
             vaultDiscoveryRepository.scanSingleFile(path)
             path
+        }
+
+    /**
+     * A dropped image (13.6, L4): copied out of the other app, shrunk by [ImageShrinker] when it pays,
+     * then saved as [saveDropped] saves any file. What can't or needn't shrink lands as it came.
+     */
+    suspend fun saveDroppedImage(notePath: String, mime: String, originalName: String?, open: () -> java.io.InputStream?): String? =
+        withContext(Dispatchers.IO) {
+            VaultWriteGate.check()
+            // Staged outside the vault: git and the indexer never see the copy.
+            val staging = File(context.filesDir, "vault_staging").apply { mkdirs() }
+            val source = File(staging, "drop-source-${System.nanoTime()}.tmp")
+            try {
+                val input = open() ?: return@withContext null
+                input.use { stream -> source.outputStream().use { stream.copyTo(it) } }
+                val shrunk = try {
+                    imageShrinker.shrink(source, mime)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
+                }
+                if (shrunk != null) {
+                    saveDropped(notePath, shrunk.mime, originalName) { shrunk.bytes.inputStream() }
+                } else {
+                    saveDropped(notePath, mime, originalName) { source.inputStream() }
+                }
+            } finally {
+                if (source.exists()) source.delete()
+            }
         }
 
     fun getAssetFile(path: String): File? {
