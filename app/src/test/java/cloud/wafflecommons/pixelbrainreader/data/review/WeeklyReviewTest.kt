@@ -1,5 +1,7 @@
 package cloud.wafflecommons.pixelbrainreader.data.review
 
+import cloud.wafflecommons.pixelbrainreader.data.games.GameMinutes
+import cloud.wafflecommons.pixelbrainreader.data.games.GamingPeriod
 import cloud.wafflecommons.pixelbrainreader.data.gamification.XpGainEntry
 import cloud.wafflecommons.pixelbrainreader.data.local.entity.ChoreEntity
 import cloud.wafflecommons.pixelbrainreader.data.local.entity.DailyTaskEntity
@@ -112,7 +114,7 @@ class WeeklyReviewTest {
         assertTrue(note.startsWith("---\n"))
         assertTrue(note.contains("week: 2026-W46\n"))
         assertTrue(note.contains("\n# Semaine 46 — du 9 au 15 novembre 2026\n"))
-        for (absent in listOf("Habitudes", "Humeur", "Sommeil", "Tâches", "XP", "## 📝 Notes", "Travail", "semaine dernière")) {
+        for (absent in listOf("Habitudes", "Humeur", "Sommeil", "Jeux", "Tâches", "XP", "## 📝 Notes", "Travail", "semaine dernière")) {
             assertFalse(absent, note.contains(absent))
         }
         assertTrue(note.contains("## 🪞 Réflexion\n\n- Ce qui a marché :\n- Ce qui a coincé :\n- Ce que je change :\n"))
@@ -138,6 +140,25 @@ class WeeklyReviewTest {
         assertTrue(note.contains("- +420 XP · niveau 9\n"))
         assertTrue(note.contains("- Créées (1) : [[30_Areas/Lecture]]\n- Modifiées (1) : [[40_Resources/Kotlin]]\n"))
         assertTrue(note.contains("- Dans les dossiers de travail : 1 créée, 3 modifiées\n"))
+    }
+
+    @Test
+    fun `the week's play comes right after sleep and steps (13_6)`() {
+        val gaming = GamingPeriod(
+            from = w46.monday, to = w46.sunday, minutes = 400, days = 4,
+            games = listOf(GameMinutes("30_Areas/Games/Glass_Tower/Glass_Tower.md", "Glass Tower", 400)),
+            trophies = 1, achievements = 0, previousMinutes = 190
+        )
+        val note = WeeklyReviewFormat.render(
+            w46,
+            WeeklyFacts(health = HealthWeek(sleepMinutesAverage = 425, nights = 6, stepsAverage = null, stepDays = 0), tasksTotal = 2, gaming = gaming)
+        )
+        assertTrue(
+            note.contains(
+                "- Sommeil moyen : 7 h 05 (6 nuits)\n\n## 🎮 Jeux\n\n- Temps de jeu : 6 h 40 sur 4 jours (semaine précédente : 3 h 10)\n" +
+                    "- [[30_Areas/Games/Glass_Tower/Glass_Tower|Glass Tower]] : 6 h 40\n- Trophées : 1\n\n## ✅ Tâches et corvées\n"
+            )
+        )
     }
 
     @Test

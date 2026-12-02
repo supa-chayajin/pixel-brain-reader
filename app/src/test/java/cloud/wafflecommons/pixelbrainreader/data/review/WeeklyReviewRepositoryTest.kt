@@ -1,6 +1,9 @@
 package cloud.wafflecommons.pixelbrainreader.data.review
 
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
+import cloud.wafflecommons.pixelbrainreader.data.games.GameMinutes
+import cloud.wafflecommons.pixelbrainreader.data.games.GamingPeriod
+import cloud.wafflecommons.pixelbrainreader.data.games.GamingStatsRepository
 import cloud.wafflecommons.pixelbrainreader.data.gamification.GamificationRepository
 import cloud.wafflecommons.pixelbrainreader.data.gamification.GamificationState
 import cloud.wafflecommons.pixelbrainreader.data.gamification.PlayerProfile
@@ -40,6 +43,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 
@@ -66,11 +70,13 @@ class WeeklyReviewRepositoryTest {
     private val missionLogRepository: MissionLogRepository = mockk()
     private val modesRepository: ModesRepository = mockk(relaxed = true)
     private val userPrefs: UserPreferencesRepository = mockk(relaxed = true)
+    private val gamingStats: GamingStatsRepository = mockk()
 
     private val repository = WeeklyReviewRepository(
         noteRepository, fileRepository, draftWriter, dashboardDao, habitRepository, moodRepository,
         healthMetricsRepository, choreRepository, gamificationRepository, gitFileAges, fileContentDao,
-        evidenceRepository, objectiveRepository, loadRecoveryRepository, missionLogRepository, modesRepository, userPrefs
+        evidenceRepository, objectiveRepository, loadRecoveryRepository, missionLogRepository, modesRepository, userPrefs,
+        gamingStats
     )
     private val written = slot<String>()
 
@@ -96,6 +102,7 @@ class WeeklyReviewRepositoryTest {
         coEvery { loadRecoveryRepository.report(any()) } throws IllegalStateException("no health in the background")
         coEvery { missionLogRepository.reloadSettings() } returns MissionLogSettings()
         every { modesRepository.config } returns MutableStateFlow(ModesConfig())
+        coEvery { gamingStats.period(any(), any(), any(), any()) } returns null
     }
 
     @After
@@ -193,5 +200,31 @@ class WeeklyReviewRepositoryTest {
         assertTrue(written.captured.contains("- Créées (1) : [[30_Areas/Perso]]\n"))
         assertTrue(written.captured.contains("- Dans les dossiers de travail : 1 créée\n"))
         assertFalse(written.captured.contains("Compte rendu"))
+    }
+
+    // --- 13.6 (GV3): the week's play ---
+
+    @Test
+    fun `the week's play has its section, and a read that fails drops only that section`() = runTest {
+        coEvery { gamingStats.period(LocalDate.of(2026, 11, 9), LocalDate.of(2026, 11, 15), LocalDate.of(2026, 11, 2), zone) } returns GamingPeriod(
+            from = LocalDate.of(2026, 11, 9), to = LocalDate.of(2026, 11, 15), minutes = 95, days = 2,
+            games = listOf(GameMinutes("30_Areas/Games/Tin_Orchard/Tin_Orchard.md", "Tin Orchard", 95)),
+            trophies = 0, achievements = 2, previousMinutes = 60
+        )
+        repository.writeDue(sundayNight, zone)
+        assertTrue(
+            written.captured.contains(
+                "## 🎮 Jeux\n\n- Temps de jeu : 1 h 35 sur 2 jours (semaine précédente : 1 h)\n" +
+                    "- [[30_Areas/Games/Tin_Orchard/Tin_Orchard|Tin Orchard]] : 1 h 35\n- Succès : 2\n\n"
+            )
+        )
+
+        every { userPrefs.weeklyReviewWritten } returns flowOf("2026-W45")
+        coEvery { gamingStats.period(any(), any(), any(), any()) } throws IllegalStateException("unreadable sessions")
+        coEvery { moodRepository.getMoodsBetween(any(), any()) } returns
+            flowOf(listOf(MoodEntity(1L, "2026-11-10", "09:00", 4, "", "", null)))
+        assertEquals(w46, repository.writeDue(sundayNight, zone))
+        assertFalse(written.captured.contains("Jeux"))
+        assertTrue(written.captured.contains("- Moyenne : 4,0/5 sur 1 jour"))
     }
 }

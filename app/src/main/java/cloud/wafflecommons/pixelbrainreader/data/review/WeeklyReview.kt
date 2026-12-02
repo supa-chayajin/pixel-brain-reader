@@ -1,5 +1,7 @@
 package cloud.wafflecommons.pixelbrainreader.data.review
 
+import cloud.wafflecommons.pixelbrainreader.data.games.GamingPeriod
+import cloud.wafflecommons.pixelbrainreader.data.games.GamingReport
 import cloud.wafflecommons.pixelbrainreader.data.modes.CustodySchedule
 import cloud.wafflecommons.pixelbrainreader.data.gamification.XpCalculator
 import cloud.wafflecommons.pixelbrainreader.data.gamification.XpGainEntry
@@ -114,7 +116,9 @@ data class WeeklyFacts(
     val xpExact: Boolean = true,
     val notes: NoteActivity? = null,
     val work: WorkWeek? = null,
-    val lastWeekPlan: List<String> = emptyList()
+    val lastWeekPlan: List<String> = emptyList(),
+    /** 13.6 (GV3): the week's play, its games and awards; null when there was none (no section). */
+    val gaming: GamingPeriod? = null
 )
 
 /** The week's measured facts, from what the vault and the phone already hold (pure). */
@@ -312,6 +316,7 @@ object WeeklyReviewFormat {
                 health.stepsAverage?.let { "- Pas : ${number(it)} par jour (${count(health.stepDays, "jour", "jours")})" }
             )
         }.orEmpty())
+        section(GamingReport.HEADING, facts.gaming?.let(GamingReport::weekLines).orEmpty())
         section("✅ Tâches et corvées", listOfNotNull(
             facts.tasksTotal.takeIf { it > 0 }?.let { "- Tâches faites : ${facts.tasksDone} sur $it" },
             facts.choresDone.takeIf { it.isNotEmpty() }?.let { chores ->

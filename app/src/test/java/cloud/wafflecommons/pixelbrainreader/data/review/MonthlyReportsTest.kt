@@ -1,6 +1,9 @@
 package cloud.wafflecommons.pixelbrainreader.data.review
 
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
+import cloud.wafflecommons.pixelbrainreader.data.games.GameMinutes
+import cloud.wafflecommons.pixelbrainreader.data.games.GamingPeriod
+import cloud.wafflecommons.pixelbrainreader.data.games.GamingStatsRepository
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesConfig
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.FileRepository
@@ -45,7 +48,11 @@ class MonthlyReportsTest {
     private val fileRepository: FileRepository = mockk()
     private val draftWriter: DraftWriter = mockk()
     private val userPrefs: UserPreferencesRepository = mockk(relaxed = true)
-    private val repository = MonthlyReportsRepository(evidenceRepository, missionLogRepository, modesRepository, fileRepository, draftWriter, userPrefs)
+    private val gamingStats: GamingStatsRepository = mockk {
+        coEvery { period(any(), any(), any(), any()) } returns null
+    }
+    private val repository =
+        MonthlyReportsRepository(evidenceRepository, missionLogRepository, modesRepository, fileRepository, draftWriter, userPrefs, gamingStats)
     private val written = mutableMapOf<String, String>()
 
     private val workFigures = EvidenceFigures(
@@ -158,5 +165,46 @@ class MonthlyReportsTest {
         VaultWriteGate.readOnly = true
         assertEquals(emptyList<WrittenReport>(), repository.writeDue(lastNight))
         coVerify(exactly = 0) { draftWriter.write(any(), any()) }
+    }
+
+    // --- 13.6 (GV3): the month's play ---
+
+    private val october13 = GamingPeriod(
+        from = LocalDate.of(2026, 10, 1), to = LocalDate.of(2026, 10, 31), minutes = 400, days = 4,
+        games = listOf(GameMinutes("30_Areas/Games/Glass_Tower/Glass_Tower.md", "Glass Tower", 400)),
+        trophies = 3, achievements = 0, previousMinutes = 0
+    )
+
+    @Test
+    fun `the personal report ends with the month's play, the work report never has it`() = runTest {
+        coEvery { gamingStats.period(LocalDate.of(2026, 10, 1), LocalDate.of(2026, 10, 31), LocalDate.of(2026, 9, 1), any()) } returns october13
+
+        repository.writeDue(lastNight)
+
+        val personal = written.getValue(personalPath)
+        assertTrue(
+            personal.endsWith(
+                "\n\n## 🎮 Jeux\n\n- Temps de jeu : 6 h 40 sur 4 jours (mois précédent : rien)\n" +
+                    "- [[30_Areas/Games/Glass_Tower/Glass_Tower|Glass Tower]] : 6 h 40\n- Trophées : 3\n"
+            )
+        )
+        assertFalse(written.getValue(workPath).contains("Jeux"))
+    }
+
+    @Test
+    fun `gaming alone writes no report, and a failing read keeps the report`() = runTest {
+        coEvery { gamingStats.period(any(), any(), any(), any()) } returns october13
+        coEvery { evidenceRepository.figures(any(), EvidenceScope.PERSONAL) } returns EvidenceFigures(emptyList(), emptyList())
+        assertEquals(listOf(WrittenReport(workPath, EvidenceScope.WORK)), repository.writeDue(lastNight))
+
+        coEvery { evidenceRepository.figures(any(), EvidenceScope.PERSONAL) } returns personalFigures
+        coEvery { gamingStats.period(any(), any(), any(), any()) } throws IllegalStateException("unreadable")
+        written.clear()
+        assertEquals(
+            listOf(WrittenReport(workPath, EvidenceScope.WORK), WrittenReport(personalPath, EvidenceScope.PERSONAL)),
+            repository.writeDue(lastNight)
+        )
+        assertFalse(written.getValue(personalPath).contains("Jeux"))
+        coVerify { userPrefs.setMonthlyReportsWritten("2026-10") }
     }
 }

@@ -2,6 +2,7 @@ package cloud.wafflecommons.pixelbrainreader.data.review
 
 import android.util.Log
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
+import cloud.wafflecommons.pixelbrainreader.data.games.GamingStatsRepository
 import cloud.wafflecommons.pixelbrainreader.data.gamification.GamificationRepository
 import cloud.wafflecommons.pixelbrainreader.data.local.dao.DailyDashboardDao
 import cloud.wafflecommons.pixelbrainreader.data.local.dao.FileContentDao
@@ -59,7 +60,8 @@ class WeeklyReviewRepository @Inject constructor(
     private val loadRecoveryRepository: LoadRecoveryRepository,
     private val missionLogRepository: MissionLogRepository,
     private val modesRepository: ModesRepository,
-    private val userPrefs: UserPreferencesRepository
+    private val userPrefs: UserPreferencesRepository,
+    private val gamingStats: GamingStatsRepository
 ) {
 
     /**
@@ -128,7 +130,8 @@ class WeeklyReviewRepository @Inject constructor(
                 xpExact = xpExact,
                 notes = optional(null) { notesOf(week, zone, isWork) },
                 work = optional(null) { workOf(week, today) },
-                lastWeekPlan = lastWeek?.let(WeeklyReviewFormat::planLines).orEmpty()
+                lastWeekPlan = lastWeek?.let(WeeklyReviewFormat::planLines).orEmpty(),
+                gaming = optional(null) { gamingStats.period(week.monday, week.sunday, week.monday.minusWeeks(1), zone) }
             )
         }
 

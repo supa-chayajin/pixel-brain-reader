@@ -2,6 +2,8 @@ package cloud.wafflecommons.pixelbrainreader.data.review
 
 import android.util.Log
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
+import cloud.wafflecommons.pixelbrainreader.data.games.GamingReport
+import cloud.wafflecommons.pixelbrainreader.data.games.GamingStatsRepository
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.FileRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.UserPreferencesRepository
@@ -16,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.time.LocalDateTime
+import java.time.YearMonth
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -34,7 +37,8 @@ class MonthlyReportsRepository @Inject constructor(
     private val modesRepository: ModesRepository,
     private val fileRepository: FileRepository,
     private val draftWriter: DraftWriter,
-    private val userPrefs: UserPreferencesRepository
+    private val userPrefs: UserPreferencesRepository,
+    private val gamingStats: GamingStatsRepository
 ) {
 
     /** Writes the most recent due month's reports unless they were written before; what was written. */
@@ -78,7 +82,10 @@ class MonthlyReportsRepository @Inject constructor(
                 val personal = evidenceRepository.figures(period, EvidenceScope.PERSONAL)
                 val path = MonthlyReports.personalPath(month)
                 if (EvidenceReport.facts(personal).isNotEmpty() && !fileRepository.fileExists(path)) {
-                    written += WrittenReport(draftWriter.write(path, EvidenceReport.render(period, personal, today, at = path)), EvidenceScope.PERSONAL)
+                    val report = EvidenceReport.render(period, personal, today, at = path)
+                    // 13.6 (GV3): the month's play ends the personal report; gaming alone writes none.
+                    val gaming = gamingSection(month)
+                    written += WrittenReport(draftWriter.write(path, GamingReport.appended(report, gaming)), EvidenceScope.PERSONAL)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -90,6 +97,18 @@ class MonthlyReportsRepository @Inject constructor(
         if (!failed) userPrefs.setMonthlyReportsWritten(month.toString())
         Log.i(TAG, "Monthly reports for $month: ${written.size} written")
         written
+    }
+
+    /** The month's 🎮 section, or "" when there is no play or it can't be read (the report goes without it). */
+    private suspend fun gamingSection(month: YearMonth): String = try {
+        gamingStats.period(month.atDay(1), month.atEndOfMonth(), month.minusMonths(1).atDay(1))
+            ?.let(GamingReport::monthSection)
+            .orEmpty()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "Gaming for $month not read: ${e.javaClass.simpleName}")
+        ""
     }
 
     private companion object {
