@@ -10,6 +10,9 @@ import cloud.wafflecommons.pixelbrainreader.data.ai.AiLanguage
 import cloud.wafflecommons.pixelbrainreader.data.ai.ChatScope
 import cloud.wafflecommons.pixelbrainreader.data.ai.ChatScopeRepository
 import cloud.wafflecommons.pixelbrainreader.data.ai.ChatSeedRepository
+import cloud.wafflecommons.pixelbrainreader.data.ai.DaysLikeQuestion
+import cloud.wafflecommons.pixelbrainreader.data.days.DaysLikeRepository
+import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.ai.LocalAiManager
 import cloud.wafflecommons.pixelbrainreader.data.ai.NanoException
 import cloud.wafflecommons.pixelbrainreader.data.ai.NanoState
@@ -183,7 +186,9 @@ class ChatViewModel @Inject constructor(
     private val chatSeedRepository: ChatSeedRepository,
     private val chatScopeRepository: ChatScopeRepository,
     private val scopedContext: ScopedContext,
-    private val noteTimeTravel: NoteTimeTravel
+    private val noteTimeTravel: NoteTimeTravel,
+    /** "Days like today" (13.6, SB4). */
+    private val daysLikeRepository: DaysLikeRepository
 ) : ViewModel() {
 
     // --- Mode (UI-only state) ------------------------------------------------
@@ -345,8 +350,12 @@ class ChatViewModel @Inject constructor(
             val grounded = mode == ChatMode.ORACLE || (mode == ChatMode.PRESET && preset.useNotes)
             // A scope applies to the grounded surfaces only (K2).
             val scope = chatScopeRepository.scope.value?.takeIf { grounded && !continuation }
+            // "Days like today" (13.6, SB4): the past days most like today, on the whole vault. Never on a
+            // read-only device: the AI is off there.
+            val daysLike = grounded && scope == null && !continuation && !VaultWriteGate.readOnly &&
+                DaysLikeQuestion.matches(asked)
             // A question about the past (K4, D9): "il y a un an", "en mars 2025"… on the whole vault.
-            val travel = if (grounded && scope == null && !continuation) {
+            val travel = if (grounded && scope == null && !continuation && !daysLike) {
                 TimeTravelQuestion.parse(asked, java.time.LocalDate.now())
             } else {
                 null
@@ -374,6 +383,22 @@ class ChatViewModel @Inject constructor(
                 continuation -> {
                     ragContext = lastContext
                     sources = lastSources
+                }
+                daysLike -> {
+                    loadingStage = "🗓️ Finding days like today…"
+                    // Today built now, the past days from their vectors; the days' notes are the sources, so
+                    // each chip opens its day. No day like it: nothing to read, as an empty retrieval.
+                    val found = try {
+                        daysLikeRepository.chatContext(java.time.LocalDate.now())
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w("RAG_DEBUG", "Days like today: ${e.javaClass.simpleName}")
+                        null
+                    }
+                    ragContext = found?.context
+                    sources = found?.sources.orEmpty()
+                    if (found != null) nanoQuery = DaysLikeQuestion.ask(asked)
                 }
                 travel != null -> {
                     loadingStage = "🕰️ Looking back to " +

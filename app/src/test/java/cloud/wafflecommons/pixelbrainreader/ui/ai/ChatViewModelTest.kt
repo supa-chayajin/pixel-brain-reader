@@ -1,9 +1,12 @@
 package cloud.wafflecommons.pixelbrainreader.ui.ai
 
+import cloud.wafflecommons.pixelbrainreader.data.ai.AiLanguage
 import cloud.wafflecommons.pixelbrainreader.data.ai.ChatSeed
 import cloud.wafflecommons.pixelbrainreader.data.ai.ChatScope
 import cloud.wafflecommons.pixelbrainreader.data.ai.ChatScopeRepository
 import cloud.wafflecommons.pixelbrainreader.data.ai.ChatSeedRepository
+import cloud.wafflecommons.pixelbrainreader.data.days.DaysLikeContext
+import cloud.wafflecommons.pixelbrainreader.data.days.DaysLikeRepository
 import cloud.wafflecommons.pixelbrainreader.data.ai.NoteTimeTravel
 import cloud.wafflecommons.pixelbrainreader.data.ai.ScopedContext
 import cloud.wafflecommons.pixelbrainreader.data.ai.ThenVsNow
@@ -104,6 +107,7 @@ class ChatViewModelTest {
     private val chatScopeRepository = ChatScopeRepository()
     private val scopedContext: ScopedContext = mockk()
     private val noteTimeTravel: NoteTimeTravel = mockk()
+    private val daysLikeRepository: DaysLikeRepository = mockk()
     private lateinit var fakeRepo: FakeChatRepository
 
     private lateinit var viewModel: ChatViewModel
@@ -122,7 +126,8 @@ class ChatViewModelTest {
             chatSeedRepository = chatSeedRepository,
             chatScopeRepository = chatScopeRepository,
             scopedContext = scopedContext,
-            noteTimeTravel = noteTimeTravel
+            noteTimeTravel = noteTimeTravel,
+            daysLikeRepository = daysLikeRepository
         )
     }
 
@@ -150,6 +155,44 @@ class ChatViewModelTest {
         assertEquals("Avril, puis mai.", answer.content)
         assertEquals(day, ThenVsNow.dayOf(answer.sources))
         assertEquals(listOf("Garden/Plan.md"), ThenVsNow.notesOf(answer.sources))
+    }
+
+    // --- SB4 (13.6): days like today ---
+
+    @Test
+    fun `days like today read the similar days, and keep their notes as the sources`() = runTest {
+        coEvery { daysLikeRepository.chatContext(any()) } returns DaysLikeContext(
+            "[Aujourd'hui]\nMoments : jardin\n\n[Journée du jeudi 12 novembre 2026]\nMoments : jardin, soupe",
+            listOf("10_Journal/2026-11-12.md")
+        )
+        every {
+            localAiManager.generateAugmentedResponseStream(
+                any(),
+                match { it?.contains("Journée du jeudi 12 novembre 2026") == true },
+                any(),
+                match { it.contains("ce que ces journées ont en commun") && it.endsWith(AiLanguage.DIRECTIVE) }
+            )
+        } returns flowOf("Deux journées au jardin.")
+
+        viewModel.sendMessage("Quelles journées ressemblent à aujourd'hui ?")
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { noteRetrieval.search(any(), any()) }
+        val answer = fakeRepo.snapshot("RAG")[1]
+        assertEquals("Deux journées au jardin.", answer.content)
+        assertEquals(listOf("10_Journal/2026-11-12.md"), answer.sources)
+    }
+
+    @Test
+    fun `no day like today leaves the answer without context, never with other notes`() = runTest {
+        coEvery { daysLikeRepository.chatContext(any()) } returns null
+        every { localAiManager.generateAugmentedResponseStream(any(), null, any(), "days like today?") } returns flowOf("Rien.")
+
+        viewModel.sendMessage("days like today?")
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { noteRetrieval.search(any(), any()) }
+        assertEquals(emptyList<String>(), fakeRepo.snapshot("RAG")[1].sources)
     }
 
     // --- K2 (12.20): Ask this note / this folder, and Continue ---
