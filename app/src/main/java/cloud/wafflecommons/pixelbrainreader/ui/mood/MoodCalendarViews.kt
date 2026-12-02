@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronLeft
@@ -71,7 +72,9 @@ import cloud.wafflecommons.pixelbrainreader.data.mood.DayBand
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEmojiSet
 import cloud.wafflecommons.pixelbrainreader.ui.components.ConnectedButtonRow
 import cloud.wafflecommons.pixelbrainreader.ui.components.CortexIconButton
+import cloud.wafflecommons.pixelbrainreader.ui.components.connectedChoice
 import cloud.wafflecommons.pixelbrainreader.ui.components.connectedShapes
+import kotlinx.coroutines.flow.drop
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
@@ -152,11 +155,13 @@ private fun WeekStrip(state: MoodTabState, actions: MoodCalendarActions) {
             if (abs(pager.currentPage - selectedPage) > 2) pager.scrollToPage(selectedPage) else pager.animateScrollToPage(selectedPage)
         }
     }
-    // A swipe moves the chosen day: the same weekday in the week it settles on.
+    // A swipe moves the chosen day: the same weekday in the week it settles on. The first value
+    // is never a swipe: it is the page the pager starts on, which a recreated process restores
+    // from its saved state before the effect above can move it to the chosen day.
     val current by rememberUpdatedState(state)
     val onWeekPage by rememberUpdatedState(actions.onWeekPage)
     LaunchedEffect(pager) {
-        snapshotFlow { pager.settledPage }.collect { page ->
+        snapshotFlow { pager.settledPage }.drop(1).collect { page ->
             val shown = current
             if (page != MoodCalendarMath.pageOf(shown.selected, shown.firstDay, shown.today)) onWeekPage(page)
         }
@@ -361,17 +366,17 @@ private fun MonthView(state: MoodTabState, actions: MoodCalendarActions) {
     }
 }
 
-/** Month | Year, a connected group. */
+/** Month | Year, a connected group: one choice, read as radio buttons. */
 @Composable
 private fun ModeSwitch(mode: MoodCalendarMode, onMode: (MoodCalendarMode) -> Unit) {
     val choices = listOf(MoodCalendarMode.MONTH to "Month", MoodCalendarMode.YEAR to "Year")
-    ConnectedButtonRow(modifier = Modifier.fillMaxWidth()) {
+    ConnectedButtonRow(modifier = Modifier.fillMaxWidth().selectableGroup()) {
         choices.forEachIndexed { index, (value, label) ->
             ToggleButton(
                 checked = mode == value,
                 onCheckedChange = { if (mode != value) onMode(value) },
                 shapes = connectedShapes(index, choices.size),
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).connectedChoice(mode == value)
             ) {
                 Text(label)
             }

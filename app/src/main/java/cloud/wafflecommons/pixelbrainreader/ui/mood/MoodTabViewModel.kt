@@ -2,6 +2,7 @@ package cloud.wafflecommons.pixelbrainreader.ui.mood
 
 import android.util.Log
 import androidx.compose.runtime.Immutable
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
@@ -44,6 +45,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
 import java.util.Locale
 import javax.inject.Inject
 
@@ -81,10 +83,16 @@ data class MoodTabState(
     val weekCount: Int get() = MoodCalendarMath.weekCount(firstDay, today)
 }
 
-/** The check-in sheet the tab has open (a StateFlow, so a rotation keeps it). */
+/** The check-in sheet the tab has open (a StateFlow, so a rotation keeps it; saved, so the process's death does too). */
 sealed interface MoodSheet {
     data class New(val date: LocalDate, val score: Int?) : MoodSheet
     data class Edit(val date: LocalDate, val entry: MoodEntry) : MoodSheet
+
+    /**
+     * MD18: while screen-share safe hides the page, only a new check-in's sheet shows (it holds no
+     * figure); an Edit sheet, with a check-in's face, tags and note, waits closed until it is off.
+     */
+    fun shownWhile(healthHidden: Boolean): Boolean = !healthHidden || this is New
 }
 
 /** A line for the tab's snackbar, with its Undo when it has one. */
@@ -100,7 +108,9 @@ sealed interface MoodUndo {
  * the writes. Every mood write runs in this process and goes through Room, which re-emits (the
  * sheet, the tab, the widget, the evening check-in, a sync's reconcile), so the page follows
  * without `foregroundEvents`; [AppClock.today] covers midnight, a time change and a zone change.
- * A check-in from the tab earns no XP (MD20).
+ * A check-in from the tab earns no XP (MD20). The page's choices and its open sheet are kept in
+ * [savedState]: when the system kills the process, the NavHost brings the tab back with its pager's
+ * page and the sheet's draft, which wait for the same day and an equal sheet.
  */
 @HiltViewModel
 class MoodTabViewModel @Inject constructor(
@@ -108,7 +118,8 @@ class MoodTabViewModel @Inject constructor(
     private val moodTagRepository: MoodTagRepository,
     gamificationPreferences: GamificationPreferences,
     private val syncOrchestrator: SyncOrchestrator,
-    private val appClock: AppClock
+    private val appClock: AppClock,
+    private val savedState: SavedStateHandle
 ) : ViewModel() {
 
     /** What the page chose: null [TabUi.selectedDay] is today, so the page follows midnight. */
@@ -150,9 +161,13 @@ class MoodTabViewModel @Inject constructor(
         }
     }
 
-    private val ui = MutableStateFlow(TabUi())
+    private val ui = MutableStateFlow(restoredUi(appClock.today.value))
 
-    private val _sheet = MutableStateFlow<MoodSheet?>(null)
+    /** The Edit sheet open when the process died (its day and row key), until the first rows are read. */
+    @Volatile
+    private var restoringEdit: Pair<LocalDate, String>? = savedEdit()
+
+    private val _sheet = MutableStateFlow(savedNew())
     val sheet: StateFlow<MoodSheet?> = _sheet.asStateFlow()
 
     private val _messages = Channel<MoodMessage>(Channel.BUFFERED)
@@ -175,6 +190,7 @@ class MoodTabViewModel @Inject constructor(
         .onEach { read ->
             lastDerived = read
             forgetReadBack(read)
+            restoreEdit(read)
         }
 
     private val look: Flow<Pair<MoodEmojiSet, MoodScoreWords>> =
@@ -189,6 +205,9 @@ class MoodTabViewModel @Inject constructor(
 
     init {
         viewModelScope.launch { moodTagRepository.ensureLoaded() }
+        // Written on the main thread only, as each choice settles.
+        viewModelScope.launch { ui.collect { saveUi(it) } }
+        viewModelScope.launch { _sheet.collect { saveSheet(it) } }
     }
 
     // --- The calendar ---
@@ -427,6 +446,65 @@ class MoodTabViewModel @Inject constructor(
         if (openUndo === undo) openUndo = null
     }
 
+    // --- What outlives the process ---
+
+    /** The choices saved before the process died; a saved day that is no longer in the past is today again. */
+    private fun restoredUi(today: LocalDate): TabUi = TabUi(
+        selectedDay = savedState.get<String>(KEY_DAY)?.let(::dateOrNull)?.takeIf { it.isBefore(today) },
+        mode = savedState.get<String>(KEY_MODE)?.let { name -> MoodCalendarMode.entries.firstOrNull { it.name == name } }
+            ?: MoodCalendarMode.WEEK,
+        month = savedState.get<String>(KEY_MONTH)?.let(::monthOrNull),
+        year = savedState.get<Int>(KEY_YEAR),
+        highlight = savedState.get<String>(KEY_HIGHLIGHT)
+    )
+
+    /** The pending deletes are never saved: their rows are read again. */
+    private fun saveUi(chosen: TabUi) {
+        savedState[KEY_DAY] = chosen.selectedDay?.toString()
+        savedState[KEY_MODE] = chosen.mode.name
+        savedState[KEY_MONTH] = chosen.month?.toString()
+        savedState[KEY_YEAR] = chosen.year
+        savedState[KEY_HIGHLIGHT] = chosen.highlight
+    }
+
+    /** A new check-in's sheet as it was saved: rebuilt at once (an equal sheet gets its draft back). */
+    private fun savedNew(): MoodSheet? {
+        if (VaultWriteGate.readOnly || savedState.get<String>(KEY_SHEET) != SHEET_NEW) return null
+        val date = savedState.get<String>(KEY_SHEET_DATE)?.let(::dateOrNull) ?: return null
+        return MoodSheet.New(date, savedState.get<Int>(KEY_SHEET_SCORE))
+    }
+
+    /** An Edit sheet as it was saved: its check-in is looked up in the first rows read ([restoreEdit]). */
+    private fun savedEdit(): Pair<LocalDate, String>? {
+        if (VaultWriteGate.readOnly || savedState.get<String>(KEY_SHEET) != SHEET_EDIT) return null
+        val date = savedState.get<String>(KEY_SHEET_DATE)?.let(::dateOrNull) ?: return null
+        val key = savedState.get<String>(KEY_SHEET_ENTRY)?.takeIf { it.isNotEmpty() } ?: return null
+        return date to key
+    }
+
+    /** The saved Edit sheet opens again on its check-in as read now; a check-in that is gone leaves it closed. */
+    private fun restoreEdit(read: Derived) {
+        val (date, key) = restoringEdit ?: return
+        restoringEdit = null
+        val row = read.rowsByDate[date.toString()]?.firstOrNull { it.entryKey == key } ?: return
+        _sheet.compareAndSet(null, MoodSheet.Edit(date, MoodRows.toEntry(row)))
+    }
+
+    private fun saveSheet(sheet: MoodSheet?) {
+        savedState[KEY_SHEET] = when (sheet) {
+            null -> null
+            is MoodSheet.New -> SHEET_NEW
+            is MoodSheet.Edit -> SHEET_EDIT
+        }
+        savedState[KEY_SHEET_DATE] = when (sheet) {
+            null -> null
+            is MoodSheet.New -> sheet.date.toString()
+            is MoodSheet.Edit -> sheet.date.toString()
+        }
+        savedState[KEY_SHEET_SCORE] = (sheet as? MoodSheet.New)?.score
+        savedState[KEY_SHEET_ENTRY] = (sheet as? MoodSheet.Edit)?.entry?.key
+    }
+
     // --- Helpers ---
 
     private fun send(message: MoodMessage) {
@@ -502,7 +580,32 @@ class MoodTabViewModel @Inject constructor(
         const val CHANGED = "This check-in changed. Pull to refresh."
         val TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
 
+        // The saved state's keys (the process's own, never written to the vault or the preferences).
+        const val KEY_DAY = "mood_tab_day"
+        const val KEY_MODE = "mood_tab_mode"
+        const val KEY_MONTH = "mood_tab_month"
+        const val KEY_YEAR = "mood_tab_year"
+        const val KEY_HIGHLIGHT = "mood_tab_highlight"
+        const val KEY_SHEET = "mood_tab_sheet"
+        const val KEY_SHEET_DATE = "mood_tab_sheet_date"
+        const val KEY_SHEET_SCORE = "mood_tab_sheet_score"
+        const val KEY_SHEET_ENTRY = "mood_tab_sheet_entry"
+        const val SHEET_NEW = "new"
+        const val SHEET_EDIT = "edit"
+
         fun pendingKey(date: LocalDate, key: String): String = "$date/$key"
+
+        fun dateOrNull(text: String): LocalDate? = try {
+            LocalDate.parse(text)
+        } catch (e: DateTimeParseException) {
+            null
+        }
+
+        fun monthOrNull(text: String): YearMonth? = try {
+            YearMonth.parse(text)
+        } catch (e: DateTimeParseException) {
+            null
+        }
 
         fun initialState(today: LocalDate) = MoodTabState(
             today = today,

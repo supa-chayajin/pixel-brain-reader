@@ -1,5 +1,6 @@
 package cloud.wafflecommons.pixelbrainreader.ui.mood
 
+import androidx.lifecycle.SavedStateHandle
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.local.entity.MoodEntity
 import cloud.wafflecommons.pixelbrainreader.data.local.preferences.GamificationPreferences
@@ -38,6 +39,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -69,6 +71,9 @@ class MoodTabViewModelTest {
     private val clock: AppClock = mockk()
     private var viewModel: MoodTabViewModel? = null
 
+    /** Each ViewModel's saved state, as the NavHost gives it. */
+    private val handles = HashMap<MoodTabViewModel, SavedStateHandle>()
+
     // Three check-ins of today, in file order.
     private val a = entry("08:00", 3, "aaaa0001", "Baking")
     private val b = entry("12:00", 4, "bbbb0002", "Cousins")
@@ -95,7 +100,23 @@ class MoodTabViewModelTest {
         VaultWriteGate.readOnly = false
     }
 
-    private fun viewModel() = MoodTabViewModel(repository, tagRepository, preferences, sync, clock).also { viewModel = it }
+    private fun viewModel(saved: SavedStateHandle = SavedStateHandle()) =
+        MoodTabViewModel(repository, tagRepository, preferences, sync, clock, saved).also {
+            viewModel = it
+            handles[it] = saved
+        }
+
+    /**
+     * The system killed the process: the old ViewModel is gone, and the NavHost hands the tab's new
+     * one a handle rebuilt from what the old one saved.
+     */
+    private fun TestScope.afterProcessDeath(old: MoodTabViewModel): MoodTabViewModel {
+        // The saved state follows each choice on the main thread.
+        advanceUntilIdle()
+        old.cancelAndAwait(testDispatcher.scheduler)
+        val saved = handles.getValue(old)
+        return viewModel(SavedStateHandle(saved.keys().associateWith { saved.get<Any?>(it) }))
+    }
 
     private fun entry(time: String, score: Int, id: String?, vararg tags: String) =
         MoodEntryDto(time, score, "x", tags.toList(), null, id)
@@ -369,6 +390,80 @@ class MoodTabViewModelTest {
             )
         }
         assertEquals("Check-in saved", messages.single().text)
+    }
+
+    @Test
+    fun `the chosen day, the calendar and the highlight come back after the process died`() = runTest(testDispatcher) {
+        rows.value = dao(LocalDate.of(2026, 11, 3) to listOf(entry("09:00", 4, "s0000001", "Baking")), today to listOf(a))
+        val vm = viewModel()
+        watch(vm)
+        vm.awaitState { !it.loading && it.firstDay != null }
+        val past = LocalDate.of(2026, 11, 20)
+        vm.select(past)
+        vm.awaitState { it.selected == past }
+        vm.highlight("Baking")
+        vm.awaitState { it.highlightTag == "Baking" }
+
+        val restored = afterProcessDeath(vm)
+        watch(restored)
+        val state = restored.awaitState { !it.loading && it.highlightTag == "Baking" }
+
+        // The pager restores its page: the chosen day must match it, never jump back to today.
+        assertEquals(past, state.selected)
+        assertEquals(MoodCalendarMode.MONTH, state.mode)
+        assertEquals(YearMonth.of(2026, 11), state.month)
+    }
+
+    @Test
+    fun `an open sheet comes back after the process died, an Edit one on its check-in`() = runTest(testDispatcher) {
+        rows.value = dao(today to listOf(a, b, c))
+        val vm = viewModel()
+        watch(vm)
+        val shownB = vm.awaitState { it.entries.size == 3 }.entries.first { it.id == "bbbb0002" }
+
+        vm.openNew(today.minusDays(1), 4)
+        val newSheet = afterProcessDeath(vm)
+        // Equal to the one before, so its saved draft (face, tags, note, time) is composed again.
+        assertEquals(MoodSheet.New(today.minusDays(1), 4), newSheet.sheet.value)
+
+        newSheet.openEdit(today, shownB)
+        val editSheet = afterProcessDeath(newSheet)
+        watch(editSheet)
+        val back = withContext(Dispatchers.Default) { withTimeout(5_000) { editSheet.sheet.first { it != null } } }
+        assertEquals(MoodSheet.Edit(today, shownB), back)
+
+        editSheet.closeSheet()
+        assertNull(afterProcessDeath(editSheet).sheet.value)
+    }
+
+    @Test
+    fun `a saved Edit sheet whose check-in is gone stays closed`() = runTest(testDispatcher) {
+        rows.value = dao(today to listOf(a, b, c))
+        val vm = viewModel()
+        watch(vm)
+        val shownB = vm.awaitState { it.entries.size == 3 }.entries.first { it.id == "bbbb0002" }
+        vm.openEdit(today, shownB)
+        // Deleted on the desktop and pulled before the tab came back.
+        rows.value = dao(today to listOf(a, c))
+
+        val restored = afterProcessDeath(vm)
+        watch(restored)
+        restored.awaitState { !it.loading && it.entries.size == 2 }
+        advanceUntilIdle()
+
+        assertNull(restored.sheet.value)
+    }
+
+    @Test
+    fun `an Edit sheet waits closed while screen-share safe hides the page`() {
+        val edit = MoodSheet.Edit(today, MoodEntry("08:00", 3, "x", listOf("Baking"), note = "a note"))
+        val new = MoodSheet.New(today, 4)
+
+        assertFalse(edit.shownWhile(healthHidden = true))
+        assertTrue(edit.shownWhile(healthHidden = false))
+        // A new check-in's sheet holds no figure (MD18).
+        assertTrue(new.shownWhile(healthHidden = true))
+        assertTrue(new.shownWhile(healthHidden = false))
     }
 
     @Test

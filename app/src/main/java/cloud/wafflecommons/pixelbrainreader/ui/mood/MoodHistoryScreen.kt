@@ -181,9 +181,10 @@ fun MoodHistoryScreen(
     }
 
     // The tab hosts its own sheet (§4.9); MainScreen's shared one stays Daily's. key(open): a new
-    // request starts fresh, and an equal one after a recreation gets its saved draft back.
+    // request starts fresh, and an equal one after a recreation gets its saved draft back. While
+    // screen-share safe hides the page, an Edit sheet waits closed (MD18) and comes back after.
     val open = sheet
-    if (open != null) {
+    if (open != null && open.shownWhile(hideHealth)) {
         key(open) {
             when (open) {
                 is MoodSheet.New -> MoodCheckInSheet(
@@ -222,6 +223,11 @@ fun MoodHistoryScreen(
 private fun MoodPage(state: MoodTabState, patterns: MoodPatternsState, actions: MoodPageActions) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    // MD10: a tag's days show on the calendar, at the top of the page (a pattern's tag or the day's).
+    val showTag: (String) -> Unit = { tag ->
+        actions.onHighlight(tag)
+        scope.launch { listState.animateScrollToItem(if (state.readOnly) 1 else 0) }
+    }
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val side = max(16.dp, (maxWidth - ContentMaxWidth) / 2 + 16.dp)
         LazyColumn(
@@ -237,17 +243,13 @@ private fun MoodPage(state: MoodTabState, patterns: MoodPatternsState, actions: 
                 MoodCalendar(state, actions.calendar, Modifier.padding(bottom = MOOD_BLOCK_GAP))
             }
             highlightItem(state, actions)
-            dayItems(state, actions)
+            dayItems(state, actions, onTag = showTag)
             moodPatternsItems(
                 patterns = patterns,
                 book = state.book,
                 today = state.today,
                 onWindow = actions.onWindow,
-                onTag = { tag ->
-                    actions.onHighlight(tag)
-                    // MD10: a tag's days show on the calendar, at the top of the page.
-                    scope.launch { listState.animateScrollToItem(if (state.readOnly) 1 else 0) }
-                },
+                onTag = showTag,
                 onOpenMoodSettings = actions.onOpenMoodSettings
             )
         }
@@ -260,6 +262,11 @@ private fun WideMoodPage(state: MoodTabState, patterns: MoodPatternsState, actio
     val left = rememberLazyListState()
     val right = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    // The calendar is on the left: a tag tapped on either side scrolls it into view.
+    val showTag: (String) -> Unit = { tag ->
+        actions.onHighlight(tag)
+        scope.launch { left.animateScrollToItem(0) }
+    }
     Column(modifier = Modifier.fillMaxSize()) {
         if (state.readOnly) {
             ReadOnlyNotice(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
@@ -287,10 +294,7 @@ private fun WideMoodPage(state: MoodTabState, patterns: MoodPatternsState, actio
                     book = state.book,
                     today = state.today,
                     onWindow = actions.onWindow,
-                    onTag = { tag ->
-                        actions.onHighlight(tag)
-                        scope.launch { left.animateScrollToItem(0) }
-                    },
+                    onTag = showTag,
                     onOpenMoodSettings = actions.onOpenMoodSettings
                 )
             }
@@ -302,7 +306,7 @@ private fun WideMoodPage(state: MoodTabState, patterns: MoodPatternsState, actio
                 contentPadding = PaddingValues(top = 8.dp, bottom = NavBarClearance),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                dayItems(state, actions)
+                dayItems(state, actions, onTag = showTag)
             }
         }
     }
@@ -335,13 +339,16 @@ private fun LazyListScope.highlightItem(state: MoodTabState, actions: MoodPageAc
     }
 }
 
-/** The chosen day's card, then its check-ins (newest first, a segmented list), or the empty line. */
-private fun LazyListScope.dayItems(state: MoodTabState, actions: MoodPageActions) {
+/**
+ * The chosen day's card, then its check-ins (newest first, a segmented list), or the empty line.
+ * [onTag]: a tag on the card shows its days on the calendar and scrolls the calendar into view.
+ */
+private fun LazyListScope.dayItems(state: MoodTabState, actions: MoodPageActions, onTag: (String) -> Unit) {
     item(key = "day") {
         MoodDayCard(
             state = state,
             onOpenNew = actions.onOpenNew,
-            onTagClick = { tag -> actions.onHighlight(tag) },
+            onTagClick = onTag,
             modifier = Modifier.padding(bottom = MOOD_BLOCK_GAP)
         )
     }
