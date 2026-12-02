@@ -7,9 +7,108 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Planned: `documentation/plans/2026-11-28-13.4-the-pending-items.md`, in the owner's order: Games v2
-(builds and guides, gaming in Life Stats and the reviews, a Now playing widget, "Started earlier"),
-the small fixes, the second brain's part two, then work & modes. The Wear OS companion is v14.
+Planned: K1, the smaller embedder (`documentation/plans/2026-11-28-13.4-the-pending-items.md`, SB1–SB3:
+the export, then the int8 model, both measured on the Fold), and the watch's mood card. The Wear OS
+companion is v14.
+
+## [13.6.0] — 2026-12-02
+
+Games v2, the small fixes, Days like this and work & modes: the pending items of 28 November
+(`documentation/plans/2026-11-28-13.4-the-pending-items.md`) in the owner's order, built in one day,
+with 13.5's two skipped reviews and their fixes. K1, the smaller embedder (SB1–SB3), waits: its export
+needs tools this Mac lacks, and its gate is a measurement on the Fold.
+
+### Added
+
+- **Builds & guides on a game's page (GV1, GV2):**
+  - A card groups the notes of the game folder's Builds, Bosses, Quests and Guides subfolders, each
+    with its one-line idea. A tap opens the note.
+  - New build, New boss, New quest and New guide fill in the vault's templates (`T_Build`, `T_Boss`,
+    `T_Quest`, `T_Guide` in `99_System/Templates`, else a built-in shape) into that subfolder. A note
+    is never overwritten.
+  - A pinned build (`game_build`) shows on the session's notification and on the Now playing card.
+- **Gaming in the stats (GV3):**
+  - A Gaming card, last in Life Stats: hours this week and this month, 12 weekly bars, the top 3
+    games, and the trophies and achievements earned.
+  - Honest insights compares sleep the night after and the day's mood on gaming days (30 minutes of
+    play or more) with days without play, under the usual rules (nothing below 14 paired days).
+  - A `## 🎮 Jeux` section in the weekly note, after sleep, and at the end of the personal monthly
+    report.
+- **A Now playing widget (GV4),** from 2×2 to 4×2. While a session runs: its cover, "Since 21:05",
+  Stop, and Keep playing when asked. Otherwise the game played last, its hours and Start. The cover
+  comes from the phone's cache only.
+- **"Started earlier" (GV5):** for 15 minutes after a session starts at once (from the app or the
+  tile), its notification offers to move the start 10, 20 or 30 minutes back.
+- **Days like this (SB4):**
+  - A Daily block lists the 5 past days most like today: the date, the mood and one line. A tap opens
+    that day's note. It arrives in the "More today" fold, and computes nothing and loads no model
+    until it shows.
+  - A daily note in the reader lists the days like it, after its text. A tap opens that day's note,
+    so you can hop from day to day.
+  - Chat answers "days like today", in French or English, from those days.
+  - Each day is one document: its own writing, mood and tags (never the People tags), sleep and
+    steps, and the games. Days are embedded on the phone after the notes, into a table no note search
+    reads. Private notes count only while their AI switch is on and the journal is open.
+  - Room goes to v35 with an in-place migration (`day_vectors`); the chat history and the notes'
+    vectors are kept.
+- **A weekly security watch (WM1):**
+  - A watchlist in the vault, `99_System/Security watchlist.md`: one `ecosystem: name` per line,
+    with an optional version.
+  - Once a week, one osv.dev query per package, shown in the privacy ledger as Security watch. The
+    week's first run that reaches osv.dev writes the note, normally Monday at 10:00.
+  - The note, `Security watch/<yyyy>-W<ww>.md` in the first work folder (the inbox without work
+    folders), is in French: each advisory linked to osv.dev, its severity, and the affected and fixed
+    versions.
+  - Its notification shows in Work mode only, when something was found. The work report counts the
+    advisories.
+- **Widgets per mode (WM2):** Settings › Navigation › Widgets chooses the modes each widget shows
+  in. A hidden widget shows the mode's emblem and name and no data; a tap opens the app. Widgets
+  follow the mode whether the app is open or closed.
+- **Notifications per mode (WM3):** Settings › Reminders gains "Shows in" buttons for the evening
+  check-in, the private vault reminder, chores & habits, the reviews, Focus done and "Still
+  playing?". Focus done shows in Work and Personal by default. A hidden "Still playing?" isn't asked,
+  and the session runs on.
+- **Changed files (WM4):** Settings › Vault & device › Changed files lists what isn't on GitHub yet.
+  Each file shows its diff and when it was saved. Push now sends them; the page itself makes no
+  network call.
+- **Older history (SM1):** Settings › Health Connect can allow Health Connect's older history
+  (`READ_HEALTH_DATA_HISTORY`, approved by the owner) where the phone offers it. The row says why
+  when it can't.
+
+### Changed
+
+- **Dropped images are resized (SM4):** an image dropped on a note becomes a JPEG at quality 85,
+  at most 1,600 px on its longest side. An image with transparency stays a PNG. The original bytes
+  are kept when the result isn't at least 10 % smaller, and for GIFs, animations, small files and
+  vector images.
+- **The Mode tile shows each mode's chosen icon (SM5).**
+- **Health Connect is read on screen only (SM1):** with the app in the background, the readers use
+  the vault's health files.
+- **The file list's swipe (SM2)** uses the newer API. The compiler shows no warning.
+- CI uses setup-java v5.
+
+### Fixed
+
+- **"Health history refused" (SM1):** Health Connect refuses background reads. A sync that ended
+  after the app left the screen could write zeros over today's health file; a refused read now
+  writes nothing.
+- **13.5's Mood pages, after the two reviews the release skipped (the numbers, the screens):**
+  - A mood row's order no longer follows the phone's time zone (a trip rewrote every row; a time in a
+    spring-forward hour moved). The first start rewrites each day's rows in the app once; the vault's
+    mood files are untouched.
+  - A day whose mood file is gone from the vault leaves the app, never while a pull is under way; a
+    blank or unreadable file keeps its day.
+  - The week card says when last week is the side with too few days.
+  - The Mood tab keeps its chosen day, its calendar, the highlighted tag and an open sheet (with its draft)
+    when the system ends the app in the background.
+  - An Edit sheet stays closed while screen-share safe hides the page, and comes back after.
+  - A tag on the day card scrolls the calendar into view, like the patterns' tags.
+  - A check-in sheet opened before midnight keeps asking about now.
+  - TalkBack: each face is one radio button with its words; the time chip says it changes the time; the
+    sheet's title is a heading; Month | Year, 3 · 6 · 12 months and the tag category read as radio buttons.
+
+- A file dropped on a note that can't be read is skipped, and the others still land: it crashed the
+  app.
 
 ## [13.5.0] — 2026-11-29
 
