@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -62,6 +63,7 @@ import cloud.wafflecommons.pixelbrainreader.ui.components.ConnectedButtonRow
 import cloud.wafflecommons.pixelbrainreader.ui.components.ExpressiveBadge
 import cloud.wafflecommons.pixelbrainreader.ui.components.Tone
 import cloud.wafflecommons.pixelbrainreader.ui.components.badgeShapeFor
+import cloud.wafflecommons.pixelbrainreader.ui.components.connectedChoice
 import cloud.wafflecommons.pixelbrainreader.ui.components.connectedShapes
 import cloud.wafflecommons.pixelbrainreader.ui.mood.MoodFace
 import cloud.wafflecommons.pixelbrainreader.ui.mood.MoodTagCategories
@@ -101,18 +103,18 @@ internal fun OldNameBadge(name: String, modifier: Modifier = Modifier, size: Dp 
     )
 }
 
-/** A tag's category: Activities, People or Places, as a connected group. */
+/** A tag's category: Activities, People or Places, as a connected group: one choice, read as radio buttons. */
 @Composable
 internal fun CategoryChoice(selected: MoodTagCategory, onSelect: (MoodTagCategory) -> Unit) {
     val categories = MoodTagCategories.ORDER
-    ConnectedButtonRow(modifier = Modifier.fillMaxWidth()) {
+    ConnectedButtonRow(modifier = Modifier.fillMaxWidth().selectableGroup()) {
         categories.forEachIndexed { index, category ->
             ToggleButton(
                 checked = category == selected,
                 onCheckedChange = { if (category != selected) onSelect(category) },
                 shapes = connectedShapes(index, categories.size),
                 contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).connectedChoice(category == selected)
             ) {
                 Text(MoodTagCategories.title(category), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }

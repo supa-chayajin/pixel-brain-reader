@@ -24,6 +24,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.absoluteValue
@@ -52,6 +56,16 @@ fun connectedShapes(index: Int, count: Int): ToggleButtonShapes = when {
     index == 0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
     index == count - 1 -> ButtonGroupDefaults.connectedTrailingButtonShapes()
     else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+}
+
+/**
+ * A connected group's button that is one choice among them: TalkBack reads a radio button,
+ * selected or not, instead of ToggleButton's own checkbox. Pass the button's `checked`; the row
+ * takes `Modifier.selectableGroup()`. A group of independent toggles keeps neither.
+ */
+fun Modifier.connectedChoice(selected: Boolean): Modifier = semantics {
+    role = Role.RadioButton
+    this.selected = selected
 }
 
 /** A connected button group: its toggle buttons side by side, [connectedShapes] each. */
