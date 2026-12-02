@@ -4,6 +4,7 @@ import cloud.wafflecommons.pixelbrainreader.data.local.security.CryptoManager
 import cloud.wafflecommons.pixelbrainreader.data.repository.UserPreferencesRepository
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -67,6 +68,7 @@ class PrivateVaultSessionTest {
         }
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class) // UnconfinedTestDispatcher
     @Test
     fun `set to lock at once, the journal leaving the screen locks it`() {
         val atOnce = PrivateVaultSession(
