@@ -110,6 +110,18 @@ class OsvAdvisoriesTest {
     }
 
     @Test
+    fun `a distribution's id with a colon is kept, never a Dataview field or a path`() {
+        val advisory = OsvAdvisories.advisory(vuln("""{"id": "ABC-2022:1801", "summary": "A distribution's advisory"}"""), widget)
+        assertEquals("ABC-2022:1801", advisory?.id)
+        assertEquals("https://osv.dev/vulnerability/ABC-2022:1801", advisory?.link)
+        assertTrue(OsvAdvisories.isId("ABC-SU-2024:13379-1"))
+        assertFalse(OsvAdvisories.isId("ABC-2022::1801"))
+        listOf("A:/x", "A:?x", "A:#x", "A:(x)", "javascript:alert(1)").forEach { id ->
+            assertFalse(id, OsvAdvisories.isId(id))
+        }
+    }
+
+    @Test
     fun `osv text is one line, capped, without HTML, links or Markdown that acts`() {
         val text = SafeText.oneLine(
             "Line one\nline two <script>x</script> see https://evil.example/a and [click](http://x.example) #tag `code` a|b key::value",
@@ -133,6 +145,33 @@ class OsvAdvisoriesTest {
 
         // Bidi controls go.
         assertEquals("abc", SafeText.oneLine("a‮b​c", 10))
+    }
+
+    @Test
+    fun `the invisible tag characters go, whatever their plane`() {
+        // "hi" spelled in U+E0068 U+E0069, then the cancel tag U+E007F: invisible, and gone.
+        val tags = String(Character.toChars(0xE0068)) + String(Character.toChars(0xE0069)) + String(Character.toChars(0xE007F))
+        assertEquals("abc", SafeText.oneLine("a${tags}bc", 10))
+        // A lone surrogate goes too; a character outside the first plane that shows stays.
+        assertEquals("ab", SafeText.oneLine("a\uD800b", 10))
+        val face = String(Character.toChars(0x1F600))
+        assertEquals("a${face}b", SafeText.oneLine("a${face}b", 10))
+    }
+
+    @Test
+    fun `a bare host or an e-mail address is defanged, a version or an abbreviation is not`() {
+        val text = SafeText.oneLine(
+            "Improper rendering in lang.example/x/net/html, see evil.example/fix or write to security@example.org (e.g. 1.4.2)",
+            500
+        )
+        assertTrue(text.contains("lang(.)example/x/net/html"))
+        assertTrue(text.contains("evil(.)example/fix"))
+        assertTrue(text.contains("security(at)example(.)org"))
+        assertTrue(text.contains("(e.g. 1.4.2)"))
+        assertFalse(text.contains("lang.example"))
+        assertFalse(text.contains("@example"))
+        // A scoped package isn't an address.
+        assertEquals("@example/tool", SafeText.oneLine("@example/tool", 50))
     }
 
     @Test

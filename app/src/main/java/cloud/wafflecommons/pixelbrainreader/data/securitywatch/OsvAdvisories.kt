@@ -96,9 +96,14 @@ object OsvAdvisories {
         )
     }
 
-    /** osv.dev's ids: GHSA-…, CVE-…, PYSEC-…, GO-…; letters, digits, dots, dashes and underscores. */
+    /**
+     * osv.dev's ids: GHSA-…, CVE-…, PYSEC-…, GO-…, and a distribution's with a colon (ABC-2022:1801,
+     * ABC-SU-2024:13379-1); letters, digits, dots, dashes, underscores and a colon, never "::"
+     * (a Dataview field in the link's text). The link's prefix is fixed, so a colon can't change its scheme.
+     */
     fun isId(id: String): Boolean =
-        id.length in 3..64 && id.first().isAsciiLetterOrDigit() && id.all { it.isAsciiLetterOrDigit() || it in "._-" }
+        id.length in 3..64 && id.first().isAsciiLetterOrDigit() && "::" !in id &&
+            id.all { it.isAsciiLetterOrDigit() || it in "._-:" }
 
     /** The entries of `affected` about [pkg]; all of them when none names it as it was asked. */
     private fun affectedOf(vuln: JsonObject, pkg: WatchedPackage): List<JsonObject> {
@@ -188,25 +193,30 @@ object SafeText {
     fun oneLine(raw: String, max: Int): String {
         val out = StringBuilder()
         var space = true
-        for (c in raw) {
-            val mapped: Char? = when {
-                c.isISOControl() || c.isWhitespace() -> ' '
-                // Bidi controls and zero-width characters: gone.
-                Character.getType(c) == Character.FORMAT.toInt() -> null
-                c == '<' -> '‹'
-                c == '>' -> '›'
-                c == '[' -> '('
-                c == ']' -> ')'
-                c == '`' -> '\''
-                c == '|' -> '/'
-                c == '#' -> '＃'
-                c == '%' -> '％'
-                c == '$' -> '＄'
-                else -> c
+        var i = 0
+        // By code point: a format character outside the first plane (the U+E0000 tags) goes too.
+        while (i < raw.length) {
+            val cp = raw.codePointAt(i)
+            i += Character.charCount(cp)
+            val type = Character.getType(cp)
+            val mapped: String? = when {
+                Character.isISOControl(cp) || Character.isWhitespace(cp) || Character.isSpaceChar(cp) -> " "
+                // Bidi controls, zero-width characters, the invisible tags and a lone surrogate: gone.
+                type == Character.FORMAT.toInt() || type == Character.SURROGATE.toInt() -> null
+                cp == '<'.code -> "‹"
+                cp == '>'.code -> "›"
+                cp == '['.code -> "("
+                cp == ']'.code -> ")"
+                cp == '`'.code -> "'"
+                cp == '|'.code -> "/"
+                cp == '#'.code -> "＃"
+                cp == '%'.code -> "％"
+                cp == '$'.code -> "＄"
+                else -> String(Character.toChars(cp))
             }
             when (mapped) {
                 null -> Unit
-                ' ' -> if (!space) {
+                " " -> if (!space) {
                     out.append(' ')
                     space = true
                 }
@@ -216,11 +226,34 @@ object SafeText {
                 }
             }
         }
-        // No link but the advisory's own: a word that is an address goes; "::" would be a Dataview field.
+        // No link but the advisory's own: a word that is an address goes, a bare host or an e-mail
+        // address is defanged ("example(.)org", "name(at)example(.)org"); "::" would be a Dataview field.
         val text = out.toString().trim().split(' ')
-            .joinToString(" ") { word -> if (isAddress(word)) "(lien retiré)" else word }
+            .joinToString(" ") { word -> if (isAddress(word)) "(lien retiré)" else defang(word) }
             .replace("::", ": ")
         return cap(text, max)
+    }
+
+    /**
+     * A word no reader turns into a link (the app's Linkify, Obsidian's autolinks): a dot between a
+     * letter or digit and a label of two letters or more (a host's "example.org", "example.org/x")
+     * becomes "(.)", an "@" between two letters or digits "(at)". Versions ("1.4.2") and
+     * abbreviations ("e.g.") stay as they are.
+     */
+    private fun defang(word: String): String {
+        if ('.' !in word && '@' !in word) return word
+        val out = StringBuilder(word.length + 8)
+        for ((index, c) in word.withIndex()) {
+            val before = word.getOrNull(index - 1)
+            val after = word.getOrNull(index + 1)
+            val betweenLabels = before != null && before.isLetterOrDigit()
+            when {
+                c == '.' && betweenLabels && after != null && after.isLetter() && word.getOrNull(index + 2)?.isLetter() == true -> out.append("(.)")
+                c == '@' && betweenLabels && after != null && after.isLetterOrDigit() -> out.append("(at)")
+                else -> out.append(c)
+            }
+        }
+        return out.toString()
     }
 
     /** A short word (a severity, a vector's type): letters, digits, "-" and "_" only, upper case; null otherwise. */
