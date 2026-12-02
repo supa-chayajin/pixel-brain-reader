@@ -90,8 +90,63 @@ class ModeWidgetsTest {
         assertEquals(LocalDateTime.of(2026, 12, 1, 0, 0), ModeResolver.nextChange(starting, null, now, zone))
         val ending = ModesConfig(leavePeriods = listOf(LeavePeriod("2026-11-25", "2026-11-30")))
         assertEquals(LocalDateTime.of(2026, 12, 1, 0, 0), ModeResolver.nextChange(ending, null, now, zone))
-        // A leave going on past tomorrow changes nothing at midnight.
+        // A leave going on past tomorrow changes the mode the midnight after its last day.
         val going = ModesConfig(leavePeriods = listOf(LeavePeriod("2026-11-25", "2026-12-10")))
-        assertNull(ModeResolver.nextChange(going, null, now, zone))
+        assertEquals(LocalDateTime.of(2026, 12, 11, 0, 0), ModeResolver.nextChange(going, null, now, zone))
+    }
+
+    private val weekdays = ModesConfig(scheduleEnabled = true, outsideHoursMode = ContextMode.PERSONAL)
+
+    @Test
+    fun `a leave starting after the weekend is pinned at its midnight, not at the next workday`() {
+        // Friday 2026-12-04, 18:00:05: the job that ran at the workday's end.
+        val friday = LocalDateTime.of(2026, 12, 4, 18, 0, 5)
+        val config = weekdays.copy(leavePeriods = listOf(LeavePeriod("2026-12-07", "2026-12-11")))
+        assertEquals(LocalDateTime.of(2026, 12, 7, 0, 0), ModeResolver.nextChange(config, null, friday, zone))
+        // Without the leave, the next change is Monday's start.
+        assertEquals(LocalDateTime.of(2026, 12, 7, 9, 0), ModeResolver.nextChange(weekdays, null, friday, zone))
+    }
+
+    @Test
+    fun `a custody exception's first day and the day after it are changes`() {
+        val config = weekdays.copy(
+            withChildMode = ContextMode.OFF,
+            custody = CustodySchedule(
+                enabled = true,
+                arrival = "2026-11-27",
+                exceptions = listOf(CustodyException("2026-12-05", "2026-12-05", withChild = true))
+            )
+        )
+        val friday = LocalDateTime.of(2026, 12, 4, 18, 0, 5)
+        val saturday = LocalDateTime.of(2026, 12, 5, 0, 0)
+        assertEquals(saturday, ModeResolver.nextChange(config, null, friday, zone))
+        // The mode does change then: the child is home for the exception's day.
+        assertEquals(ContextMode.PERSONAL, ModeResolver.resolve(config, null, friday, zone).mode)
+        assertEquals(ContextMode.OFF, ModeResolver.resolve(config, null, saturday.plusSeconds(5), zone).mode)
+        assertEquals(LocalDateTime.of(2026, 12, 6, 0, 0), ModeResolver.nextChange(config, null, saturday.plusSeconds(5), zone))
+        // Exceptions mean nothing while the calendar is off.
+        val off = config.copy(custody = config.custody.copy(enabled = false))
+        assertEquals(LocalDateTime.of(2026, 12, 7, 9, 0), ModeResolver.nextChange(off, null, friday, zone))
+    }
+
+    @Test
+    fun `without a schedule, a leave days ahead and a handover during a leave are changes`() {
+        val now = LocalDateTime.of(2026, 11, 30, 20, 0)
+        val ahead = ModesConfig(leavePeriods = listOf(LeavePeriod("2026-12-03", "2026-12-05")))
+        assertEquals(LocalDateTime.of(2026, 12, 3, 0, 0), ModeResolver.nextChange(ahead, null, now, zone))
+
+        // On leave with the custody calendar: the mode follows who is home, so Friday's handover changes it.
+        val onLeave = ModesConfig(
+            outsideHoursMode = ContextMode.PERSONAL,
+            withChildMode = ContextMode.OFF,
+            leavePeriods = listOf(LeavePeriod("2026-11-25", "2026-12-10")),
+            custody = CustodySchedule(enabled = true, arrival = "2026-11-27")
+        )
+        val handover = LocalDateTime.of(2026, 12, 4, 18, 0)
+        assertEquals(handover, ModeResolver.nextChange(onLeave, null, now, zone))
+        assertEquals(ContextMode.OFF, ModeResolver.resolve(onLeave, null, handover.minusMinutes(1), zone).mode)
+        assertEquals(ContextMode.PERSONAL, ModeResolver.resolve(onLeave, null, handover, zone).mode)
+        // Never a moment at or before now: at the handover itself, the next one is the leave's end.
+        assertEquals(LocalDateTime.of(2026, 12, 11, 0, 0), ModeResolver.nextChange(onLeave, null, handover, zone))
     }
 }

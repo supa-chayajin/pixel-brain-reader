@@ -248,20 +248,38 @@ object ModeResolver {
 
     /**
      * The next moment the mode may change on its own (13.6, WM2: the widgets look at the mode
-     * again then): the schedule's next boundary, a manual choice's end, a midnight that starts or
-     * ends a leave. Null when nothing ahead changes it.
+     * again then): the schedule's next boundary, a manual choice's end, the first midnight ahead at
+     * which a leave or a custody exception (whole days, both) starts or ends, and, without a
+     * schedule, the next handover during a leave (the mode then follows who is home). Only moments
+     * after [now]: never a job pinned at once again. Null when nothing ahead changes it.
      */
     fun nextChange(config: ModesConfig, override: ModeOverride?, now: LocalDateTime, zone: ZoneId): LocalDateTime? {
         val today = now.toLocalDate()
+        val custody = config.custody.takeIf { it.isActive }
         val candidates = buildList {
             nextBoundary(config, now)?.let(::add)
-            override?.let { LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(it.untilMillis), zone) }
-                ?.takeIf { it.isAfter(now) }
-                ?.let(::add)
-            if (activeLeave(config, today) != activeLeave(config, today.plusDays(1))) add(today.plusDays(1).atStartOfDay())
+            override?.let { LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(it.untilMillis), zone) }?.let(::add)
+            val ranges = config.leavePeriods.map { it.start to it.end } + custody?.exceptions.orEmpty().map { it.start to it.end }
+            ranges.flatMap { (start, end) -> dayEdges(start, end) }
+                .filter { it.isAfter(today) }
+                .minOrNull()
+                ?.let { add(it.atStartOfDay()) }
+            if (!config.scheduleEnabled && custody != null) {
+                (0..7L).map { today.plusDays(it) }
+                    .filter { it.dayOfWeek == custody.handoverDayOfWeek && activeLeave(config, it) != null }
+                    .map { it.atTime(config.endTime()) }
+                    .firstOrNull { it.isAfter(now) }
+                    ?.let(::add)
+            }
         }
-        return candidates.minOrNull()
+        return candidates.filter { it.isAfter(now) }.minOrNull()
     }
+
+    /** The midnights a stretch of whole days changes things: its first day and the day after its last. */
+    private fun dayEdges(start: String, end: String): List<LocalDate> = listOfNotNull(
+        runCatching { LocalDate.parse(start) }.getOrNull(),
+        runCatching { LocalDate.parse(end).plusDays(1) }.getOrNull()
+    )
 
     /** Upcoming key dates (today included), nearest first; work dates only when they are visible. */
     fun upcomingKeyDates(config: ModesConfig, today: LocalDate, visibility: Visibility, limit: Int = 3): List<Pair<KeyDate, Long>> =
