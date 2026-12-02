@@ -1,13 +1,16 @@
 package cloud.wafflecommons.pixelbrainreader.data.days
 
+import cloud.wafflecommons.pixelbrainreader.data.ai.VectorSearchEngine
+import cloud.wafflecommons.pixelbrainreader.data.local.entity.TimelineEntryEntity
 import cloud.wafflecommons.pixelbrainreader.data.utils.DailyMarkdownParser
 import java.security.MessageDigest
 import java.time.LocalDate
 
 /**
  * A day's own writing, as its daily note holds it: the moments, tasks, gratitude, ideas, notes and
- * scraps the owner wrote. Google's rows (calendar events, tasks), the game and health lines the
- * burn derives, the mantra and every line that links a work note are left out.
+ * scraps the owner wrote. Google's rows (calendar events, tasks, and the calendar rows burned before
+ * their markers existed), the game and health lines the burn derives, the mantra and every line that
+ * links a work note are left out.
  */
 data class DayNote(
     val moments: List<String> = emptyList(),
@@ -53,8 +56,12 @@ data class DayFacts(
  */
 object DayDocument {
 
-    /** Bumped when the document's shape changes: every day is embedded again (the notes never are). */
-    const val VERSION = "days-v1"
+    /**
+     * Bumped when the document's shape changes: every day is embedded again (the notes never are).
+     * v2 (13.6): the People tags left out of the mood's tags ([DayTags]), the calendar rows burned
+     * before Google's markers left out of the moments ([isPreMarkerCalendarRow]).
+     */
+    const val VERSION = "days-v2"
 
     /** A passage's length: under the model's 256 tokens, like a note's chunk. */
     const val SLICE_CHARS = 450
@@ -70,7 +77,15 @@ object DayDocument {
 
     const val JOURNAL_FOLDER = "10_Journal/"
 
+    /**
+     * The first day whose burned note surely carries Google's markers: they shipped mid-July 2026, and
+     * the phone may have been updated later. Before it, a calendar row has no event id.
+     */
+    val MARKERS_FROM: LocalDate = LocalDate.of(2026, 8, 1)
+
     private val DAILY_NOTE = Regex("""10_Journal/([0-9]{4}-[0-9]{2}-[0-9]{2})\.md""")
+    /** The calendar import's shape, "[<calendar>] <title>"; neither a `[[link]]` nor a `[text](url)` has it. */
+    private val CALENDAR_ROW = Regex("""^\[[^\]]+\] """)
     private val WIKI_TARGET = Regex("""\[\[([^\]|#]+)""")
     private val MD_TARGET = Regex("""\]\(([^)\s]+)\)""")
 
@@ -87,7 +102,8 @@ object DayDocument {
     fun noteOf(parsed: DailyMarkdownParser.ParsedDaily, isWorkLink: (String) -> Boolean): DayNote {
         fun keep(text: String) = text.isNotBlank() && !linksWork(text, isWorkLink)
         return DayNote(
-            moments = parsed.timeline.filter { it.googleEventId == null }.map { it.content.trim() }.filter(::keep),
+            moments = parsed.timeline.filter { it.googleEventId == null && !isPreMarkerCalendarRow(it) }
+                .map { it.content.trim() }.filter(::keep),
             tasks = parsed.tasks.filter { it.googleTaskId == null }.map { it.label.trim() }.filter(::keep),
             gratitude = parsed.gratitude.map { it.trim() }.filter(::keep),
             ideas = keptLines(parsed.ideas, isWorkLink),
@@ -95,6 +111,13 @@ object DayDocument {
             scraps = parsed.scraps.map { it.trim() }.filter(::keep)
         )
     }
+
+    /**
+     * A calendar row burned before Google's markers existed ([MARKERS_FROM]): "[<calendar>] <title>"
+     * without its event id. A later day's line of that shape is the owner's own.
+     */
+    fun isPreMarkerCalendarRow(entry: TimelineEntryEntity): Boolean =
+        entry.googleEventId == null && entry.date.isBefore(MARKERS_FROM) && CALENDAR_ROW.containsMatchIn(entry.content.trim())
 
     /** The targets a line links: `[[target]]`, `[[target|alias]]`, `[[target#part]]`, `[text](target)`. */
     fun linkTargets(text: String): List<String> =
@@ -157,10 +180,15 @@ object DayDocument {
         return slices("Notes privées : $text", MAX_PRIVATE_PASSAGES)
     }
 
-    /** A stable hash of [parts] under [VERSION]: what the indexer compares before it embeds a day again. */
+    /**
+     * A stable hash of [parts] under [VERSION] and the embedder's version: what the indexer compares
+     * before it embeds a day again, so a new model embeds every day again too.
+     */
     fun signature(parts: List<String>): String {
         val digest = MessageDigest.getInstance("SHA-256")
         digest.update(VERSION.toByteArray(Charsets.UTF_8))
+        digest.update(0.toByte())
+        digest.update(VectorSearchEngine.EMBEDDER_SCHEMA_VERSION.toByteArray(Charsets.UTF_8))
         parts.forEach { part ->
             digest.update(0.toByte())
             digest.update(part.toByteArray(Charsets.UTF_8))

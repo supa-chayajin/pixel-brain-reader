@@ -55,6 +55,27 @@ class DayDocumentTest {
     }
 
     @Test
+    fun `a calendar row burned before the markers existed is Google's, a later one the owner's`() {
+        fun parsedOn(date: LocalDate) = DailyMarkdownParser.ParsedDaily(
+            timeline = listOf(
+                TimelineEntryEntity(date = date, time = LocalTime.of(9, 30), content = "[Work] Sprint planning"),
+                TimelineEntryEntity(date = date, time = LocalTime.of(12, 0), content = "[[Garden]] weeding"),
+                TimelineEntryEntity(date = date, time = LocalTime.of(18, 0), content = "[Soup](Recipes/Soup.md) for dinner")
+            ),
+            tasks = emptyList(), ideas = "", notes = "", scraps = emptyList(), gratitude = emptyList()
+        )
+
+        val before = DayDocument.noteOf(parsedOn(LocalDate.of(2026, 6, 10)), isWorkLink)
+        assertEquals(listOf("[[Garden]] weeding", "[Soup](Recipes/Soup.md) for dinner"), before.moments)
+        // The day's line and its document follow the note: the meeting is in neither.
+        assertEquals("Garden weeding", DayLine.highlight(DayFacts(LocalDate.of(2026, 6, 10), note = before), hideHealth = false))
+        assertFalse(DayDocument.body(DayFacts(LocalDate.of(2026, 6, 10), note = before)).contains("Sprint planning"))
+
+        val later = DayDocument.noteOf(parsedOn(DayDocument.MARKERS_FROM), isWorkLink)
+        assertEquals("[Work] Sprint planning", later.moments.first())
+    }
+
+    @Test
     fun `the facts are words and bands, never figures nor the date`() {
         val facts = DayFacts(
             day = day,
@@ -132,6 +153,17 @@ class DayDocumentTest {
         assertNotEquals(same, DayDocument.signature(DayDocument.passages(facts.copy(moodAverage = 4.5))))
         assertNotEquals(same, DayDocument.signature(DayDocument.passages(facts.copy(note = DayNote(moments = listOf("Market", "Bakery"))))))
         assertEquals(64, same.length)
+    }
+
+    @Test
+    fun `the signature carries the embedder's version, so a new model embeds every day again`() {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        digest.update(DayDocument.VERSION.toByteArray(Charsets.UTF_8))
+        digest.update(0.toByte())
+        digest.update(cloud.wafflecommons.pixelbrainreader.data.ai.VectorSearchEngine.EMBEDDER_SCHEMA_VERSION.toByteArray(Charsets.UTF_8))
+        digest.update(0.toByte())
+        digest.update("Market".toByteArray(Charsets.UTF_8))
+        assertEquals(java.util.HexFormat.of().formatHex(digest.digest()), DayDocument.signature(listOf("Market")))
     }
 
     @Test
