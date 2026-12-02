@@ -2,6 +2,7 @@ package cloud.wafflecommons.pixelbrainreader.data.securitywatch
 
 import cloud.wafflecommons.pixelbrainreader.data.review.ReviewWeek
 import cloud.wafflecommons.pixelbrainreader.data.vault.FrontmatterLines
+import cloud.wafflecommons.pixelbrainreader.data.work.StatusColumn
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -73,6 +74,8 @@ class SecurityWatchNoteTest {
         assertEquals(1, SecurityWatchNote.advisoriesOf(note))
         assertEquals("3", FrontmatterLines.get(note, "packages"))
         assertTrue(FrontmatterLines.getList(note, "tags").contains("veille-securite"))
+        // Archived from the start, even in a project folder: no work tool counts it.
+        assertEquals(StatusColumn.ARCHIVE, StatusColumn.of(FrontmatterLines.get(note, "status")))
         assertTrue(note.contains("# Veille sécurité — semaine 49 (2026)"))
         assertTrue(note.contains("## Maven : `org.example:widget` `1.4.2`"))
         assertTrue(note.contains("- [GHSA-aaaa-bbbb-cccc](https://osv.dev/vulnerability/GHSA-aaaa-bbbb-cccc) — Widget parses untrusted input"))
@@ -109,6 +112,21 @@ class SecurityWatchNoteTest {
     }
 
     @Test
+    fun `a package whose advisories were all left out never reads as clean`() {
+        val pkg = WatchedPackage("npm", "tool")
+        val week = ReviewWeek(2026, 49)
+        val note = SecurityWatchNote.render(
+            week,
+            SecurityWatchRun(Watchlist(listOf(pkg)), listOf(PackageResult.Found(pkg, emptyList(), skipped = 2))),
+            LocalDate.of(2026, 11, 30),
+            SecurityWatchNote.path(week, emptyList())
+        )
+
+        assertFalse(note.contains("Aucune alerte connue"))
+        assertTrue(note.contains("- 2 alertes écartées (identifiant illisible)"))
+    }
+
+    @Test
     fun `a run worth retrying is one where nothing came back and something may answer later`() {
         val pkg = WatchedPackage("npm", "tool")
         assertTrue(SecurityWatchRun(Watchlist(listOf(pkg)), listOf(PackageResult.Failed(pkg, transient = true))).worthRetrying)
@@ -118,21 +136,34 @@ class SecurityWatchNoteTest {
         assertEquals(1, run.unchecked)
     }
 
+    private fun listed(vararg ids: String): String =
+        ids.joinToString("\n", prefix = "---\nadvisories: ${ids.size}\n---\n") { "- [$it](https://osv.dev/vulnerability/$it) — About it" }
+
     @Test
-    fun `the evidence line counts the weeks that start in the period and their advisories`() {
+    fun `the evidence line counts the weeks that start in the period and their distinct advisories`() {
         val folder = SecurityWatchNote.folder(workFolders)
         val notes = listOf(
-            "$folder/2026-W45.md" to "---\nadvisories: 2\n---\n",
-            "$folder/2026-W46.md" to "---\nadvisories: 0\n---\n",
+            "$folder/2026-W45.md" to listed("GHSA-aaaa-0000-0001", "GHSA-aaaa-0000-0002"),
+            // Still open a week later, and one more: counted once, so three in all.
+            "$folder/2026-W46.md" to listed("GHSA-aaaa-0000-0001", "ABC-2026:0042"),
             // Its Monday is in October: not this month's.
-            "$folder/2026-W44.md" to "---\nadvisories: 7\n---\n",
-            "$folder/notes.md" to "---\nadvisories: 9\n---\n",
+            "$folder/2026-W44.md" to listed("GHSA-aaaa-0000-0009"),
+            "$folder/notes.md" to listed("GHSA-aaaa-0000-0008"),
             "$folder/2026-W47.md" to "no frontmatter"
         )
 
         val figures = SecurityWatchNote.figures(notes, folder, LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30))
 
-        assertEquals(SecurityWatchFigures(weeks = 3, advisories = 2), figures)
+        assertEquals(SecurityWatchFigures(weeks = 3, advisories = 3), figures)
         assertNull(SecurityWatchNote.figures(emptyList(), folder, LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30)))
+    }
+
+    @Test
+    fun `a written note's advisories read back from its links`() {
+        val week = ReviewWeek(2026, 49)
+        val note = SecurityWatchNote.render(week, run, LocalDate.of(2026, 11, 30), SecurityWatchNote.path(week, workFolders))
+        assertEquals(setOf("GHSA-aaaa-bbbb-cccc"), SecurityWatchNote.advisoryIdsOf(note))
+        // The watchlist's path sits in a code span: no reader makes it a link.
+        assertTrue(note.contains("(`99_System/Security watchlist.md`)"))
     }
 }
