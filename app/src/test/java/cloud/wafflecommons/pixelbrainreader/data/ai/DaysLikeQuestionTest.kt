@@ -30,6 +30,7 @@ class DaysLikeQuestionTest {
             "Was there a day like this one before?",
             "Days similar to today?",
             "Find similar days to today",
+            "Days like this?",
             "DAYS LIKE THIS"
         ).forEach { assertTrue(it, DaysLikeQuestion.matches(it)) }
     }
@@ -42,7 +43,12 @@ class DaysLikeQuestionTest {
             "What did I write about holidays like Easter?",
             "il y a trois jours",
             "birthdays like today's party",
-            "Today I'd like a summary of my days"
+            "Today I'd like a summary of my days",
+            // A bare "this" before a word of time is a period, never today (time travel or the notes answer it).
+            "What was my day like this time last year?",
+            "What were my days like this week?",
+            "Were there other days like this weekend?",
+            "My days like this past month"
         ).forEach { assertFalse(it, DaysLikeQuestion.matches(it)) }
     }
 

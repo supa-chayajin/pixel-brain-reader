@@ -21,7 +21,9 @@ object DaysLikeQuestion {
     private const val B = "(?<![\\p{L}\\p{N}])"
     private const val E = "(?![\\p{L}\\p{N}])"
     private const val TODAY_FR = "(?:aujourd'hui|aujourd’hui|celle-ci|celui-ci|ce jour|cette journée|celle d'aujourd'hui|celle d’aujourd’hui)"
-    private const val TODAY_EN = "(?:today|this one|this day|this)"
+    /** After a bare "this", a word of time makes it a period ("this time last year", "this week"), never today. */
+    private const val PERIOD_EN = "(?:time|week|weekend|month|year|morning|afternoon|evening|night|past|season|summer|winter|spring|autumn|fall)"
+    private const val TODAY_EN = "(?:today|this one|this day|this(?!\\s+$PERIOD_EN$E))"
 
     private val PATTERNS = listOf(
         // "des jours comme aujourd'hui", "une journée semblable à celle-ci", "jours pareils à aujourd'hui"
