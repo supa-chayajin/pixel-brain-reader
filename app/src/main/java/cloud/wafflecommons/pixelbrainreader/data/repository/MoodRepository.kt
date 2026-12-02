@@ -167,10 +167,12 @@ class MoodRepository @Inject constructor(
      *
      * Only the folder's direct children named `yyyy-MM-dd.json` are days ([MoodFiles.dateOf]: the
      * legacy `config.json` is skipped, never deleted; a copy in a sub-folder never merges into its
-     * day). A day is named by its file, whatever its `date` field says. A file that doesn't parse is
-     * skipped and Room keeps that day's rows; a day of `entries: []` loses its rows. Days are
-     * compared as sets and only the changed ones are replaced, in one transaction. Runs under the
-     * write lock, so a widget's save never interleaves with it. [scanned] turns true however it ends.
+     * day). A day is named by its file, whatever its `date` field says. A file that is blank or
+     * doesn't parse is skipped and Room keeps that day's rows; a day of `entries: []` loses its rows,
+     * and so does a day whose file is gone (renamed or deleted on the desktop). A missing folder, or
+     * one without a day file that reads, changes nothing. Days are compared as sets and only the
+     * changed and gone ones are replaced, in one transaction. Runs under the write lock, so a
+     * widget's save never interleaves with it. [scanned] turns true however it ends.
      */
     suspend fun syncWithFileSystem() {
         val todayChanged = try {
@@ -196,11 +198,14 @@ class MoodRepository @Inject constructor(
             return false
         }
 
-        // Phase 1: read + parse every day file OUTSIDE any DB transaction.
+        // Phase 1: read + parse every day file OUTSIDE any DB transaction. A day file counts as
+        // present before it is read: a blank or unreadable one keeps its day's rows.
+        val present = HashSet<String>()
         val parsed = LinkedHashMap<String, List<MoodEntity>>()
         var unreadable = 0
         files.filter { it.isFile }.forEach { file ->
             val date = MoodFiles.dateOf(file.name) ?: return@forEach
+            present += date.toString()
             try {
                 val content = file.readText()
                 if (content.isBlank()) return@forEach
@@ -216,17 +221,20 @@ class MoodRepository @Inject constructor(
         if (unreadable > 0) Log.w(TAG, "Mood scan skipped $unreadable unreadable day file(s)")
         if (parsed.isEmpty()) return false
 
-        // Phase 2: one short transaction for the days that actually changed.
+        // Phase 2: one short transaction for the days that actually changed, and the days whose
+        // file is gone (they would otherwise count in every figure for good).
         val existingByDate = moodDao.getAllMoodsOnce().groupBy { it.date }
         val changed = parsed.filter { (date, rows) -> rows.toSet() != existingByDate[date].orEmpty().toSet() }
-        if (changed.isEmpty()) return false
+        val removed = existingByDate.keys - present
+        if (changed.isEmpty() && removed.isEmpty()) return false
 
         database.withTransaction {
-            changed.keys.chunked(DATE_CHUNK_SIZE).forEach { moodDao.deleteMoodsForDates(it) }
+            (changed.keys + removed).chunked(DATE_CHUNK_SIZE).forEach { moodDao.deleteMoodsForDates(it) }
             moodDao.insertMoods(changed.values.flatten())
         }
-        Log.d(TAG, "Reconciled moods for ${changed.size} day(s)")
-        return LocalDate.now().toString() in changed.keys
+        Log.d(TAG, "Reconciled moods for ${changed.size} day(s), ${removed.size} day(s) without a file cleared")
+        val today = LocalDate.now().toString()
+        return today in changed.keys || today in removed
     }
 
     /**

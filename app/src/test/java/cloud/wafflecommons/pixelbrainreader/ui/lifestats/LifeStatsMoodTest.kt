@@ -7,7 +7,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import java.time.LocalDate
-import java.time.ZoneOffset
 import java.util.Locale
 
 /** Life Stats' mood figures (13.5, MD16): each day first, over exactly 7 and 30 days. */
@@ -19,8 +18,7 @@ class LifeStatsMoodTest {
     private fun day(date: LocalDate, vararg scores: Int): List<MoodEntity> =
         MoodRows.of(
             date,
-            scores.mapIndexed { index, score -> MoodEntryDto(String.format(Locale.ROOT, "%02d:00", 8 + index), score, "") },
-            ZoneOffset.UTC
+            scores.mapIndexed { index, score -> MoodEntryDto(String.format(Locale.ROOT, "%02d:00", 8 + index), score, "") }
         )
 
     @Test

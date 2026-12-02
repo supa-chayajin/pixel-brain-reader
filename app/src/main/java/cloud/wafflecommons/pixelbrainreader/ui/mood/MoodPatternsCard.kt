@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.CalendarMonth
@@ -64,6 +65,7 @@ import cloud.wafflecommons.pixelbrainreader.ui.components.ConnectedButtonRow
 import cloud.wafflecommons.pixelbrainreader.ui.components.ExpressiveBadge
 import cloud.wafflecommons.pixelbrainreader.ui.components.Tone
 import cloud.wafflecommons.pixelbrainreader.ui.components.badgeShapeFor
+import cloud.wafflecommons.pixelbrainreader.ui.components.connectedChoice
 import cloud.wafflecommons.pixelbrainreader.ui.components.connectedShapes
 import cloud.wafflecommons.pixelbrainreader.ui.components.segmentShape
 import cloud.wafflecommons.pixelbrainreader.ui.lifestats.StatsCard
@@ -114,13 +116,13 @@ private fun MoodPatternsHeader(state: MoodPatternsState, today: LocalDate, onWin
             style = MaterialTheme.typography.titleLargeEmphasized,
             modifier = Modifier.semantics { heading() }
         )
-        ConnectedButtonRow(modifier = Modifier.fillMaxWidth()) {
+        ConnectedButtonRow(modifier = Modifier.fillMaxWidth().selectableGroup()) {
             MoodPatterns.WINDOWS.forEachIndexed { index, months ->
                 ToggleButton(
                     checked = state.months == months,
                     onCheckedChange = { if (state.months != months) onWindow(months) },
                     shapes = connectedShapes(index, MoodPatterns.WINDOWS.size),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).connectedChoice(state.months == months)
                 ) {
                     Text("$months months", maxLines = 1)
                 }
@@ -445,19 +447,7 @@ private fun WeekCard(week: WeekPattern, streak: Int, modifier: Modifier = Modifi
     val accent = scheme.primary
     val locale = LocalLocale.current.platformLocale
     StatsCard(title = "This week", icon = Icons.Rounded.DateRange, accent = accent, modifier = modifier) {
-        val comparison = week.comparison
-        val verdict = when {
-            comparison != null -> when (comparison.verdict) {
-                Verdict.HIGHER -> "Higher than last week"
-                Verdict.A_LITTLE_HIGHER -> "A little higher than last week"
-                Verdict.A_LITTLE_LOWER -> "A little lower than last week"
-                Verdict.LOWER -> "Lower than last week"
-                Verdict.CANT_TELL, Verdict.NOT_ENOUGH -> "Can't tell from last week"
-            }
-            week.lastDay == null -> "Too early to tell: the week has just started"
-            else -> "Too early to tell: ${MoodText.days(week.daysThis)} so far"
-        }
-        Text(verdict, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text(MoodText.weekHeadline(week), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         val lastDay = week.lastDay
         if (lastDay != null && (week.thisWeek != null || week.lastWeek != null)) {
             val sides = listOfNotNull(

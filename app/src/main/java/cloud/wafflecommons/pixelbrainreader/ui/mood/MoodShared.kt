@@ -37,7 +37,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import cloud.wafflecommons.pixelbrainreader.data.mood.DayBand
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEmojiSet
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodPatterns
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodTagBook
+import cloud.wafflecommons.pixelbrainreader.data.mood.Verdict
+import cloud.wafflecommons.pixelbrainreader.data.mood.WeekPattern
 import java.time.LocalDate
 import java.time.format.TextStyle
 import java.util.Locale
@@ -261,4 +264,25 @@ object MoodText {
 
     /** "1 day" | "<n> days". */
     internal fun days(count: Int): String = if (count == 1) "1 day" else "$count days"
+
+    /**
+     * The week card's headline (§3.5): the verdict once both sides hold WEEK_MIN_DAYS days; else
+     * which side is short, so a week that follows a sparse one says it is last week that can't be
+     * compared, not that more days this week would do.
+     */
+    fun weekHeadline(week: WeekPattern): String {
+        val comparison = week.comparison
+        return when {
+            comparison != null -> when (comparison.verdict) {
+                Verdict.HIGHER -> "Higher than last week"
+                Verdict.A_LITTLE_HIGHER -> "A little higher than last week"
+                Verdict.A_LITTLE_LOWER -> "A little lower than last week"
+                Verdict.LOWER -> "Lower than last week"
+                Verdict.CANT_TELL, Verdict.NOT_ENOUGH -> "Can't tell from last week"
+            }
+            week.lastDay == null -> "Too early to tell: the week has just started"
+            week.daysThis < MoodPatterns.WEEK_MIN_DAYS -> "Too early to tell: ${days(week.daysThis)} so far"
+            else -> "Can't compare yet: last week has ${days(week.daysLast)} on these weekdays"
+        }
+    }
 }

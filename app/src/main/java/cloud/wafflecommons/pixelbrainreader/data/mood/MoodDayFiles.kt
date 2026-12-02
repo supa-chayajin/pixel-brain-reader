@@ -6,7 +6,7 @@ import cloud.wafflecommons.pixelbrainreader.data.repository.MoodEntryDto
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
-import java.time.ZoneId
+import java.time.ZoneOffset
 import java.util.Locale
 import kotlin.random.Random
 
@@ -90,20 +90,22 @@ object MoodRows {
 
     /**
      * One row per entry: key from [MoodEntryIds.rowKeys], position = file index, timestamp = date +
-     * time in [zone]. `entryId` = the entry's id ONLY when that id is the row's key (valid and first
-     * seen in its day); a repeated or invalid id is stored as null, so a fix or a delete of that
-     * entry goes by its content and place (MoodEntryMatch), never to the first entry holding the id.
+     * time read as UTC: an ordering key, never an instant, so the rows don't follow the phone's zone
+     * and a time in the hour a spring-forward skips keeps its place. `entryId` = the entry's id ONLY
+     * when that id is the row's key (valid and first seen in its day); a repeated or invalid id is
+     * stored as null, so a fix or a delete of that entry goes by its content and place
+     * (MoodEntryMatch), never to the first entry holding the id.
      *
      * The only way rows are made (the reconcile and every write), so an unchanged file always gives
-     * equal rows.
+     * equal rows, wherever the phone is.
      */
-    fun of(date: LocalDate, entries: List<MoodEntryDto>, zone: ZoneId = ZoneId.systemDefault()): List<MoodEntity> {
+    fun of(date: LocalDate, entries: List<MoodEntryDto>): List<MoodEntity> {
         val keys = MoodEntryIds.rowKeys(entries)
         return entries.mapIndexed { index, entry ->
             val time = normalizedTime(entry.time)
             val key = keys[index]
             MoodEntity(
-                timestamp = LocalDateTime.of(date, LocalTime.parse(time)).atZone(zone).toEpochSecond() * 1000,
+                timestamp = LocalDateTime.of(date, LocalTime.parse(time)).toEpochSecond(ZoneOffset.UTC) * 1000,
                 date = date.toString(),
                 time = time,
                 score = entry.score,

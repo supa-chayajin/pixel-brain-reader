@@ -7,7 +7,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.ZoneOffset
+import java.util.TimeZone
 import kotlin.random.Random
 
 /** The day files' ids and Room rows (13.5, MD5, default 18). */
@@ -74,7 +76,7 @@ class MoodDayFilesTest {
 
     @Test
     fun `a repeated id is stored only on the first row`() {
-        val rows = MoodRows.of(day, listOf(entry("08:40", id = "a1b2c3d4"), entry("08:40", id = "a1b2c3d4")), ZoneOffset.UTC)
+        val rows = MoodRows.of(day, listOf(entry("08:40", id = "a1b2c3d4"), entry("08:40", id = "a1b2c3d4")))
         assertEquals(listOf("a1b2c3d4", "#1"), rows.map { it.entryKey })
         assertEquals(listOf("a1b2c3d4", null), rows.map { it.entryId })
         assertEquals(listOf(0, 1), rows.map { it.position })
@@ -88,14 +90,45 @@ class MoodDayFilesTest {
     @Test
     fun `an unchanged file gives equal rows, with or without ids`() {
         val withIds = listOf(entry("08:40", id = "3fa9c2d1", activities = listOf("Baking")), entry("21:05", score = 2, note = "short note"))
-        assertEquals(MoodRows.of(day, withIds, ZoneOffset.UTC), MoodRows.of(day, withIds.map { it.copy() }, ZoneOffset.UTC))
+        assertEquals(MoodRows.of(day, withIds), MoodRows.of(day, withIds.map { it.copy() }))
         val withoutIds = listOf(entry("08:40"), entry("08:40"))
-        val first = MoodRows.of(day, withoutIds, ZoneOffset.UTC)
-        assertEquals(first.toSet(), MoodRows.of(day, withoutIds, ZoneOffset.UTC).toSet())
+        val first = MoodRows.of(day, withoutIds)
+        assertEquals(first.toSet(), MoodRows.of(day, withoutIds).toSet())
         // Two same-minute check-ins are two rows, never merged; the timestamp only orders them.
         assertEquals(2, first.toSet().size)
-        assertEquals(LocalDateTime.of(day, java.time.LocalTime.of(8, 40)).toEpochSecond(ZoneOffset.UTC) * 1000, first[0].timestamp)
+        assertEquals(LocalDateTime.of(day, LocalTime.of(8, 40)).toEpochSecond(ZoneOffset.UTC) * 1000, first[0].timestamp)
         assertEquals(first[0].timestamp, first[1].timestamp)
+    }
+
+    @Test
+    fun `the rows don't follow the phone's zone`() {
+        val entries = listOf(entry("08:40", id = "3fa9c2d1"), entry("21:05", score = 2))
+        val saved = TimeZone.getDefault()
+        val rowsBy = try {
+            listOf("Europe/Paris", "America/New_York", "Asia/Tokyo").map { zone ->
+                TimeZone.setDefault(TimeZone.getTimeZone(zone))
+                MoodRows.of(day, entries)
+            }
+        } finally {
+            TimeZone.setDefault(saved)
+        }
+        // A trip never makes the reconcile rewrite every day: the same file gives the same rows anywhere.
+        assertEquals(1, rowsBy.toSet().size)
+        assertEquals(LocalDateTime.of(day, LocalTime.of(21, 5)).toEpochSecond(ZoneOffset.UTC) * 1000, rowsBy[0][1].timestamp)
+    }
+
+    @Test
+    fun `a time in the hour a spring-forward skips keeps its place`() {
+        val springForward = LocalDate.of(2027, 3, 28)
+        val saved = TimeZone.getDefault()
+        val rows = try {
+            TimeZone.setDefault(TimeZone.getTimeZone("Europe/Paris"))
+            MoodRows.of(springForward, listOf(entry("02:30"), entry("03:15")))
+        } finally {
+            TimeZone.setDefault(saved)
+        }
+        // 02:30 doesn't exist in Paris that night: read as a zone's instant it became 03:30.
+        assertTrue(rows[0].timestamp < rows[1].timestamp)
     }
 
     @Test
@@ -103,7 +136,7 @@ class MoodDayFilesTest {
         assertEquals("08:40", MoodRows.normalizedTime("08:40"))
         assertEquals("08:40", MoodRows.normalizedTime("08:40:59"))
         assertEquals("12:00", MoodRows.normalizedTime("later"))
-        assertEquals("12:00", MoodRows.of(day, listOf(entry("later")), ZoneOffset.UTC).single().time)
+        assertEquals("12:00", MoodRows.of(day, listOf(entry("later"))).single().time)
     }
 
     @Test
@@ -127,7 +160,7 @@ class MoodDayFilesTest {
 
     @Test
     fun `a tag holding a comma survives Room`() {
-        val rows = MoodRows.of(day, listOf(entry("08:40", activities = listOf("Baking, with Cousins", "Library", ""))), ZoneOffset.UTC)
+        val rows = MoodRows.of(day, listOf(entry("08:40", activities = listOf("Baking, with Cousins", "Library", ""))))
         assertEquals(listOf("Baking, with Cousins", "Library"), MoodRows.tagsOf(rows.single()))
         assertEquals(listOf("Baking, with Cousins", "Library"), MoodRows.toEntry(rows.single()).activities)
     }

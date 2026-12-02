@@ -17,14 +17,13 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
-import java.time.ZoneOffset
 
 /** Settings › Moods' lists (13.5, MD13, MD14): the old tag names, and the icon a rename keeps. */
 class MoodTagSettingsListsTest {
 
     /** A day's Room rows, one per check-in, each check-in its names as written. */
     private fun day(date: String, vararg checkIns: List<String>): List<MoodEntity> =
-        MoodRows.of(LocalDate.parse(date), checkIns.map { names -> MoodEntryDto("09:00", 4, "🙂", names) }, ZoneOffset.UTC)
+        MoodRows.of(LocalDate.parse(date), checkIns.map { names -> MoodEntryDto("09:00", 4, "🙂", names) })
 
     @Test
     fun `old names are the history's names no tag answers to, unmapped first by uses`() {

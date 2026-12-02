@@ -14,6 +14,7 @@ import kotlinx.coroutines.withContext
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.Instant
 import javax.inject.Inject
@@ -121,8 +122,9 @@ class GetLifeStatsDashboardUseCase @Inject constructor(
         
         // Add Mood points
         todayMoods.forEach { mood ->
-             // Mood timestamp is millis in DB, convert to Instant
-             val moodInstant = Instant.ofEpochMilli(mood.timestamp)
+             // The row's timestamp only orders the rows (date + time read as UTC): the instant is its
+             // date and time in this zone.
+             val moodInstant = LocalDateTime.of(LocalDate.parse(mood.date), LocalTime.parse(mood.time)).atZone(zone).toInstant()
              todayPoints.add(IntradayPoint(moodInstant, bpm = null, moodScore = mood.score.toDouble()))
         }
         

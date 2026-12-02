@@ -16,7 +16,7 @@ import androidx.room.Index
     ]
 )
 data class MoodEntity(
-    /** Epoch ms of date + time, system zone: ordering only (no longer the key). */
+    /** Epoch ms of date + time read as UTC: an ordering key, not an instant (no longer the key either). */
     val timestamp: Long,
     val date: String, // ISO Date "yyyy-MM-dd"
     val time: String, // "HH:mm"

@@ -498,6 +498,72 @@ class MoodRepositoryTest {
     }
 
     @Test
+    fun `a day whose file is gone loses its rows, the other days untouched`() = runTest {
+        val dir = moodFolder()
+        val kept = LocalDate.of(2026, 11, 28)
+        // The desktop renamed a misdated 2026-11-25.json to 2026-11-26.json.
+        File(dir, "$kept.json").writeText(encode(kept, dto("08:00", 3, id = "aaaaaaaa")))
+        File(dir, "2026-11-26.json").writeText(encode(LocalDate.of(2026, 11, 26), dto("09:00", 4, id = "bbbbbbbb")))
+        val table = (
+            MoodRows.of(kept, listOf(dto("08:00", 3, id = "aaaaaaaa"))) +
+                MoodRows.of(LocalDate.of(2026, 11, 25), listOf(dto("09:00", 4, id = "bbbbbbbb")))
+            ).toMutableList()
+        coEvery { moodDao.getAllMoodsOnce() } answers { table.toList() }
+        coEvery { moodDao.deleteMoodsForDates(any()) } answers {
+            val dates = firstArg<List<String>>().toSet()
+            table.removeAll { it.date in dates }
+        }
+        coEvery { moodDao.insertMoods(any()) } answers { table += firstArg<List<MoodEntity>>() }
+
+        repository.syncWithFileSystem()
+
+        coVerify(exactly = 1) { moodDao.deleteMoodsForDates(match { it.toSet() == setOf("2026-11-25", "2026-11-26") }) }
+        assertEquals(setOf("2026-11-26", "2026-11-28"), table.map { it.date }.toSet())
+        assertEquals(2, table.size)
+
+        // Nothing left to do: the next scan writes nothing.
+        repository.syncWithFileSystem()
+        coVerify(exactly = 1) { moodDao.deleteMoodsForDates(any()) }
+        coVerify(exactly = 1) { moodDao.insertMoods(any()) }
+    }
+
+    @Test
+    fun `a day whose file is blank or unreadable keeps its rows`() = runTest {
+        val dir = moodFolder()
+        File(dir, "2026-11-28.json").writeText(encode(LocalDate.of(2026, 11, 28), dto("08:00", 3)))
+        File(dir, "2026-11-26.json").writeText("   ")
+        File(dir, "2026-11-27.json").writeText("{ not json")
+        coEvery { moodDao.getAllMoodsOnce() } returns listOf(
+            entity(LocalDate.of(2026, 11, 26), "10:00", 3, "😐", "#0"),
+            entity(LocalDate.of(2026, 11, 27), "11:00", 4, "🙂", "#0")
+        )
+
+        repository.syncWithFileSystem()
+
+        // Only the day that read is written; the two others keep their rows.
+        coVerify(exactly = 1) { moodDao.deleteMoodsForDates(listOf("2026-11-28")) }
+        coVerify(exactly = 0) { moodDao.deleteMoodsForDates(match { "2026-11-26" in it || "2026-11-27" in it }) }
+    }
+
+    @Test
+    fun `an empty or missing folder deletes nothing`() = runTest {
+        coEvery { moodDao.getAllMoodsOnce() } returns listOf(entity(LocalDate.of(2026, 11, 26), "10:00", 3, "😐", "#0"))
+
+        // No folder.
+        every { fileRepository.getLocalFile(MoodFiles.DIR) } returns File(folder.root, "missing")
+        repository.syncWithFileSystem()
+        // An empty one.
+        moodFolder()
+        repository.syncWithFileSystem()
+        // One whose only day file doesn't read.
+        File(folder.root, "mood/2026-11-26.json").writeText("{ not json")
+        repository.syncWithFileSystem()
+
+        coVerify(exactly = 0) { moodDao.deleteMoodsForDates(any()) }
+        coVerify(exactly = 0) { moodDao.insertMoods(any()) }
+    }
+
+    @Test
     fun `an older file without ids reads, and an older reader reads a new file`() = runTest {
         val dir = moodFolder()
         File(dir, "2026-11-29.json").writeText(
@@ -559,7 +625,7 @@ class MoodRepositoryTest {
 
     private fun entity(date: LocalDate, time: String, score: Int, label: String, key: String) = MoodEntity(
         timestamp = java.time.LocalDateTime.of(date, java.time.LocalTime.parse(time))
-            .atZone(java.time.ZoneId.systemDefault()).toEpochSecond() * 1000,
+            .toEpochSecond(java.time.ZoneOffset.UTC) * 1000,
         date = date.toString(),
         time = time,
         score = score,
