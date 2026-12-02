@@ -193,4 +193,7 @@ object SettingsAnchors {
     const val HYBRID = "hybrid"
     const val MEASURE = "measure"
     const val RELATED = "related"
+
+    /** The Health Connect page's Older history row (13.6, SM1). */
+    const val OLDER_HISTORY = "older_history"
 }

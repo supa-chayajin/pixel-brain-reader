@@ -5,6 +5,7 @@ package cloud.wafflecommons.pixelbrainreader.ui.settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -20,13 +21,16 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
+import cloud.wafflecommons.pixelbrainreader.data.health.ConnectOutcome
+import cloud.wafflecommons.pixelbrainreader.data.health.HealthAccess
 import kotlinx.coroutines.launch
 
 /**
  * Settings › Connections › Health Connect (13.4, S-b): whether the app may read the phone's sleep,
  * steps and heart figures, and the button that asks for every permission it needs. Re-checked each
  * time the page comes back. A read-only device never reads Health Connect: the phone writes the
- * day's figures to the vault.
+ * day's figures to the vault. 13.6 (SM1): a connected phone whose Health Connect offers it gets an
+ * Older history row, the read of figures older than 30 days before the first grant.
  */
 @Composable
 fun HealthSettingsScreen(onBack: () -> Unit, viewModel: HealthSettingsViewModel = hiltViewModel()) {
@@ -37,12 +41,20 @@ fun HealthSettingsScreen(onBack: () -> Unit, viewModel: HealthSettingsViewModel 
     val permissions = remember(viewModel) { viewModel.permissions() }
     val launcher = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) { granted ->
         viewModel.check()
-        if (granted.containsAll(permissions)) {
-            viewModel.syncNow()
-            scope.launch { snackbarHostState.showSnackbar("Health Connect connected") }
-        } else {
-            scope.launch { snackbarHostState.showSnackbar("Some permissions weren't granted") }
+        // Connected = every core grant: a declined history read or recovery grant isn't a failed connection (SM1).
+        val outcome = viewModel.outcome(granted)
+        if (outcome != ConnectOutcome.NOT_CONNECTED) viewModel.syncNow()
+        val message = when (outcome) {
+            ConnectOutcome.ALL -> "Health Connect connected"
+            ConnectOutcome.CONNECTED_WITHOUT_SOME -> "Connected, without some permissions"
+            ConnectOutcome.NOT_CONNECTED -> "Some permissions weren't granted"
         }
+        scope.launch { snackbarHostState.showSnackbar(message) }
+    }
+    val historyLauncher = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) { granted ->
+        viewModel.check()
+        val message = if (HealthAccess.HISTORY_PERMISSION in granted) "Older history allowed" else "Older history wasn't allowed"
+        scope.launch { snackbarHostState.showSnackbar(message) }
     }
     LifecycleResumeEffect(Unit) {
         viewModel.check()
@@ -80,6 +92,35 @@ fun HealthSettingsScreen(onBack: () -> Unit, viewModel: HealthSettingsViewModel 
                         null
                     }
                 )
+            }
+            // Health Connect's own limit (13.6, SM1): nothing older than 30 days before the first grant without it.
+            if (!readOnly && status.granted && status.historyAvailable) {
+                row {
+                    SettingsRow(
+                        title = "Older history",
+                        description = if (status.historyGranted) {
+                            "Life Stats, Wrapped and experiments can read your whole health history"
+                        } else {
+                            "Health Connect shares nothing older than 30 days before you first connected"
+                        },
+                        icon = Icons.Rounded.History,
+                        anchor = SettingsAnchors.OLDER_HISTORY,
+                        trailing = if (status.historyGranted) {
+                            { Icon(Icons.Rounded.CheckCircle, contentDescription = "Allowed", tint = MaterialTheme.colorScheme.primary) }
+                        } else {
+                            null
+                        },
+                        below = if (status.historyGranted) {
+                            null
+                        } else {
+                            {
+                                Button(onClick = { historyLauncher.launch(viewModel.historyPermissions()) }, shapes = ButtonDefaults.shapes()) {
+                                    Text("Allow older history")
+                                }
+                            }
+                        }
+                    )
+                }
             }
             if (readOnly) {
                 row { SettingsNote("Health Connect isn't read on a read-only device: your phone writes the day's figures.") }

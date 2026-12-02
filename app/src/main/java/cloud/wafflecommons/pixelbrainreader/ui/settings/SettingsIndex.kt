@@ -221,6 +221,15 @@ object SettingsIndex {
         on(SettingsPage.RPG, "rpg.rules", "Tag rules", "Which #tag on a ticked task sends its XP to which of your hero's stats", Icons.Rounded.Sell, SettingsAnchors.TAG_RULES)
     )
 
+    /** The Health Connect page's row (13.6, SM1): a writing device whose Health Connect offers the history read. */
+    private val HEALTH: List<SettingsEntry> = listOf(
+        on(
+            SettingsPage.HEALTH, "health.older_history", "Older history",
+            "Health figures older than 30 days before you first connected", Icons.Rounded.History,
+            SettingsAnchors.OLDER_HISTORY, shown = EntryShown.WRITING_DEVICE
+        )
+    )
+
     private val GAMES: List<SettingsEntry> = listOf(
         leadsTo(SettingsPage.GAMES, "games.psn", SettingsPage.PSN, "Play time and trophies, synced each night", shown = EntryShown.PSN_BUILD),
         leadsTo(SettingsPage.GAMES, "games.xbox", SettingsPage.XBOX, "Play time and achievements, synced each night", shown = EntryShown.XBOX_BUILD),
@@ -278,7 +287,7 @@ object SettingsIndex {
 
     /** §5.3's table, in its order: the home's rows, then each page's. */
     val ENTRIES: List<SettingsEntry> =
-        HOME + REMINDERS + NAVIGATION + MODES_HUB + MOODS + RPG + GAMES + NANO + KNOWLEDGE + PRIVATE_JOURNAL +
+        HOME + REMINDERS + NAVIGATION + MODES_HUB + MOODS + RPG + HEALTH + GAMES + NANO + KNOWLEDGE + PRIVATE_JOURNAL +
             permissionEntries() + REPAIR + DEVICE_PAGE
 
     /** The home: each topic in order with its rows ([SettingsEntry.onHome] entries shown in [context]). */

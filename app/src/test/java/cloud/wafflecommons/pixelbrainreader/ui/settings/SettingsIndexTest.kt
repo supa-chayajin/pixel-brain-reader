@@ -113,6 +113,19 @@ class SettingsIndexTest {
     }
 
     @Test
+    fun `the Health Connect page's Older history opens it at its row, on a writing device only`() {
+        val row = entry("health.older_history")
+        assertEquals(SettingsPage.HEALTH, row.page)
+        assertEquals(SettingsAnchors.OLDER_HISTORY, row.anchor)
+        assertEquals(SettingsRoutes.HEALTH, row.route)
+        assertEquals(SettingsTopic.CONNECTIONS, row.topic)
+        assertEquals("Older history", row.title)
+        assertFalse(SettingsIndex.shown(row, SettingsContext(readOnly = true)))
+        // Found by the page it sits on, as every page's row is.
+        assertTrue(SettingsSearch.search("older history", SettingsContext()).any { it.entry.key == row.key })
+    }
+
+    @Test
     fun `every permission has its row, anchored on its key`() {
         AppPermissions.ALL.forEach { permission ->
             val row = entry("permissions.${permission.key}")
@@ -172,7 +185,7 @@ class SettingsIndexTest {
 
         val writingOnly = SettingsIndex.ENTRIES.filter { it.shown == EntryShown.WRITING_DEVICE }
         assertEquals(
-            setOf("nano.self_test", "knowledge.index", "knowledge.measure", "repair.write_back"),
+            setOf("nano.self_test", "knowledge.index", "knowledge.measure", "repair.write_back", "health.older_history"),
             writingOnly.map { it.key }.toSet()
         )
         writingOnly.forEach { row ->
