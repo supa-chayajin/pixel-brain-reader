@@ -59,7 +59,8 @@ enum class GameTemplate(val key: String, val label: String) {
  * `game_match: exact`, the page answers to its exact names only (a page the sync created). [cover]
  * (13.4, P5): its `game_cover` as [GameCovers.target] reads it, the owner's own picture; null without
  * one or when it names something a picture can't be. [favorite] (13.5, FV4): `game_favorite: true`,
- * the owner's star ([GamePages.isFavorite]).
+ * the owner's star ([GamePages.isFavorite]). [build] (13.6, GV1): its `game_build` as written, the
+ * pinned build ([GameGuides.pinnedPath] resolves it among the folder's builds); null without one.
  */
 data class GamePage(
     val path: String,
@@ -73,7 +74,8 @@ data class GamePage(
     val maps: List<GameMap> = emptyList(),
     val exactName: Boolean = false,
     val cover: String? = null,
-    val favorite: Boolean = false
+    val favorite: Boolean = false,
+    val build: String? = null
 ) {
     val key: String get() = path.substringAfterLast('/').removeSuffix(".md")
     val folder: String get() = path.substringBeforeLast('/', "")
@@ -99,6 +101,9 @@ object GamePages {
     /** 13.5 (FV4): a starred page carries `game_favorite: true`; unstarring removes the key. Persisted: never rename. */
     const val FAVORITE_KEY = "game_favorite"
 
+    /** 13.6 (GV1): the pinned build, `"[[<build path without .md>]]"`; unpinning removes the key. Persisted: never rename. */
+    const val BUILD_KEY = "game_build"
+
     /** The vault's templates live here and carry [TEMPLATE_KEY] too: a template is never a game. */
     private const val TEMPLATES_ROOT = "99_System/"
 
@@ -118,7 +123,8 @@ object GamePages {
             maps = GameMaps.parse(FrontmatterLines.getList(content, GameMaps.KEY)),
             exactName = FrontmatterLines.get(content, MATCH_KEY)?.trim()?.lowercase() == MATCH_EXACT,
             cover = GameCovers.target(FrontmatterLines.get(content, GameCovers.KEY)),
-            favorite = isFavorite(content)
+            favorite = isFavorite(content),
+            build = FrontmatterLines.get(content, BUILD_KEY)?.trim()?.takeIf { it.isNotEmpty() }
         )
     }
 
@@ -141,6 +147,24 @@ object GamePages {
             favorite -> FrontmatterLines.set(content, FAVORITE_KEY, "true")
             FrontmatterLines.get(content, FAVORITE_KEY) == null -> return content
             else -> FrontmatterLines.remove(content, FAVORITE_KEY)
+        }
+        if (next == content || FrontmatterLines.get(next, "date_updated") == null) return next
+        return FrontmatterLines.set(next, "date_updated", VaultSchema.singleQuoted(today.toString()))
+    }
+
+    /**
+     * [content] with [buildPath] pinned (13.6, GV1) or, null, unpinned: `game_build` set to
+     * [GameGuides.pinValue], or removed. Already as asked (that build pinned, or no key and
+     * unpinning): unchanged, so no line and no date move. A change moves `date_updated` to [today]
+     * when the page has it. Every other byte kept.
+     */
+    fun withBuild(content: String, buildPath: String?, today: LocalDate): String {
+        val current = FrontmatterLines.get(content, BUILD_KEY)
+        val next = when {
+            buildPath == null && current == null -> return content
+            buildPath == null -> FrontmatterLines.remove(content, BUILD_KEY)
+            GameGuides.pinTarget(current) == buildPath.removeSuffix(".md") -> return content
+            else -> FrontmatterLines.set(content, BUILD_KEY, GameGuides.pinValue(buildPath))
         }
         if (next == content || FrontmatterLines.get(next, "date_updated") == null) return next
         return FrontmatterLines.set(next, "date_updated", VaultSchema.singleQuoted(today.toString()))

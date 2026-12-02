@@ -336,4 +336,43 @@ class GamePagesTest {
         val empty = tower.replace("game_state: backlog\n", "game_state: backlog\ngame_favorite:\n")
         assertEquals(tower.replace("'2026-11-14'", "'2026-11-29'"), GamePages.withFavorite(empty, favorite = false, today = LocalDate.of(2026, 11, 29)))
     }
+
+    // --- 13.6 (GV1): the pinned build --------------------------------------------------------------
+
+    private val build = "30_Areas/Games/Glass_Tower/Builds/Ember duelist.md"
+
+    @Test
+    fun `parse reads the pinned build as written`() {
+        val pinned = tower.replace("game_state: backlog\n", "game_state: backlog\ngame_build: \"[[30_Areas/Games/Glass_Tower/Builds/Ember duelist]]\"\n")
+        assertEquals("[[30_Areas/Games/Glass_Tower/Builds/Ember duelist]]", GamePages.parse("g.md", pinned)!!.build)
+        assertNull(GamePages.parse("g.md", tower)!!.build)
+        assertNull(GamePages.parse("g.md", tower.replace("game_state: backlog\n", "game_state: backlog\ngame_build: ''\n"))!!.build)
+        assertEquals("game_build", GamePages.BUILD_KEY)
+    }
+
+    @Test
+    fun `pinning sets one line and moves date_updated, unpinning removes the key`() {
+        val pinned = GamePages.withBuild(tower, build, LocalDate.of(2026, 12, 2))
+        assertEquals(
+            tower.replace("game_state: backlog\n---", "game_state: backlog\ngame_build: \"[[30_Areas/Games/Glass_Tower/Builds/Ember duelist]]\"\n---")
+                .replace("'2026-11-14'", "'2026-12-02'"),
+            pinned
+        )
+        val other = GamePages.withBuild(pinned, "30_Areas/Games/Glass_Tower/Builds/Zealot.md", LocalDate.of(2026, 12, 3))
+        assertTrue(other.contains("game_build: \"[[30_Areas/Games/Glass_Tower/Builds/Zealot]]\"\n"))
+        assertTrue(other.contains("date_updated: '2026-12-03'"))
+        val unpinned = GamePages.withBuild(other, null, LocalDate.of(2026, 12, 4))
+        assertEquals(tower.replace("'2026-11-14'", "'2026-12-04'"), unpinned)
+    }
+
+    @Test
+    fun `pinning the pinned build or unpinning an unpinned page changes nothing, its date included`() {
+        val later = LocalDate.of(2026, 12, 24)
+        val pinned = tower.replace("game_state: backlog\n", "game_state: backlog\ngame_build: \"[[30_Areas/Games/Glass_Tower/Builds/Ember duelist|my build]]\"\n")
+        assertEquals(pinned, GamePages.withBuild(pinned, build, later))
+        assertEquals(tower, GamePages.withBuild(tower, null, later))
+        // A page without date_updated gets none.
+        val undated = tower.replace("date_updated: '2026-11-14'\n", "")
+        assertFalse(GamePages.withBuild(undated, build, later).contains("date_updated"))
+    }
 }

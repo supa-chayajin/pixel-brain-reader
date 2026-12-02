@@ -661,4 +661,98 @@ class GamesRepositoryTest {
         assertArrayEquals(byteArrayOf(7), pictures[own])
         assertEquals(mapOf(pagePath to File(root, own)), repository.coverFiles(listOf(repository.page(pagePath)!!)))
     }
+
+    // --- 13.6 (GV1/GV2): builds and guides beside the page ---------------------------------------
+
+    private val folder = "30_Areas/Games/Ring"
+
+    @Test
+    fun `the guides are read from disk, split by kind, the page's other notes apart`() = runTest {
+        disk["$folder/builds/Ember duelist.md"] = "---\ntitle: \"⚔️ Build: Ember duelist\"\nidea: \"Bleed on parry\"\n---\n"
+        disk["$folder/Bosses/Hollow warden.md"] = "# Hollow warden\n\nStay behind it.\n"
+        disk["$folder/Lore.md"] = "# Lore\n"
+        coEvery { dao.pathsUnder("$folder/") } returns listOf(
+            pagePath, "$folder/builds/Ember duelist.md", "$folder/Bosses/Hollow warden.md", "$folder/Lore.md",
+            // In the mirror but gone from the disk: left out.
+            "$folder/Bosses/Gone.md"
+        )
+        val view = repository.guides(repository.page(pagePath)!!)
+        assertEquals(listOf(GuideKind.BUILD, GuideKind.BOSS), view.groups.keys.toList())
+        assertEquals("Ember duelist", view.groups.getValue(GuideKind.BUILD).single().label)
+        assertEquals("Bleed on parry", view.groups.getValue(GuideKind.BUILD).single().idea)
+        assertEquals("Stay behind it.", view.groups.getValue(GuideKind.BOSS).single().idea)
+        assertEquals(listOf("$folder/Lore.md"), view.otherNotes)
+        assertNull(view.pinned)
+        // A page at the vault's root has no card.
+        assertEquals(GameGuidesView.EMPTY, repository.guides(GamePage("Root.md", "Root", emptyList(), GameTemplate.OTHER, GameState.BACKLOG, null, null)))
+    }
+
+    @Test
+    fun `a pin is written through the page and read back as the pinned build`() = runTest {
+        val build = "$folder/Builds/Ember duelist.md"
+        disk[build] = "# ⚔️ Build: Ember duelist\n\nBleed on parry.\n"
+        coEvery { dao.pathsUnder("$folder/") } returns listOf(pagePath, build)
+        assertTrue(repository.setBuild(pagePath, build, LocalDate.of(2026, 12, 2)))
+        assertTrue(disk.getValue(pagePath).contains("game_build: \"[[$folder/Builds/Ember duelist]]\"\n"))
+        assertTrue(disk.getValue(pagePath).contains("date_updated: '2026-12-02'"))
+        verify { push.requestPush() }
+        val page = repository.page(pagePath)!!
+        val pinned = repository.pinnedBuild(page)!!
+        assertEquals(build, pinned.path)
+        assertEquals("Ember duelist", pinned.label)
+        assertTrue(pinned.pinned)
+        assertEquals(pinned, repository.guides(page).pinned)
+        // Unpinned: the key goes, and nothing is pinned.
+        assertTrue(repository.setBuild(pagePath, null, LocalDate.of(2026, 12, 3)))
+        assertFalse(disk.getValue(pagePath).contains("game_build"))
+        assertNull(repository.pinnedBuild(repository.page(pagePath)!!))
+        // A read-only device pins nothing.
+        VaultWriteGate.readOnly = true
+        assertFalse(repository.setBuild(pagePath, build))
+        assertFalse(disk.getValue(pagePath).contains("game_build"))
+    }
+
+    @Test
+    fun `a new build goes into the existing builds folder, a taken name gets a number`() = runTest {
+        File(root, "$folder/builds").mkdirs()
+        disk[GameGuides.templatePath(GuideKind.BUILD)] = "---\ntitle: \"{{title}}\"\ndate_created: '2026-11-16'\ngame: ''\nidea: ''\n---\n# ⚔️ {{title}}\n\n{{weapon}}\n"
+        assertEquals(listOf("idea", "weapon"), repository.guideFormFields(GuideKind.BUILD))
+        val page = repository.page(pagePath)!!
+        val first = repository.createGuide(page, GuideKind.BUILD, "Ember duelist", mapOf("idea" to "Bleed on parry", "weapon" to "Ember staff"), LocalDate.of(2026, 12, 2))
+        assertEquals(GuideCreateResult.Created("$folder/builds/Ember duelist.md", fromTemplate = true), first)
+        val note = disk.getValue("$folder/builds/Ember duelist.md")
+        assertTrue(note.contains("idea: \"Bleed on parry\"\n"))
+        assertTrue(note.contains("game: \"[[$pagePath|Ring of Ash]]\"".replace(".md|", "|")))
+        assertTrue(note.contains("\nEmber staff\n"))
+        assertTrue(note.contains("date_created: '2026-12-02'"))
+        verify { push.requestPush() }
+        // The same name again: a second note, never over the first.
+        val second = repository.createGuide(page, GuideKind.BUILD, "Ember duelist", emptyMap(), LocalDate.of(2026, 12, 2))
+        assertEquals(GuideCreateResult.Created("$folder/builds/Ember duelist (2).md", fromTemplate = true), second)
+        assertEquals(note, disk.getValue("$folder/builds/Ember duelist.md"))
+    }
+
+    @Test
+    fun `without its template a new note takes the built-in shape`() = runTest {
+        assertEquals(listOf("idea"), repository.guideFormFields(GuideKind.BOSS))
+        val result = repository.createGuide(repository.page(pagePath)!!, GuideKind.BOSS, "Hollow warden", mapOf("idea" to "Stay behind it"), LocalDate.of(2026, 12, 2))
+        assertEquals(GuideCreateResult.Created("$folder/Bosses/Hollow warden.md", fromTemplate = false), result)
+        val note = disk.getValue("$folder/Bosses/Hollow warden.md")
+        assertTrue(note.startsWith("---\ntitle: \"Hollow warden\"\n"))
+        assertTrue(note.endsWith("\n# Hollow warden\n"))
+        assertTrue(note.contains("idea: \"Stay behind it\"\n"))
+    }
+
+    @Test
+    fun `a new note needs a name, a folder and a writing device`() = runTest {
+        val page = repository.page(pagePath)!!
+        val before = disk.toMap()
+        assertEquals(GuideCreateResult.NoName, repository.createGuide(page, GuideKind.QUEST, " :/ ", emptyMap()))
+        val root = GamePage("Root.md", "Root", emptyList(), GameTemplate.OTHER, GameState.BACKLOG, null, null)
+        assertEquals(GuideCreateResult.NoFolder, repository.createGuide(root, GuideKind.QUEST, "Lost bell", emptyMap()))
+        VaultWriteGate.readOnly = true
+        assertEquals(GuideCreateResult.Refused, repository.createGuide(page, GuideKind.QUEST, "Lost bell", emptyMap()))
+        assertEquals(before, disk)
+        verify(exactly = 0) { push.requestPush() }
+    }
 }

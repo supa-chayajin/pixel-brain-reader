@@ -97,6 +97,93 @@ class GamesRepository @Inject constructor(
         }
     }
 
+    // --- Builds & guides (13.6, GV1/GV2) --------------------------------------------------------
+
+    /**
+     * The Builds & guides card (13.6, GV1): [folderNotes] split by [GameGuides.kindOf], the guide
+     * notes read from disk (an unreadable one is left out). [GameGuidesView.EMPTY] for a page at the
+     * vault's root; never throws but for cancellation.
+     */
+    suspend fun guides(page: GamePage): GameGuidesView = withContext(Dispatchers.IO) {
+        if (page.folder.isEmpty()) return@withContext GameGuidesView.EMPTY
+        try {
+            val (guidePaths, others) = folderNotes(page).partition { GameGuides.kindOf(page.folder, it) != null }
+            val notes = guidePaths.mapNotNull { path -> read(path)?.let { path to it } }
+            GameGuides.view(page, notes, others)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "A game's guides couldn't be read: ${e.javaClass.simpleName}")
+            GameGuidesView.EMPTY
+        }
+    }
+
+    /** [page]'s pinned build, read from disk; null when nothing is pinned or nothing resolves. Never throws but for cancellation. */
+    suspend fun pinnedBuild(page: GamePage): GuideNote? = withContext(Dispatchers.IO) {
+        val raw = page.build ?: return@withContext null
+        try {
+            val builds = folderNotes(page).filter { GameGuides.kindOf(page.folder, it) == GuideKind.BUILD }
+            val path = GameGuides.pinnedPath(raw, builds) ?: return@withContext null
+            read(path)?.let { GameGuides.note(path, GuideKind.BUILD, it, pinned = true) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** Pins [buildPath] on the page [path] (null unpins): `game_build` only (and `date_updated`), through [editPage]. */
+    suspend fun setBuild(path: String, buildPath: String?, today: LocalDate = LocalDate.now()): Boolean =
+        editPage(path) { GamePages.withBuild(it, buildPath, today) }
+
+    /** The template form's fields for [kind] (13.6, GV2): [GameGuides.formFields] of the template on disk. */
+    suspend fun guideFormFields(kind: GuideKind): List<String> = withContext(Dispatchers.IO) {
+        GameGuides.formFields(read(GameGuides.templatePath(kind))?.takeIf { it.isNotBlank() })
+    }
+
+    /**
+     * Writes a new note of [kind] beside [page] (13.6, GV2): from the vault's template when it is
+     * there, else in the built-in shape; into the game folder's subfolder of that kind as it is
+     * spelled on disk (else the kind's own name); never over a note nor beside one whose path differs
+     * only by case (a " (2)" … " (99)" name then). Refused on a read-only device.
+     */
+    suspend fun createGuide(
+        page: GamePage,
+        kind: GuideKind,
+        name: String,
+        values: Map<String, String>,
+        today: LocalDate = LocalDate.now()
+    ): GuideCreateResult {
+        if (GamePageCreation.keyOf(name.trim(), ' ').isEmpty()) return GuideCreateResult.NoName
+        if (page.folder.isEmpty()) return GuideCreateResult.NoFolder
+        if (VaultWriteGate.refuses()) return GuideCreateResult.Refused
+        return withContext(Dispatchers.IO) {
+            val template = read(GameGuides.templatePath(kind))?.takeIf { it.isNotBlank() }
+            mutex.withLock {
+                val children = try {
+                    fileRepository.getLocalFile(page.folder).listFiles()?.filter { it.isDirectory }?.map { it.name }.orEmpty()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    emptyList()
+                }
+                val folder = GameGuides.folderFor(page.folder, kind, children)
+                val path = GameGuides.candidatePaths(folder, name).firstOrNull { candidate ->
+                    val taken = try {
+                        fileRepository.fileExists(candidate) || caseClash(candidate)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        true
+                    }
+                    !taken
+                } ?: return@withLock GuideCreateResult.Failed
+                val content = GameGuides.render(kind, page, path, name, values, template, today)
+                if (save(path, content)) GuideCreateResult.Created(path, fromTemplate = template != null) else GuideCreateResult.Failed
+            }
+        }
+    }
+
     /** Writes [state] to the page's `game_state` (one frontmatter line, disk read first). */
     suspend fun setState(path: String, state: GameState, today: LocalDate = LocalDate.now()): Boolean =
         editPage(path) { GamePages.withState(it, state, today) }
