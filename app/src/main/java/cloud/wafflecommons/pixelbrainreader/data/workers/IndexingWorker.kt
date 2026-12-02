@@ -22,6 +22,7 @@ import cloud.wafflecommons.pixelbrainreader.data.ai.RunBudget
 import cloud.wafflecommons.pixelbrainreader.data.ai.VectorSearchEngine
 import cloud.wafflecommons.pixelbrainreader.data.days.DayFactsReader
 import cloud.wafflecommons.pixelbrainreader.data.days.DayIndexer
+import cloud.wafflecommons.pixelbrainreader.data.days.DayVariant
 import cloud.wafflecommons.pixelbrainreader.data.days.RoomDayVectorStore
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.local.AppDatabase
@@ -287,6 +288,15 @@ class IndexingWorker @AssistedInject constructor(
     }
 
     private suspend fun purgeNeverEmbedded() {
+        // Days like this (13.6, SB4): with the switch off, the days' private vectors go at once too,
+        // not only once the notes are done (a run may hand over, or the model fail, before the days).
+        try {
+            if (!userPrefs.privateNotesInAi.first()) dayVectorStore.deleteVariant(DayVariant.WITH_PRIVATE)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Purge of the days' private vectors skipped: ${e.javaClass.simpleName}")
+        }
         try {
             val stale = neverEmbedded(embeddingDao.fileIds(), includePrivate = userPrefs.privateNotesInAi.first())
             stale.forEach { embeddingDao.deleteByFileId(it) }
