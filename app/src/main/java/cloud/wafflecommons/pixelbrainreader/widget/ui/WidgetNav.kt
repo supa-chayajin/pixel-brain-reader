@@ -1,5 +1,6 @@
 package cloud.wafflecommons.pixelbrainreader.widget.ui
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import androidx.core.net.toUri
@@ -115,11 +116,25 @@ object WidgetNav {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
 
-    /** An explicit intent that only opens the app, where it was (13.6, WM2: a widget hidden in the mode). */
+    /**
+     * An explicit intent that only opens the app, where it was (13.6, WM2: a widget hidden in the
+     * mode): the launcher's own intent (MAIN + LAUNCHER, which MainActivity's intent handling
+     * ignores), so with no task the app opens at its start. Glance gives an intent without data a
+     * unique data address, so the system no longer sees the launcher's intent and puts a new
+     * MainActivity on top of an existing task: [EXTRA_BACK_TO_APP] marks it, and that copy finishes
+     * at once ([isBackToApp]), leaving the task as it was.
+     */
     fun appIntent(context: Context): Intent =
-        Intent(context, MainActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-        }
+        Intent.makeMainActivity(ComponentName(context, MainActivity::class.java))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+            .putExtra(EXTRA_BACK_TO_APP, true)
+
+    /** The mark of [appIntent]: a MainActivity it starts on top of the app's task only brings the task back. */
+    const val EXTRA_BACK_TO_APP = "cloud.wafflecommons.pixelbrainreader.extra.BACK_TO_APP"
+
+    /** Whether [intent] is [appIntent]'s: the launcher's action, with its mark. */
+    fun isBackToApp(intent: Intent?): Boolean =
+        intent?.action == Intent.ACTION_MAIN && intent.getBooleanExtra(EXTRA_BACK_TO_APP, false)
 
     /** An explicit intent that opens the quick-capture (new note) flow. */
     fun captureIntent(context: Context): Intent =

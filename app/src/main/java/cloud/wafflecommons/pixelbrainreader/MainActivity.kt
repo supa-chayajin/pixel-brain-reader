@@ -116,6 +116,13 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        // A hidden widget's tap (13.6, WM2) put on top of the app's task: the launch already
+        // brought that task forward as it was, so this copy goes at once.
+        if (!isTaskRoot && WidgetNav.isBackToApp(intent)) {
+            finish()
+            return
+        }
+
         enableEdgeToEdge()
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
 
