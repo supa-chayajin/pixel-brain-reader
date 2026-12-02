@@ -952,10 +952,12 @@ class JGitProvider @Inject constructor(
     suspend fun pendingTexts(path: String, maxBytes: Int, branch: String = "main", remoteName: String = "origin"): PendingTexts =
         withContext(Dispatchers.IO) {
             val file = File(rootDir, path)
-            val now = file.takeIf { it.isFile && it.length() <= maxBytes }?.readText()
-            if (!isReady()) return@withContext PendingTexts(null, now)
-            val before = gitMutex.withLock {
-                try {
+            fun readNow(): String? = file.takeIf { it.isFile && it.length() <= maxBytes }?.readText()
+            if (!isReady()) return@withContext PendingTexts(null, readNow())
+            // Both sides under one hold of the lock: a pull rebasing in between would compare two moments.
+            gitMutex.withLock {
+                val now = readNow()
+                val before = try {
                     Git.open(rootDir).use { git ->
                         val repo = git.repository
                         val tree = sharedBaseTree(repo, branch, remoteName) ?: repo.resolve("HEAD^{tree}")
@@ -971,8 +973,8 @@ class JGitProvider @Inject constructor(
                     Log.w("JGitProvider", "Could not read a changed file's earlier text: ${e.javaClass.simpleName}")
                     null
                 }
+                PendingTexts(before, now)
             }
-            PendingTexts(before, now)
         }
 
     /** The tree of the last commit HEAD shares with GitHub's [branch] as last fetched; null without one. */

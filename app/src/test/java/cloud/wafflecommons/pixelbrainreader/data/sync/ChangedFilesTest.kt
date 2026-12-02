@@ -6,6 +6,7 @@ import cloud.wafflecommons.pixelbrainreader.data.modes.ContextMode
 import cloud.wafflecommons.pixelbrainreader.data.modes.Visibility
 import cloud.wafflecommons.pixelbrainreader.data.remote.PendingFile
 import cloud.wafflecommons.pixelbrainreader.data.remote.PushRejectedException
+import cloud.wafflecommons.pixelbrainreader.data.utils.NoteDiff
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.io.IOException
@@ -30,6 +31,19 @@ class ChangedFilesTest {
         assertEquals(ChangedFiles.Shown.PATH_ONLY, ChangedFiles.shown("20_Projects/41_Example_Work/Plan.md", personal))
         assertEquals(ChangedFiles.Shown.DIFF, ChangedFiles.shown("10_Journal/2026-11-30.md", personal))
         assertEquals(ChangedFiles.Shown.PATH_ONLY, ChangedFiles.shown("10_Journal/2026-11-30.md", sharing))
+    }
+
+    @Test
+    fun `an open diff gives way to its path once the mode hides the file`() {
+        val path = "20_Projects/41_Example_Work/Plan.md"
+        val read = ChangedFileDiff.Text(NoteDiff.of("Old plan\n", "New plan\n"))
+        assertEquals(read, ChangedFiles.showing(read, path, work))
+        assertEquals(ChangedFileDiff.PathOnly, ChangedFiles.showing(read, path, personal))
+        assertEquals(ChangedFileDiff.PathOnly, ChangedFiles.showing(read, "30_Areas/Plan.md", sharing))
+        // A personal file keeps its diff in any mode; what isn't a diff stays as it was.
+        assertEquals(read, ChangedFiles.showing(read, "30_Areas/Plan.md", personal))
+        assertEquals(ChangedFileDiff.Encrypted, ChangedFiles.showing(ChangedFileDiff.Encrypted, path, personal))
+        assertEquals(null, ChangedFiles.showing(null, path, personal))
     }
 
     @Test

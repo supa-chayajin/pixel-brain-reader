@@ -53,6 +53,13 @@ object ChangedFiles {
         else -> Shown.DIFF
     }
 
+    /**
+     * What an open diff shows under [visibility] now: a diff read in Work mode falls back to its
+     * path-only line once the mode, or screen-share safe, hides the file (it is never re-read here).
+     */
+    fun showing(diff: ChangedFileDiff?, path: String, visibility: Visibility): ChangedFileDiff? =
+        if (diff is ChangedFileDiff.Text && shown(path, visibility) != Shown.DIFF) ChangedFileDiff.PathOnly else diff
+
     /** The newest save first, then the deleted files (no save time), each by path. */
     fun ordered(files: List<PendingFile>): List<PendingFile> =
         files.sortedWith(compareByDescending<PendingFile> { it.savedAt ?: Long.MIN_VALUE }.thenBy { it.path })

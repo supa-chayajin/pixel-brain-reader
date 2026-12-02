@@ -76,11 +76,12 @@ fun ChangedFilesScreen(
         if (readOnly) item(key = "read-only") { ReadOnlyNotice(Modifier.padding(bottom = 12.dp)) }
         item(key = "summary") {
             SettingsRow(
-                title = waitingTitle(files?.size),
+                // A copy that couldn't be read says so, and keeps Push now: its commit and push don't need the list.
+                title = if (state.unreadable) "Couldn't read the changes" else waitingTitle(files?.size),
                 description = "Saved on this phone, not on GitHub yet. Push now sends them and never brings GitHub's changes in.",
                 icon = Icons.Rounded.CloudUpload,
                 shape = segmentShape(0, 1),
-                below = if (readOnly || files.isNullOrEmpty()) {
+                below = if (readOnly || (files.isNullOrEmpty() && !state.unreadable)) {
                     null
                 } else {
                     {
@@ -227,13 +228,14 @@ private fun DiffSheet(file: PendingFile, diff: ChangedFileDiff?, visibility: Vis
                 overflow = TextOverflow.MiddleEllipsis
             )
             Spacer(Modifier.height(12.dp))
-            when (diff) {
+            // The mode can change while the sheet is open: a work file's text then gives way to its path.
+            when (val current = ChangedFiles.showing(diff, file.path, visibility)) {
                 null -> LoadingIndicator(modifier = Modifier.align(Alignment.CenterHorizontally))
                 is ChangedFileDiff.Text ->
-                    if (diff.diff.rows.isEmpty()) {
+                    if (current.diff.rows.isEmpty()) {
                         SheetLine("Its text is the same as on GitHub.")
                     } else {
-                        NoteDiffList(rows = diff.diff.rows, words = diff.diff.words, modifier = Modifier.weight(1f))
+                        NoteDiffList(rows = current.diff.rows, words = current.diff.words, modifier = Modifier.weight(1f))
                     }
                 ChangedFileDiff.Encrypted -> SheetLine("An encrypted note: it changed, and its content stays locked.")
                 ChangedFileDiff.PathOnly -> SheetLine(
