@@ -50,6 +50,7 @@ import cloud.wafflecommons.pixelbrainreader.ui.components.segmentShape
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.foundation.lazy.itemsIndexed
+import kotlinx.coroutines.launch
 
 private enum class FileListState { Loading, Error, Empty, Content }
 
@@ -278,23 +279,25 @@ fun FileListPane(
                     }
 
                     itemsIndexed(filteredFiles, key = { _, it -> it.path }) { index, file ->
-                        val dismissState = rememberSwipeToDismissBoxState(
-                            confirmValueChange = { dismissValue ->
-                                when (dismissValue) {
-                                    SwipeToDismissBoxValue.StartToEnd -> {
-                                        // Rename
-                                        showRenameDialog = file
-                                        false 
-                                    }
-                                    SwipeToDismissBoxValue.EndToStart -> {
-                                        // Delete
-                                        onDeleteFile(file)
-                                        false
-                                    }
-                                    else -> false
+                        val dismissState = rememberSwipeToDismissBoxState()
+                        val swipeScope = rememberCoroutineScope()
+                        val currentFile by rememberUpdatedState(file)
+                        val currentOnDelete by rememberUpdatedState(onDeleteFile)
+                        // One stable callback: SwipeToDismissBox restarts its effect when the lambda changes, which
+                        // would rename or delete twice (13.6, SM2). The row slides back; the dialogs decide.
+                        val onDismiss = remember(dismissState) {
+                            { direction: SwipeToDismissBoxValue ->
+                                when (direction) {
+                                    // Rename (or move)
+                                    SwipeToDismissBoxValue.StartToEnd -> showRenameDialog = currentFile
+                                    // Delete: MainScreen asks first
+                                    SwipeToDismissBoxValue.EndToStart -> currentOnDelete(currentFile)
+                                    SwipeToDismissBoxValue.Settled -> Unit
                                 }
+                                swipeScope.launch { dismissState.reset() }
+                                Unit
                             }
-                        )
+                        }
 
                         SwipeToDismissBox(
                             state = dismissState,
@@ -302,6 +305,7 @@ fun FileListPane(
                             // A read-only device renames and deletes nothing.
                             enableDismissFromStartToEnd = !VaultWriteGate.readOnly,
                             enableDismissFromEndToStart = !VaultWriteGate.readOnly,
+                            onDismiss = onDismiss,
                             backgroundContent = {
                                 // Key the affordance off the LIVE swipe direction, not targetValue.
                                 // targetValue stays Settled until the (deliberately deep) trigger
