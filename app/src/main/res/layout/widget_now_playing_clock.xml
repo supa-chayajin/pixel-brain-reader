@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Now playing widget's live clock (13.7, NP): a Chronometer, which the launcher ticks itself
+     (Glance draws no ticking text). The widget sets its base and its size. -->
+<Chronometer xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/now_playing_clock"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:fontFamily="sans-serif-medium"
+    android:fontFeatureSettings="tnum"
+    android:includeFontPadding="false"
+    android:maxLines="1"
+    android:textColor="@color/now_playing_on_surface"
+    android:textSize="22sp" />
