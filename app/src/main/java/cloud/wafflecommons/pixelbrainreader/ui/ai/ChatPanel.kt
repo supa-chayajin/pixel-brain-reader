@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -35,6 +36,7 @@ import androidx.compose.material3.*
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LoadingIndicator
+import cloud.wafflecommons.pixelbrainreader.ui.components.connectedChoice
 import cloud.wafflecommons.pixelbrainreader.ui.components.connectedShapes
 import cloud.wafflecommons.pixelbrainreader.ui.components.ConnectedButtonRow
 import androidx.compose.foundation.layout.size
@@ -781,6 +783,7 @@ fun BrainModeSwitch(
             // Three segments read as one control up to this width, centred beyond it.
             .centeredMaxWidth(640.dp)
             .padding(horizontal = 24.dp, vertical = 8.dp)
+            .selectableGroup()
     ) {
         modes.forEachIndexed { index, (mode, icon, label) ->
             ToggleButton(
@@ -799,7 +802,7 @@ fun BrainModeSwitch(
                     checkedContainerColor = activeColor,
                     checkedContentColor = activeContentColor
                 ),
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).connectedChoice(currentMode == mode)
             ) {
                 Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.size(ButtonDefaults.IconSpacing))

@@ -50,9 +50,11 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.lifecycle.compose.LifecycleStartEffect
+import cloud.wafflecommons.pixelbrainreader.ui.components.connectedChoice
 import cloud.wafflecommons.pixelbrainreader.ui.components.connectedShapes
 import cloud.wafflecommons.pixelbrainreader.ui.components.ConnectedButtonRow
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectableGroup
 import cloud.wafflecommons.pixelbrainreader.ui.components.switchThumb
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -600,12 +602,12 @@ private fun SummaryRow(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
 
 @Composable
 private fun PreviewOrEdit(markdown: String, editing: Boolean, onEditingChange: (Boolean) -> Unit, onMarkdownChange: (String) -> Unit) {
-    ConnectedButtonRow(modifier = Modifier.fillMaxWidth()) {
+    ConnectedButtonRow(modifier = Modifier.fillMaxWidth().selectableGroup()) {
         ToggleButton(
             checked = !editing,
             onCheckedChange = { onEditingChange(false) },
             shapes = connectedShapes(0, 2),
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.weight(1f).connectedChoice(!editing)
         ) {
             Icon(Icons.AutoMirrored.Rounded.Article, contentDescription = null)
                             Spacer(Modifier.size(ButtonDefaults.IconSpacing))
@@ -615,7 +617,7 @@ private fun PreviewOrEdit(markdown: String, editing: Boolean, onEditingChange: (
             checked = editing,
             onCheckedChange = { onEditingChange(true) },
             shapes = connectedShapes(1, 2),
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.weight(1f).connectedChoice(editing)
         ) {
             Icon(Icons.AutoMirrored.Rounded.Notes, contentDescription = null)
                             Spacer(Modifier.size(ButtonDefaults.IconSpacing))

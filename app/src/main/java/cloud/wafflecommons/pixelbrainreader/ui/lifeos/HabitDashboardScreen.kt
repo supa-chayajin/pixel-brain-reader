@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -20,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.IconButtonDefaults
+import cloud.wafflecommons.pixelbrainreader.ui.components.connectedChoice
 import cloud.wafflecommons.pixelbrainreader.ui.components.connectedShapes
 import cloud.wafflecommons.pixelbrainreader.ui.components.ConnectedButtonRow
 import androidx.compose.foundation.layout.size
@@ -145,12 +147,13 @@ fun HabitDashboardScreen(
                             // Two segments read as one control up to this width, centred beyond it.
                             .centeredMaxWidth(480.dp)
                             .padding(horizontal = 16.dp, vertical = 4.dp)
+                            .selectableGroup()
                     ) {
                         ToggleButton(
                             checked = !showAll,
                             onCheckedChange = { showAll = false },
                             shapes = connectedShapes(0, 2),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f).connectedChoice(!showAll)
                         ) {
                             Text("Today")
                         }
@@ -158,7 +161,7 @@ fun HabitDashboardScreen(
                             checked = showAll,
                             onCheckedChange = { showAll = true },
                             shapes = connectedShapes(1, 2),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f).connectedChoice(showAll)
                         ) {
                             Text("All (${state.habits.size})")
                         }

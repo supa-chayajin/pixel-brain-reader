@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.Settings
@@ -35,6 +36,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.ButtonDefaults
+import cloud.wafflecommons.pixelbrainreader.ui.components.connectedChoice
 import cloud.wafflecommons.pixelbrainreader.ui.components.switchThumb
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -173,9 +175,18 @@ fun ModeStyleDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
                 Text("Icon", style = MaterialTheme.typography.labelLarge)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                // One icon among them: TalkBack reads a radio group, not a row of checkboxes.
+                FlowRow(
+                    modifier = Modifier.selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     ModeIcons.all.forEach { (key, icon) ->
-                        FilledIconToggleButton(checked = key == iconKey, onCheckedChange = { iconKey = key }) {
+                        FilledIconToggleButton(
+                            checked = key == iconKey,
+                            onCheckedChange = { iconKey = key },
+                            modifier = Modifier.connectedChoice(key == iconKey)
+                        ) {
                             Icon(icon, contentDescription = key)
                         }
                     }

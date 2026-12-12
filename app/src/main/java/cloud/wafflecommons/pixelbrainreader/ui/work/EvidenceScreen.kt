@@ -25,9 +25,11 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
+import cloud.wafflecommons.pixelbrainreader.ui.components.connectedChoice
 import cloud.wafflecommons.pixelbrainreader.ui.components.connectedShapes
 import cloud.wafflecommons.pixelbrainreader.ui.components.ConnectedButtonRow
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.selection.selectableGroup
 import cloud.wafflecommons.pixelbrainreader.ui.components.switchThumb
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -181,26 +183,26 @@ fun EvidenceScreen(
         val readOnly = VaultWriteGate.readOnly
         if (readOnly) ReadOnlyNotice()
         // Named after the user's own mode labels: the report follows the same work/personal split.
-        ConnectedButtonRow(modifier = Modifier.fillMaxWidth()) {
+        ConnectedButtonRow(modifier = Modifier.fillMaxWidth().selectableGroup()) {
             listOf(EvidenceScope.WORK to visibility.label(ContextMode.WORK), EvidenceScope.PERSONAL to visibility.label(ContextMode.PERSONAL))
                 .forEachIndexed { index, (option, label) ->
                     ToggleButton(
                         checked = scope == option,
                         onCheckedChange = { viewModel.setScope(option) },
                         shapes = connectedShapes(index, 2),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f).connectedChoice(scope == option)
                     ) {
                         Text(label)
                     }
                 }
         }
-        ConnectedButtonRow(modifier = Modifier.fillMaxWidth()) {
+        ConnectedButtonRow(modifier = Modifier.fillMaxWidth().selectableGroup()) {
             listOf(false to "Month", true to "Quarter").forEachIndexed { index, (quarterly, label) ->
                 ToggleButton(
                     checked = (period is ReportPeriod.Quarter) == quarterly,
                     onCheckedChange = { viewModel.setQuarterly(quarterly) },
                     shapes = connectedShapes(index, 2),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).connectedChoice((period is ReportPeriod.Quarter) == quarterly)
                 ) {
                     Text(label)
                 }

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.SyncProblem
@@ -60,6 +61,7 @@ import cloud.wafflecommons.pixelbrainreader.data.sync.SyncOrchestrator
 import cloud.wafflecommons.pixelbrainreader.data.system.AppClock
 import cloud.wafflecommons.pixelbrainreader.data.utils.LineDiff
 import cloud.wafflecommons.pixelbrainreader.ui.components.ConnectedButtonRow
+import cloud.wafflecommons.pixelbrainreader.ui.components.connectedChoice
 import cloud.wafflecommons.pixelbrainreader.ui.components.connectedShapes
 import cloud.wafflecommons.pixelbrainreader.ui.settings.SettingsPage
 import cloud.wafflecommons.pixelbrainreader.ui.settings.SettingsPageScaffold
@@ -284,7 +286,8 @@ private fun ConflictChoices(isData: Boolean, choice: ConflictChoice?, onChoose: 
         )
     }
     val rows = if (isMediumOrWider() || text.isEmpty()) listOf(keep + text) else listOf(keep, text)
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    // One choice across both rows: TalkBack reads the four buttons as one radio group.
+    Column(modifier = Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         rows.forEach { buttons ->
             ConnectedButtonRow(modifier = Modifier.fillMaxWidth()) {
                 buttons.forEachIndexed { index, button ->
@@ -293,7 +296,7 @@ private fun ConflictChoices(isData: Boolean, choice: ConflictChoice?, onChoose: 
                         onCheckedChange = { button.onClick() },
                         shapes = connectedShapes(index, buttons.size),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f).connectedChoice(button.checked)
                     ) { Text(button.label, maxLines = 1) }
                 }
             }

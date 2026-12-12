@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -66,6 +67,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModeAppearance
 import cloud.wafflecommons.pixelbrainreader.ui.components.ConnectedButtonRow
+import cloud.wafflecommons.pixelbrainreader.ui.components.connectedChoice
 import cloud.wafflecommons.pixelbrainreader.ui.components.CortexIconButton
 import cloud.wafflecommons.pixelbrainreader.ui.components.CortexTopAppBar
 import cloud.wafflecommons.pixelbrainreader.ui.components.ExpressiveBadge
@@ -301,7 +303,7 @@ fun SettingsChoiceRow(
         interaction = Modifier,
         trailing = null,
         below = {
-            ConnectedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            ConnectedButtonRow(modifier = Modifier.fillMaxWidth().selectableGroup()) {
                 choices.forEachIndexed { index, label ->
                     ToggleButton(
                         checked = index == selected,
@@ -315,7 +317,7 @@ fun SettingsChoiceRow(
                         shapes = connectedShapes(index, choices.size),
                         // Four choices share a phone's width: the labels keep their room.
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f).connectedChoice(index == selected)
                     ) {
                         Text(label, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
