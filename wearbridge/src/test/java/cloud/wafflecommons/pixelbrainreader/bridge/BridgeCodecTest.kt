@@ -1,0 +1,268 @@
+package cloud.wafflecommons.pixelbrainreader.bridge
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class BridgeCodecTest {
+
+    private val at = 1_797_000_000_000L
+
+    private val everyAction: List<WatchAction> = listOf(
+        WatchAction.LogMood("a1", at, score = 4),
+        WatchAction.LogMood(
+            "a2", at, score = 2, energy = "low", quadrant = "drained",
+            feelings = listOf("tired", "flat"), tags = listOf("Work", "Rain")
+        ),
+        WatchAction.MoodDetails("a17", at, checkIn = "a1"),
+        WatchAction.MoodDetails(
+            "a18", at, checkIn = "a1", energy = "medium", quadrant = "calm",
+            feelings = emptyList(), tags = listOf("Family")
+        ),
+        WatchAction.ToggleTask("a3", at, taskId = "6b1f0c1e-0000-4000-8000-000000000001", done = true),
+        WatchAction.ToggleTask("a4", at, taskId = "t", done = false),
+        WatchAction.ToggleHabit("a5", at, habitId = "reading", done = true),
+        WatchAction.ToggleHabit("a6", at, habitId = "reading", done = false),
+        WatchAction.CycleMode("a7", at),
+        WatchAction.CycleMode("a8", at, from = WatchModeKeys.PERSONAL),
+        WatchAction.StartFocus("a9", at, minutes = 25),
+        WatchAction.StopFocus("a10", at),
+        WatchAction.StopFocus("a14", at, startedAt = at - 600_000L),
+        WatchAction.StartGame("a11", at),
+        WatchAction.StopGame("a12", at),
+        WatchAction.StopGame("a15", at, startedAt = at - 3_600_000L),
+        WatchAction.KeepPlaying("a13", at),
+        WatchAction.KeepPlaying("a16", at, startedAt = at - 10_800_000L),
+        WatchAction.StopFocus("a19", at, startId = "a9"),
+        WatchAction.StopGame("a20", at, startId = "a11"),
+        WatchAction.KeepPlaying("a21", at, startId = "a11"),
+        WatchAction.MoodDetails("a22", at, checkIn = "a1", energy = "", quadrant = "", score = 4)
+    )
+
+    @Test
+    fun `every action survives a round trip`() {
+        for (action in everyAction) {
+            assertEquals(action, BridgeCodec.decodeAction(BridgeCodec.encode(action)))
+        }
+    }
+
+    @Test
+    fun `an action names its kind and travels in the versioned envelope`() {
+        val text = BridgeCodec.encode(WatchAction.StopFocus("a10", at)).decodeToString()
+
+        assertEquals("""{"v":1,"body":{"type":"focus_stop","id":"a10","at":$at}}""", text)
+    }
+
+    @Test
+    fun `a skipped Mood Meter step is left out of the message`() {
+        val text = BridgeCodec.encode(WatchAction.LogMood("a1", at, score = 4)).decodeToString()
+
+        assertFalse(text.contains("energy"))
+        assertFalse(text.contains("quadrant"))
+        assertFalse(text.contains("feelings"))
+        assertFalse(text.contains("tags"))
+    }
+
+    @Test
+    fun `a check-in's details tell a part left alone from one emptied`() {
+        val alone = BridgeCodec.encode(WatchAction.MoodDetails("a1", at, checkIn = "c1")).decodeToString()
+        val emptied = BridgeCodec.encode(WatchAction.MoodDetails("a1", at, checkIn = "c1", tags = emptyList())).decodeToString()
+
+        assertFalse(alone.contains("tags"))
+        assertTrue(emptied.contains("\"tags\":[]"))
+        assertEquals(emptyList<String>(), (BridgeCodec.decodeAction(emptied.encodeToByteArray()) as WatchAction.MoodDetails).tags)
+        assertNull((BridgeCodec.decodeAction(alone.encodeToByteArray()) as WatchAction.MoodDetails).tags)
+    }
+
+    @Test
+    fun `every ack status and the hello survive a round trip`() {
+        for (status in AckStatus.entries) {
+            val ack = WatchAck("a1", status)
+            assertEquals(ack, BridgeCodec.decodeAck(BridgeCodec.encode(ack)))
+        }
+        assertEquals(WatchHello(140000L), BridgeCodec.decodeHello(BridgeCodec.encode(WatchHello(140000L))))
+    }
+
+    @Test
+    fun `only a failed action is worth sending again`() {
+        assertEquals(listOf(AckStatus.FAILED), AckStatus.entries.filter { it.retry })
+    }
+
+    @Test
+    fun `an ack always says its status, a failed one included`() {
+        assertEquals(
+            """{"v":1,"body":{"id":"a1","status":"failed"}}""",
+            BridgeCodec.encode(WatchAck("a1", AckStatus.FAILED)).decodeToString()
+        )
+    }
+
+    @Test
+    fun `a state from a phone before the version code reads as version 0`() {
+        val state = BridgeCodec.decodeState("""{"v":1,"body":{"day":"2026-12-12"}}""".encodeToByteArray())
+        assertEquals(0L, state?.phoneVersionCode)
+        assertEquals(140000L, BridgeCodec.decodeState(BridgeCodec.encode(WatchState(phoneVersionCode = 140000L)))?.phoneVersionCode)
+    }
+
+    @Test
+    fun `an ack status a newer phone sends reads as failed, so the watch tries again`() {
+        val bytes = """{"v":1,"body":{"id":"a1","status":"postponed"}}""".encodeToByteArray()
+
+        assertEquals(WatchAck("a1", AckStatus.FAILED), BridgeCodec.decodeAck(bytes))
+    }
+
+    @Test
+    fun `the full state survives a round trip`() {
+        val state = fullState()
+
+        assertEquals(state, BridgeCodec.decodeState(BridgeCodec.encode(state)))
+    }
+
+    @Test
+    fun `an empty state survives a round trip`() {
+        assertEquals(WatchState(), BridgeCodec.decodeState(BridgeCodec.encode(WatchState())))
+    }
+
+    @Test
+    fun `a field this version doesn't know is ignored`() {
+        val action = """{"v":1,"body":{"type":"habit","id":"a5","at":$at,"habitId":"reading","done":true,"streak":12}}"""
+        val state = """{"v":1,"body":{"publishedAt":5,"day":"2026-12-12","weather":{"sky":"rain"},"tasks":{"open":1,"extra":[1,2]}}}"""
+
+        assertEquals(WatchAction.ToggleHabit("a5", at, "reading", true), BridgeCodec.decodeAction(action.encodeToByteArray()))
+        val decoded = BridgeCodec.decodeState(state.encodeToByteArray())
+        assertEquals(5L, decoded?.publishedAt)
+        assertEquals(1, decoded?.tasks?.open)
+    }
+
+    @Test
+    fun `an action of a kind this version doesn't know is unreadable, its id still read`() {
+        val bytes = """{"v":1,"body":{"type":"water","id":"a20","at":$at,"glasses":2}}""".encodeToByteArray()
+
+        assertNull(BridgeCodec.decodeAction(bytes))
+        assertEquals("a20", BridgeCodec.actionIdOf(bytes))
+    }
+
+    @Test
+    fun `an action missing a field it needs is unreadable`() {
+        val bytes = """{"v":1,"body":{"type":"task","id":"a3","at":$at}}""".encodeToByteArray()
+
+        assertNull(BridgeCodec.decodeAction(bytes))
+        assertEquals("a3", BridgeCodec.actionIdOf(bytes))
+    }
+
+    @Test
+    fun `another envelope version is unreadable`() {
+        val bytes = """{"v":2,"body":{"type":"focus_stop","id":"a10","at":$at}}""".encodeToByteArray()
+
+        assertNull(BridgeCodec.decodeAction(bytes))
+        assertNull(BridgeCodec.decodeState("""{"v":2,"body":{}}""".encodeToByteArray()))
+    }
+
+    @Test
+    fun `an envelope without its version is unreadable, its id still read`() {
+        val bytes = """{"body":{"type":"focus_stop","id":"a10","at":$at}}""".encodeToByteArray()
+
+        assertNull(BridgeCodec.decodeAction(bytes))
+        assertEquals("a10", BridgeCodec.actionIdOf(bytes))
+    }
+
+    @Test
+    fun `garbage never throws`() {
+        val garbage = listOf(
+            ByteArray(0),
+            "not json".encodeToByteArray(),
+            "{".encodeToByteArray(),
+            "[]".encodeToByteArray(),
+            "null".encodeToByteArray(),
+            """{"v":"one","body":{}}""".encodeToByteArray(),
+            """{"v":1,"body":[]}""".encodeToByteArray(),
+            byteArrayOf(0xC3.toByte(), 0x28, 0xA0.toByte(), 0xA1.toByte()),
+            ByteArray(WatchLimits.MAX_MESSAGE_BYTES + 1) { '{'.code.toByte() }
+        )
+        for (bytes in garbage) {
+            assertNull(BridgeCodec.decodeAction(bytes))
+            assertNull(BridgeCodec.decodeAck(bytes))
+            assertNull(BridgeCodec.decodeState(bytes))
+            assertNull(BridgeCodec.decodeHello(bytes))
+            assertNull(BridgeCodec.actionIdOf(bytes))
+        }
+    }
+
+    @Test
+    fun `an id that isn't a usable string is never salvaged`() {
+        assertNull(BridgeCodec.actionIdOf("""{"v":1,"body":{"type":"x","id":12}}""".encodeToByteArray()))
+        assertNull(BridgeCodec.actionIdOf("""{"v":1,"body":{"type":"x","id":"  "}}""".encodeToByteArray()))
+        assertNull(BridgeCodec.actionIdOf("""{"v":1,"body":{"type":"x","id":"${"x".repeat(65)}"}}""".encodeToByteArray()))
+        assertNull(BridgeCodec.actionIdOf("""{"v":1,"body":{"type":"x","id":"a|1"}}""".encodeToByteArray()))
+    }
+
+    @Test
+    fun `a full state with every list at its cap stays under 20 KB`() {
+        val size = BridgeCodec.encode(fullState()).size
+
+        assertTrue("the full state takes $size bytes", size < 20 * 1024)
+    }
+
+    @Test
+    fun `the worst text the phone can send still fits in a message the watch reads`() {
+        // Three UTF-8 bytes for each char, the most a line holds (control characters never reach one).
+        val widest = "\u4e2d".repeat(WatchLimits.TEXT)
+        val state = fullState(text = widest, id = "x".repeat(WatchActions.MAX_REF))
+
+        val bytes = BridgeCodec.encode(state)
+
+        assertTrue("the widest state takes ${bytes.size} bytes", bytes.size <= WatchLimits.MAX_MESSAGE_BYTES)
+        assertEquals(state, BridgeCodec.decodeState(bytes))
+    }
+
+    /** Every list at its cap, every text at its length: what a busy day on a phone in Work mode sends. */
+    private fun fullState(
+        text: String = "Préparer la réunion d'équipe et relire les notes de la semaine dernière, à fin".take(WatchLimits.TEXT),
+        id: String? = null
+    ): WatchState = WatchState(
+        publishedAt = at,
+        day = "2026-12-12",
+        readOnly = false,
+        mode = WatchModes(
+            current = WatchModeKeys.WORK,
+            styles = listOf(
+                WatchModeStyle(WatchModeKeys.WORK, "Work", "work"),
+                WatchModeStyle(WatchModeKeys.PERSONAL, "Personal", "home"),
+                WatchModeStyle(WatchModeKeys.OFF, "Off", "bedtime")
+            ),
+            until = at + 8 * 3_600_000L
+        ),
+        tasks = WatchTasks(
+            open = 30, done = 12,
+            items = List(WatchLimits.TASKS) { i ->
+                WatchTask(id ?: "6b1f0c1e-0000-4000-8000-0000000000%02d".format(i), text, "09:%02d".format(i), done = i > 15)
+            }
+        ),
+        habits = WatchHabits(
+            done = 7, total = 25,
+            items = List(WatchLimits.HABITS) { i -> WatchHabit(id ?: "habit-$i", text, done = i % 2 == 0, automatic = i == 3) }
+        ),
+        mood = WatchMood(
+            faces = listOf("😫", "😕", "😐", "🙂", "😄"),
+            words = listOf("Awful", "Bad", "Okay", "Good", "Great"),
+            tags = List(WatchLimits.TAGS) { text },
+            meter = listOf("charged", "calm", "tense", "drained").map { key ->
+                WatchQuadrant(key, key.replaceFirstChar { it.uppercase() }, List(6) { WatchWord("$key-word-$it", text.take(20)) })
+            },
+            today = WatchMoodToday(count = 4, last = WatchCheckIn("14:05", 4, "🙂", "calm"))
+        ),
+        sessions = WatchSessions(
+            focus = WatchFocus(at, 50),
+            game = WatchGame(at, text, askedAt = at + 1, answerBy = at + 2),
+            focusMinutes = listOf(25, 50, 90),
+            focusOffered = true,
+            nextGame = text
+        ),
+        work = WatchWork(
+            meetings = List(WatchLimits.MEETINGS) { WatchMeeting(at + it, text) },
+            next = WatchNextAction(text, text)
+        ),
+        vitals = WatchVitals(sleepMinutes = 432, steps = 12_345, recovery = "In your usual range")
+    )
+}

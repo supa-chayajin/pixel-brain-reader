@@ -1,0 +1,198 @@
+package cloud.wafflecommons.pixelbrainreader.bridge
+
+import kotlinx.serialization.Serializable
+
+/**
+ * What the watch shows (v14, WO2; RFC-010 §3): its tiles, complications and app read this one
+ * snapshot, which the phone sends when it changes (never on a timer) and when the watch says hello.
+ *
+ * Built by the phone's pure builder, which applies the privacy rules (RFC-010 §4): never the private
+ * journal, People or any note's content; [work] in Work mode only; [vitals] and today's mood never
+ * under screen-share safe. Every field of the state itself has a default, so a part a newer phone
+ * adds or drops never makes an older watch drop the whole state. Inside the parts, a field without a
+ * default (an id, a label) is never dropped, renamed or made nullable, and a default never changes:
+ * a value equal to its default isn't written, so the default is part of the protocol.
+ */
+@Serializable
+data class WatchState(
+    /** When the phone sent it, epoch milliseconds: with the phone away the watch shows the last state and its time (W10). */
+    val publishedAt: Long = 0L,
+    /**
+     * The phone app's version code (0 from a phone before it): a newer watch holds back the action
+     * kinds an older phone can't read, which it would answer unreadable.
+     */
+    val phoneVersionCode: Long = 0L,
+    /** The phone's day (yyyy-MM-dd): the day [tasks], [habits] and the mood belong to. */
+    val day: String = "",
+    /** A read-only phone (settled decision #18): the watch shows, and offers no action the phone would refuse. */
+    val readOnly: Boolean = false,
+    val mode: WatchModes = WatchModes(),
+    val tasks: WatchTasks = WatchTasks(),
+    val habits: WatchHabits = WatchHabits(),
+    val mood: WatchMood = WatchMood(),
+    val sessions: WatchSessions = WatchSessions(),
+    /** The Work glances: present in Work mode only, and never under screen-share safe. */
+    val work: WatchWork? = null,
+    /** Sleep, steps and the recovery verdict as the phone computed them: absent under screen-share safe. */
+    val vitals: WatchVitals? = null
+)
+
+/**
+ * The mode now ([current], a [WatchModeKeys] key) and every mode under the owner's names and icons,
+ * in the order a tap cycles them, so the watch can show the next one before the phone answers.
+ */
+@Serializable
+data class WatchModes(
+    val current: String = "",
+    val styles: List<WatchModeStyle> = emptyList(),
+    /** Screen-share safe is on: the watch hides work and health too. */
+    val screenShareSafe: Boolean = false,
+    /**
+     * When the mode changes next on its own (epoch millis: a schedule boundary, a manual choice's end,
+     * a leave's midnight); null when nothing is due. Past it, with no newer state (the phone away, or
+     * asleep), the watch no longer knows the mode: it hides the Work glances until the phone says.
+     */
+    val until: Long? = null
+)
+
+/** One mode's [label] and [icon] key, as the owner set them in Modes settings (the phone's `ModeIcons` keys). */
+@Serializable
+data class WatchModeStyle(val key: String, val label: String, val icon: String = "")
+
+/** Today's tasks: the counts, and the first [WatchLimits.TASKS] of them, open ones first. */
+@Serializable
+data class WatchTasks(
+    val open: Int = 0,
+    val done: Int = 0,
+    val items: List<WatchTask> = emptyList()
+)
+
+/** One task: its id (for [WatchAction.ToggleTask]), its label on one line, its time ("HH:mm") when it has one. */
+@Serializable
+data class WatchTask(
+    val id: String,
+    val label: String,
+    val time: String? = null,
+    val done: Boolean = false
+)
+
+/** Today's habits as Daily schedules them: done out of total, and the first [WatchLimits.HABITS] of them. */
+@Serializable
+data class WatchHabits(
+    val done: Int = 0,
+    val total: Int = 0,
+    val items: List<WatchHabit> = emptyList()
+)
+
+/** One habit; an [automatic] one (Health Connect) is read-only: the phone refuses its toggle. */
+@Serializable
+data class WatchHabit(
+    val id: String,
+    val title: String,
+    val done: Boolean = false,
+    val automatic: Boolean = false
+)
+
+/**
+ * What a check-in on the wrist needs (W7, WO3): the device's [faces] for scores 1 to 5 and the
+ * owner's score [words], the [WatchLimits.TAGS] most used [tags], and the Mood Meter's vocabulary
+ * ([meter]: each quadrant's words, sent by the phone so an edit there reaches the watch). [today]:
+ * today's check-ins, absent under screen-share safe.
+ */
+@Serializable
+data class WatchMood(
+    val faces: List<String> = emptyList(),
+    val words: List<String> = emptyList(),
+    val tags: List<String> = emptyList(),
+    val meter: List<WatchQuadrant> = emptyList(),
+    val today: WatchMoodToday? = null
+)
+
+/** One quadrant of the Mood Meter: its key (`charged`, `calm`, `tense`, `drained`), its English label and its words. */
+@Serializable
+data class WatchQuadrant(
+    val key: String,
+    val label: String,
+    val words: List<WatchWord> = emptyList()
+)
+
+/** One feelings word: the key a check-in stores, and its English label. */
+@Serializable
+data class WatchWord(val key: String, val label: String)
+
+/** Today's check-ins: how many, and the last one. */
+@Serializable
+data class WatchMoodToday(
+    val count: Int = 0,
+    val last: WatchCheckIn? = null
+)
+
+/** A check-in: its time ("HH:mm"), its score and face, and its quadrant's key when it has one. */
+@Serializable
+data class WatchCheckIn(
+    val time: String,
+    val score: Int,
+    val face: String = "",
+    val quadrant: String? = null
+)
+
+/**
+ * The sessions (W3): the running [focus] and [game] ones (both can run), what a start offers, and
+ * whether this mode offers Focus at all ([focusOffered], 13.7's Shows in; a running session still stops).
+ */
+@Serializable
+data class WatchSessions(
+    val focus: WatchFocus? = null,
+    val game: WatchGame? = null,
+    /** The lengths a focus session is offered in, minutes. */
+    val focusMinutes: List<Int> = emptyList(),
+    val focusOffered: Boolean = true,
+    /** The game a start begins (the game played last, as the phone's Game tile picks it); null without one. */
+    val nextGame: String? = null
+)
+
+/** A running focus session: started at [startedAt] for [minutes]; the watch counts down to [endsAt]. */
+@Serializable
+data class WatchFocus(val startedAt: Long, val minutes: Int) {
+    val endsAt: Long get() = startedAt + minutes * MINUTE_MS
+
+    private companion object {
+        const val MINUTE_MS = 60_000L
+    }
+}
+
+/**
+ * A running game session: its game's [title], since [startedAt]; [askedAt] and [answerBy] while
+ * "Still playing?" waits for an answer (Keep playing, or Stop).
+ */
+@Serializable
+data class WatchGame(
+    val startedAt: Long,
+    val title: String,
+    val askedAt: Long? = null,
+    val answerBy: Long? = null
+)
+
+/** The Work glances (W4): today's [meetings] still to come, the next first, and the top project's [next] action. */
+@Serializable
+data class WatchWork(
+    val meetings: List<WatchMeeting> = emptyList(),
+    val next: WatchNextAction? = null
+)
+
+/** A meeting: its start (epoch milliseconds, so the watch can move to the next one by its own clock) and its title. */
+@Serializable
+data class WatchMeeting(val startsAt: Long, val title: String)
+
+/** The top project's next action: the project's name and the action's line. */
+@Serializable
+data class WatchNextAction(val project: String, val text: String)
+
+/** The vitals as the phone computed them (W4): each null when not measured. */
+@Serializable
+data class WatchVitals(
+    val sleepMinutes: Int? = null,
+    val steps: Int? = null,
+    /** Last night's recovery in a few words, as Daily's Mood & health says it. */
+    val recovery: String? = null
+)
