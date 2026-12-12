@@ -64,7 +64,7 @@ class GamePagesTest {
     fun `the title falls back to the heading then the file name`() {
         val noTitle = page.replace("title: \"A Souls-like\"\n", "")
         assertEquals("A Souls-like", GamePages.parse("g.md", noTitle)!!.title)
-        val bare = "---\ngame_template: lego\n---\nNo heading.\n"
+        val bare = "---\ngame_template: collectathon\n---\nNo heading.\n"
         assertEquals("Brick Saga", GamePages.parse("x/Brick_Saga.md", bare)!!.title)
     }
 
@@ -129,7 +129,7 @@ class GamePagesTest {
             "My notes on this run: [[Build_Rakshasa]].\n\n## Builds\n### Bleed\nKatana and frost.",
             GamePages.prose(content)
         )
-        assertEquals("", GamePages.prose("---\ngame_template: lego\n---\n# Brick Wars\n\n## Episodes\n- [ ] Episode I\n"))
+        assertEquals("", GamePages.prose("---\ngame_template: collectathon\n---\n# Brick Wars\n\n## Episodes\n- [ ] Episode I\n"))
     }
 
     @Test
@@ -141,6 +141,60 @@ class GamePagesTest {
         assertEquals("Action-adventure", GameTemplate.ACTION_ADVENTURE.label)
         assertEquals(GameTemplate.OTHER, template("other"))
         assertEquals(GameTemplate.OTHER, template("fighting"))
+    }
+
+    // --- 13.7 (A4): two kinds renamed by genre ----------------------------------------------------
+
+    @Test
+    fun `the kinds keep their places, two of them under genre keys`() {
+        assertEquals(
+            listOf("souls-like", "co-op-roguelike", "roguelite", "open-world", "survival-horror", "collectathon", "platformer", "action-adventure", ""),
+            GameTemplate.entries.map { it.key }
+        )
+        assertEquals("Co-op roguelike", GameTemplate.CO_OP_ROGUELIKE.label)
+        assertEquals("Collectathon", GameTemplate.COLLECTATHON.label)
+        fun template(key: String) = GamePages.parse("30_Areas/G/G.md", "---\ngame_template: $key\n---\n# G\n")!!.template
+        assertEquals(GameTemplate.CO_OP_ROGUELIKE, template("co-op-roguelike"))
+        assertEquals(GameTemplate.COLLECTATHON, template("'Collectathon'"))
+    }
+
+    @Test
+    fun `a renamed key reads as its new kind through a table of hashes`() {
+        // A made-up old key: the real ones are never written in this repository.
+        val retired = "vintage-kind"
+        val table = mapOf(GameTemplate.sha256Hex(retired) to GameTemplate.COLLECTATHON)
+        assertEquals(GameTemplate.COLLECTATHON, GameTemplate.fromKey(retired, table))
+        // Trimmed and lower-cased before it is hashed, as a current key is compared.
+        assertEquals(GameTemplate.COLLECTATHON, GameTemplate.fromKey("  Vintage-Kind ", table))
+        // Any other unknown key, a blank and a missing one stay Other; so does the vault's other.
+        assertEquals(GameTemplate.OTHER, GameTemplate.fromKey("vintage-kinds", table))
+        assertEquals(GameTemplate.OTHER, GameTemplate.fromKey("other", table))
+        assertEquals(GameTemplate.OTHER, GameTemplate.fromKey("  ", table))
+        assertEquals(GameTemplate.OTHER, GameTemplate.fromKey(null, table))
+        // A current key is its own kind, whatever the table says.
+        assertEquals(GameTemplate.SOULS_LIKE, GameTemplate.fromKey("souls-like", mapOf(GameTemplate.sha256Hex("souls-like") to GameTemplate.COLLECTATHON)))
+        // A page reads its kind the same way.
+        assertEquals(GameTemplate.OTHER, GamePages.parse("30_Areas/G/G.md", "---\ngame_template: $retired\n---\n# G\n")!!.template)
+    }
+
+    @Test
+    fun `the production table maps two hashes, exactly to the renamed kinds`() {
+        assertEquals(2, GameTemplate.RENAMED.size)
+        assertEquals(setOf(GameTemplate.CO_OP_ROGUELIKE, GameTemplate.COLLECTATHON), GameTemplate.RENAMED.values.toSet())
+        // Hashes only: 64 lower-case hex digits each.
+        assertTrue(GameTemplate.RENAMED.keys.all { hash -> hash.length == 64 && hash.all { it in '0'..'9' || it in 'a'..'f' } })
+        // No current key is among them, so a current key never goes through the table.
+        assertTrue(GameTemplate.entries.none { GameTemplate.sha256Hex(it.key) in GameTemplate.RENAMED })
+        // The production reading is the table's.
+        listOf("souls-like", "collectathon", "other", "metroidvania", "").forEach { key ->
+            assertEquals(GameTemplate.fromKey(key, GameTemplate.RENAMED), GameTemplate.fromKey(key))
+        }
+    }
+
+    @Test
+    fun `sha256Hex is the standard digest in lower-case hex`() {
+        assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", GameTemplate.sha256Hex("abc"))
+        assertEquals("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", GameTemplate.sha256Hex(""))
     }
 
     @Test
@@ -165,9 +219,9 @@ class GamePagesTest {
         assertNull(GamePages.hours("-3"))
         assertNull(GamePages.hours("228:75"))
         assertNull(GamePages.hours("about 200"))
-        val game = GamePages.parse("30_Areas/G/G.md", "---\ngame_template: lego\nplayed_before: '41h30'\n---\n# G\n")!!
+        val game = GamePages.parse("30_Areas/G/G.md", "---\ngame_template: collectathon\nplayed_before: '41h30'\n---\n# G\n")!!
         assertEquals(41.5, game.playedBefore!!, 0.0)
-        assertNull(GamePages.parse("30_Areas/G/G.md", "---\ngame_template: lego\nplayed_before: ''\n---\n")!!.playedBefore)
+        assertNull(GamePages.parse("30_Areas/G/G.md", "---\ngame_template: collectathon\nplayed_before: ''\n---\n")!!.playedBefore)
     }
 
     @Test
@@ -197,7 +251,7 @@ class GamePagesTest {
         // Its heading without the variation selector too.
         assertEquals(
             "My notes.",
-            GamePages.prose("---\ngame_template: lego\n---\n# G\n\nMy notes.\n\n## 🎖 Achievements\n\n*0 of 1 achievements · 0 of 10 G · 0 %*\n")
+            GamePages.prose("---\ngame_template: collectathon\n---\n# G\n\nMy notes.\n\n## 🎖 Achievements\n\n*0 of 1 achievements · 0 of 10 G · 0 %*\n")
         )
     }
 

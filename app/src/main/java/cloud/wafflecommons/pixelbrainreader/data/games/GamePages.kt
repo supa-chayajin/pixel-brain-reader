@@ -3,6 +3,7 @@ package cloud.wafflecommons.pixelbrainreader.data.games
 import cloud.wafflecommons.pixelbrainreader.data.vault.FrontmatterLines
 import cloud.wafflecommons.pixelbrainreader.data.vault.VaultSchema
 import cloud.wafflecommons.pixelbrainreader.data.work.DeskHandoffFormat
+import java.security.MessageDigest
 import java.time.LocalDate
 
 /** Where a game stands (RFC-009 §5). The key is what the page's `game_state` holds: never rename one. */
@@ -29,24 +30,50 @@ enum class GameGroup(val label: String) { PLAYING("Playing"), NEXT("Next"), BACK
 /**
  * The templates: the six of D5, then Platformer and Action-adventure (13.1, the owner's interview of
  * 2026-11-16). The key is the page's `game_template`; an unknown one (the vault's `other`) shows as
- * [OTHER]. Keys are persisted in the pages: never rename one.
+ * [OTHER]. Keys are persisted in the pages: never rename one. 13.7 (A4) renamed two, once, to keys
+ * named by genre ([CO_OP_ROGUELIKE], [COLLECTATHON]): a page still carrying an old key reads as its
+ * new kind through [RENAMED].
  */
 enum class GameTemplate(val key: String, val label: String) {
     SOULS_LIKE("souls-like", "Souls-like"),
-    NIGHTREIGN("nightreign", "Nightreign"),
+    CO_OP_ROGUELIKE("co-op-roguelike", "Co-op roguelike"),
     ROGUELITE("roguelite", "Roguelite"),
     OPEN_WORLD("open-world", "Open world"),
     SURVIVAL_HORROR("survival-horror", "Survival horror"),
-    LEGO("lego", "LEGO"),
+    COLLECTATHON("collectathon", "Collectathon"),
     PLATFORMER("platformer", "Platformer"),
     ACTION_ADVENTURE("action-adventure", "Action-adventure"),
     OTHER("", "Other");
 
     companion object {
-        fun fromKey(raw: String?): GameTemplate {
+        /**
+         * The keys 13.7 renamed (A4), by the SHA-256 ([sha256Hex]) of the old key, trimmed and
+         * lower-cased: the old keys named a game and a brand, and this repository is public, so it
+         * holds their hashes only. The owner's pages keep an old key until the vault is rewritten.
+         */
+        internal val RENAMED: Map<String, GameTemplate> = mapOf(
+            "81d7215f19fc1cc1cc6475d9c30ddd4f3ea4fbf2315eda0cbd51791362f2ece7" to CO_OP_ROGUELIKE,
+            "42ee150e0f7c475178a78cf34795a4398eb968dc28e104f857240538f860a54f" to COLLECTATHON
+        )
+
+        fun fromKey(raw: String?): GameTemplate = fromKey(raw, RENAMED)
+
+        /**
+         * [raw] trimmed and lower-cased: a current key is its kind; else a key whose hash is in
+         * [renamed] is the kind it was renamed to; anything else (the vault's `other`, a blank) is
+         * [OTHER].
+         */
+        internal fun fromKey(raw: String?, renamed: Map<String, GameTemplate>): GameTemplate {
             val key = raw?.trim()?.lowercase().orEmpty()
-            return entries.firstOrNull { it.key.isNotEmpty() && it.key == key } ?: OTHER
+            if (key.isEmpty()) return OTHER
+            entries.firstOrNull { it.key.isNotEmpty() && it.key == key }?.let { return it }
+            return renamed[sha256Hex(key)] ?: OTHER
         }
+
+        /** [text]'s SHA-256 (UTF-8) in lower-case hex. */
+        internal fun sha256Hex(text: String): String =
+            MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
+                .joinToString("") { byte -> (byte.toInt() and 0xff).toString(16).padStart(2, '0') }
     }
 }
 
@@ -204,9 +231,12 @@ object GamePages {
         return next
     }
 
+    /** What `game_state` holds for [state]: its key, quoted for 100% (`'100'`, so YAML keeps a string). */
+    fun stateValue(state: GameState): String = state.key.let { if (it == GameState.HUNDRED.key) VaultSchema.singleQuoted(it) else it }
+
     /** [content] with [state] written to `game_state` and today in `date_updated`; every other byte kept. */
     fun withState(content: String, state: GameState, today: LocalDate): String {
-        var next = FrontmatterLines.set(content, STATE_KEY, state.key.let { if (it == "100") VaultSchema.singleQuoted(it) else it })
+        var next = FrontmatterLines.set(content, STATE_KEY, stateValue(state))
         if (FrontmatterLines.get(next, "date_updated") != null) {
             next = FrontmatterLines.set(next, "date_updated", VaultSchema.singleQuoted(today.toString()))
         }

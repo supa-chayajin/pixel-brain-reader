@@ -54,7 +54,7 @@ class GameMapsTest {
         val content = "---\ngame_template: souls-like\ngame_maps:\n  - \"Interactive map | https://ringofash.wiki.example.com/Interactive+Map\"\n  - \"https://ringofash.wiki.example.com/Maps\"\n---\n# Ring\n"
         val page = GamePages.parse("30_Areas/Games/Ring/Ring.md", content)!!
         assertEquals(listOf("Interactive map", "Maps"), page.maps.map { it.label })
-        assertTrue(GamePages.parse("30_Areas/Games/Ring/Ring.md", "---\ngame_template: lego\ngame_maps: []\n---\n")!!.maps.isEmpty())
+        assertTrue(GamePages.parse("30_Areas/Games/Ring/Ring.md", "---\ngame_template: collectathon\ngame_maps: []\n---\n")!!.maps.isEmpty())
     }
 
     // --- 13.3 ------------------------------------------------------------------------------

@@ -172,8 +172,8 @@ class FrontmatterLinesTest {
         assertEquals("---\na: 1\nk:\n  - x\n---\nBody\n", FrontmatterLines.setListLines("---\na: 1\n---\nBody\n", "k", listOf("  - x")))
         // A standard key keeps its R1 place.
         assertEquals(
-            "---\ntitle: \"T\"\naliases:\n  - \"A\"\ngame_template: lego\n---\n",
-            FrontmatterLines.setListLines("---\ntitle: \"T\"\ngame_template: lego\n---\n", "aliases", listOf("  - \"A\""))
+            "---\ntitle: \"T\"\naliases:\n  - \"A\"\ngame_template: collectathon\n---\n",
+            FrontmatterLines.setListLines("---\ntitle: \"T\"\ngame_template: collectathon\n---\n", "aliases", listOf("  - \"A\""))
         )
         // In a Windows note whose key was missing, the new lines come out like set's line.
         assertEquals(

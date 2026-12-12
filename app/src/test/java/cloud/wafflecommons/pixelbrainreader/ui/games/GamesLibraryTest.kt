@@ -80,7 +80,7 @@ class GamesLibraryTest {
         "30_Areas/Games/Ring_of_Ash/Ring_of_Ash.md", "Ring of Ash", emptyList(), GameTemplate.SOULS_LIKE, GameState.PLAYING, null, null
     )
     private val bricks = GamePage(
-        "30_Areas/Games/Brick_Wars/Brick_Wars.md", "Brick Wars", emptyList(), GameTemplate.LEGO, GameState.BACKLOG, null, null,
+        "30_Areas/Games/Brick_Wars/Brick_Wars.md", "Brick Wars", emptyList(), GameTemplate.COLLECTATHON, GameState.BACKLOG, null, null,
         playedBefore = 3.0
     )
     private val glass = GamePage(
@@ -1022,7 +1022,7 @@ class GamesTabViewModelTest {
     @Test
     fun `a pending star outlasts a load that read its page before the save, then its page takes over`() = runTest(testDispatcher) {
         val bricks = GamePage(
-            "30_Areas/Games/Brick_Wars/Brick_Wars.md", "Brick Wars", emptyList(), GameTemplate.LEGO, GameState.BACKLOG, null, null
+            "30_Areas/Games/Brick_Wars/Brick_Wars.md", "Brick Wars", emptyList(), GameTemplate.COLLECTATHON, GameState.BACKLOG, null, null
         )
         coEvery { games.pages() } returns listOf(glass, orchard)
         val write = CompletableDeferred<Unit>()

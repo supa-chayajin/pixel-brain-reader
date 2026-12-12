@@ -69,16 +69,16 @@ class GameMapEditsTest {
     @Test
     fun `game_maps empty, an empty list or an empty string becomes a block list`() {
         listOf("game_maps:", "game_maps: []", "game_maps: ''").forEach { empty ->
-            val content = "---\ntitle: \"Brick Wars\"\ngame_template: lego\n$empty\nstarted: '2026-11-01'\n---\n# Brick Wars\n"
+            val content = "---\ntitle: \"Brick Wars\"\ngame_template: collectathon\n$empty\nstarted: '2026-11-01'\n---\n# Brick Wars\n"
             assertEquals(
-                "---\ntitle: \"Brick Wars\"\ngame_template: lego\ngame_maps:\n  - \"https://bricks.example.com/Map\"\nstarted: '2026-11-01'\n---\n# Brick Wars\n",
+                "---\ntitle: \"Brick Wars\"\ngame_template: collectathon\ngame_maps:\n  - \"https://bricks.example.com/Map\"\nstarted: '2026-11-01'\n---\n# Brick Wars\n",
                 saved(GameMapEdits.add(content, "https://bricks.example.com/Map", null, today))
             )
         }
         // An inline list becomes a block list on the first change, its entries quoted the vault's way.
-        val inline = "---\ngame_template: lego\ngame_maps: [https://a.example.com/x, 'Old | https://b.example.com/y']\n---\n"
+        val inline = "---\ngame_template: collectathon\ngame_maps: [https://a.example.com/x, 'Old | https://b.example.com/y']\n---\n"
         assertEquals(
-            "---\ngame_template: lego\ngame_maps:\n  - \"https://a.example.com/x\"\n  - \"Old | https://b.example.com/y\"\n  - \"https://c.example.com/z\"\n---\n",
+            "---\ngame_template: collectathon\ngame_maps:\n  - \"https://a.example.com/x\"\n  - \"Old | https://b.example.com/y\"\n  - \"https://c.example.com/z\"\n---\n",
             saved(GameMapEdits.add(inline, "https://c.example.com/z", null, today))
         )
         // No change, no rewrite: the inline list stays as typed.
@@ -87,9 +87,9 @@ class GameMapEditsTest {
 
     @Test
     fun `a missing game_maps is added before the closing delimiter`() {
-        val content = "---\ntitle: \"Brick Wars\"\ndate_updated: '2026-11-01'\ngame_template: lego\n---\n# Brick Wars\n"
+        val content = "---\ntitle: \"Brick Wars\"\ndate_updated: '2026-11-01'\ngame_template: collectathon\n---\n# Brick Wars\n"
         assertEquals(
-            "---\ntitle: \"Brick Wars\"\ndate_updated: '2026-11-27'\ngame_template: lego\ngame_maps:\n  - \"Map | https://bricks.example.com/Map\"\n---\n# Brick Wars\n",
+            "---\ntitle: \"Brick Wars\"\ndate_updated: '2026-11-27'\ngame_template: collectathon\ngame_maps:\n  - \"Map | https://bricks.example.com/Map\"\n---\n# Brick Wars\n",
             saved(GameMapEdits.add(content, "https://bricks.example.com/Map", "Map", today))
         )
     }
