@@ -287,15 +287,15 @@ class WrappedTest {
     @Test
     fun `games add up, the most played named from its page`() {
         val sessions = listOf(
-            GameSessionRecord("1", "2026-03-01", minutes = 90, source = GameSessionRecord.SOURCE_MANUAL, page = "50_Games/Hollow Knight.md"),
-            GameSessionRecord("2", "2026-03-02", minutes = 60, source = GameSessionRecord.SOURCE_MANUAL, page = "50_Games/Hollow Knight.md"),
+            GameSessionRecord("1", "2026-03-01", minutes = 90, source = GameSessionRecord.SOURCE_MANUAL, page = "50_Games/Moss Lantern.md"),
+            GameSessionRecord("2", "2026-03-02", minutes = 60, source = GameSessionRecord.SOURCE_MANUAL, page = "50_Games/Moss Lantern.md"),
             GameSessionRecord("3", "2026-03-03", minutes = 120, source = GameSessionRecord.SOURCE_MANUAL, page = "50_Games/Tetris.md"),
             GameSessionRecord("4", "2026-03-04", minutes = 200, source = GameSessionRecord.SOURCE_PSN, titleId = "CUSA0000")
         )
         val card = Wrapped.games(sessions)!!
         assertEquals(470, card.minutes)
         assertEquals(4, card.sessions)
-        assertEquals(Wrapped.Count("Hollow Knight", 150), card.top)
+        assertEquals(Wrapped.Count("Moss Lantern", 150), card.top)
     }
 
     @Test
