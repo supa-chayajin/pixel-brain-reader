@@ -59,9 +59,12 @@ object MoodFeelings {
     /** The word [key] names, case and surrounding spaces aside; null for one this version doesn't know. */
     fun byKey(key: String?): MoodFeeling? = key?.trim()?.lowercase(Locale.ROOT)?.let { keyed[it] }
 
-    /** What the screens show for a check-in's keys: each word's label; a key this version doesn't know as written, so nothing vanishes. */
+    /**
+     * What the screens show for a check-in's keys: each word's label, once (a desktop edit can write a
+     * word twice, as "cozy" and "Cozy"); a key this version doesn't know as written, so nothing vanishes.
+     */
     fun labels(keys: List<String>): List<String> =
-        keys.mapNotNull { key -> byKey(key)?.label ?: key.trim().takeIf { it.isNotEmpty() } }
+        keys.mapNotNull { key -> byKey(key)?.label ?: key.trim().takeIf { it.isNotEmpty() } }.distinct()
 
     /** The French nouns for a check-in's keys, for the AI and the vault's French notes: known words only. */
     fun nouns(keys: List<String>): List<String> = keys.mapNotNull { byKey(it)?.noun }

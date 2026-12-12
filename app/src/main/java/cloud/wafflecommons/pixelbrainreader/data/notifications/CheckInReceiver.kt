@@ -121,9 +121,27 @@ class CheckInReceiver : BroadcastReceiver() {
         NotificationHelper.postCheckInLine(context, title)
     }
 
-    /** The energy step's text tapped (v14, MM4, the owner's call): no energy, on to the line step. */
+    /**
+     * The energy step's text tapped (v14, MM4, the owner's call): no energy, on to the line step, titled
+     * with the face the check-in holds now, as [logEnergy] titles (MM7's review: a check-in fixed in the
+     * app meanwhile shows its new face); the face tapped when the check-in can't be found or read.
+     */
     private suspend fun skipEnergy(context: Context, intent: Intent) {
-        val score = intent.getIntExtra(EXTRA_SCORE, 0)
+        val date = intent.getStringExtra(EXTRA_DATE)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        val id = intent.getStringExtra(EXTRA_ENTRY_ID)?.takeIf { MoodEntryIds.isValid(it) }
+        val current = if (date != null && id != null) {
+            try {
+                moodRepository.getDailyMood(date).first()?.entries?.firstOrNull { it.id == id }?.score
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Couldn't read the check-in for the skip's title: ${e.javaClass.simpleName}")
+                null
+            }
+        } else {
+            null
+        }
+        val score = current ?: intent.getIntExtra(EXTRA_SCORE, 0)
         val label = CheckInRouting.scoreLabel(score, gamificationPreferences.moodEmojiSetFlow.first())
         NotificationHelper.postCheckInLine(context, CheckInRouting.savedTitle(label, null), popUp = true)
     }

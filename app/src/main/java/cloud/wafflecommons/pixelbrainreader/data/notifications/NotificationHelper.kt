@@ -311,7 +311,10 @@ object NotificationHelper {
      */
     fun postCheckInEnergy(context: Context, moodLabel: String, date: LocalDate, entryId: String, score: Int) {
         ensureChannels(context)
-        val skip = checkInIntent(context, CheckInReceiver.ACTION_ENERGY_SKIP).putExtra(CheckInReceiver.EXTRA_SCORE, score)
+        val skip = checkInIntent(context, CheckInReceiver.ACTION_ENERGY_SKIP)
+            .putExtra(CheckInReceiver.EXTRA_DATE, date.toString())
+            .putExtra(CheckInReceiver.EXTRA_ENTRY_ID, entryId)
+            .putExtra(CheckInReceiver.EXTRA_SCORE, score)
         val builder = baseBuilder(context, CHANNEL_CHECKIN, title = CheckInRouting.savedTitle(moodLabel, null), text = "And your energy? Tap here to skip.")
             .setContentIntent(broadcastPending(context, 33, skip, mutable = false))
             .setOnlyAlertOnce(true)

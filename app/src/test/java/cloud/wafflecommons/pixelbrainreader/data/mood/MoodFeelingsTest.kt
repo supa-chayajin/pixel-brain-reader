@@ -61,6 +61,12 @@ class MoodFeelingsTest {
     }
 
     @Test
+    fun `a word written twice shows once`() {
+        // A desktop edit: the same word in two spellings, and an unknown one with a trailing space.
+        assertEquals(listOf("Cozy", "zesty"), MoodFeelings.labels(listOf("cozy", "Cozy", "zesty", "zesty ")))
+    }
+
+    @Test
     fun `the energies and quadrants have their English names`() {
         assertEquals(listOf("Low", "Medium", "High"), MoodEnergy.entries.map { MoodFeelings.label(it) })
         assertEquals(listOf("Charged", "Calm", "Tense", "Drained"), MoodQuadrant.entries.map { MoodFeelings.label(it) })
