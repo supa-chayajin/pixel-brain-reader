@@ -10,6 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Planned: v14, the Wear OS companion (RFC-010 in the vault), with the Mood Meter behind the watch's
 Mood tile. The int8 encoder waits, without a date.
 
+In progress for 14.0: the Mood Meter on every check-in (an energy, the closer quadrant, the words).
+Don't go back to 13.7 once 14.0 has written them: 13.7 keeps no field it doesn't know, so a 13.7
+rewrite of a day (a fix, a delete, a new check-in) drops that day's energies, quadrants and words.
+14.0 keeps them on every rewrite; an energy, a quadrant or a word it doesn't know stays as written
+unless that check-in's own fix replaces it.
+
 ## [13.7.1] — 2026-12-12
 
 A copy fix from 13.7's read-only check on the tablet.

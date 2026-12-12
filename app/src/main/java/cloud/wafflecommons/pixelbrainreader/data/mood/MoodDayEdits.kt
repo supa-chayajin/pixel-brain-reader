@@ -138,12 +138,16 @@ object MoodDayEdits {
      * [entry] with [meter] written in (v14, MM1): the energy's key, the quadrant only when it is a pick
      * between quadrants for the entry's face and energy ([MoodMeter.storedQuadrant]), the feelings
      * cleaned ([MoodMeter.cleanFeelings]); a skipped step leaves its field out. Null: [entry] as it is.
+     * An energy or a quadrant key this version doesn't know stays as written unless the choice puts a
+     * known one in its place (MM7's review): the sheet can't show it, so a skipped step never cleared it,
+     * as [keptQuadrant] and [withEnergy] keep one.
      */
     fun withMeter(entry: MoodEntryDto, meter: MoodMeterChoice?): MoodEntryDto {
         if (meter == null) return entry
         return entry.copy(
-            energy = meter.energy?.key,
-            quadrant = MoodMeter.storedQuadrant(entry.score, meter.energy, meter.quadrant)?.key,
+            energy = meter.energy?.key ?: entry.energy?.takeIf { it.isNotBlank() && MoodEnergy.fromKey(it) == null },
+            quadrant = MoodMeter.storedQuadrant(entry.score, meter.energy, meter.quadrant)?.key
+                ?: entry.quadrant?.takeIf { it.isNotBlank() && MoodQuadrant.fromKey(it) == null },
             feelings = MoodMeter.cleanFeelings(meter.feelings)
         )
     }

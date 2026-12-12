@@ -839,6 +839,77 @@ class MoodRepositoryTest {
         assertEquals(listOf(OlderEntry("08:40", 2, "🙁", listOf("Work"))), older.entries)
     }
 
+    // --- Compatibility (v14, MM7) ---
+
+    /**
+     * A day as the phone may find it: a check-in with its Mood Meter part, one from before v14, one with a
+     * key and a word this version doesn't know (a later version, a desktop edit), one with an energy only,
+     * and one with a part but no id (typed on the desktop).
+     */
+    private fun meterDay() = listOf(
+        dto("08:00", 3, id = "aaaaaaaa").copy(energy = "medium", quadrant = "calm", feelings = listOf("cozy", "grateful")),
+        dto("09:00", 2, "🙁", id = "bbbbbbbb", activities = listOf("Work")),
+        dto("10:00", 5, "🤩", id = "cccccccc").copy(energy = " High", quadrant = "zesty", feelings = listOf("proud", "not-a-word", " ")),
+        dto("11:00", 3, id = "dddddddd").copy(energy = "low"),
+        dto("12:00", 4).copy(energy = "low", feelings = listOf("relaxed"))
+    )
+
+    @Test
+    fun `a null written for a list reads as empty, so the day stays readable`() = runTest {
+        // A desktop tool wrote null for a list: before MM7's review the whole day failed to read, so every
+        // fix failed and the next quick log moved the day aside.
+        val day = LocalDate.of(2026, 12, 10)
+        files[MoodFiles.path(day)] = """
+            {"date": "2026-12-10", "entries": [
+              {"time": "08:00", "score": 4, "label": "🙂", "activities": null, "id": "aaaaaaaa", "feelings": null},
+              {"time": "09:00", "score": 3, "label": "😐", "id": "bbbbbbbb", "energy": "low"}
+            ]}
+        """.trimIndent()
+
+        val result = repository.deleteEntry(day, MoodEntry("09:00", 3, "😐", emptyList(), id = "bbbbbbbb"))
+
+        assertTrue(result is MoodWrite.Done)
+        val left = dayFile(day).entries.single()
+        assertEquals("aaaaaaaa", left.id)
+        assertEquals(emptyList<String>(), left.activities)
+        assertEquals(emptyList<String>(), left.feelings)
+    }
+
+    @Test
+    fun `every rewrite of a day keeps the other check-ins' Mood Meter part as written`() = runTest {
+        write(day, *meterDay().toTypedArray())
+        val before = meterDay()
+        // The day's check-ins but the changed ones, as the file holds them; the desktop's one without its new id.
+        fun others(vararg changed: String) = dayFile(day).entries
+            .filter { it.id !in changed }
+            .map { if (it.time == "12:00") it.copy(id = null) else it }
+        fun expected(vararg changed: String) = before.filter { it.id !in changed }
+
+        // A fix of one check-in's tags.
+        assertTrue(repository.updateEntry(day, shown(day)[1], 2, listOf("Walk"), null) is MoodWrite.Done)
+        assertEquals(expected("bbbbbbbb"), others("bbbbbbbb"))
+        // The check-in from before v14 still writes no Mood Meter key, and the desktop's got its id.
+        val written = Json.parseToJsonElement(files.getValue(MoodFiles.path(day))).jsonObject.getValue("entries").jsonArray
+        assertEquals(setOf("time", "score", "label", "activities", "id"), written[1].jsonObject.keys)
+        assertTrue(MoodEntryIds.isValid(dayFile(day).entries[4].id))
+
+        // A quick log's energy on the check-in from before v14.
+        assertTrue(repository.setEnergy(day, shown(day)[1], MoodEnergy.HIGH) is MoodWrite.Done)
+        assertEquals(expected("bbbbbbbb"), others("bbbbbbbb"))
+
+        // A delete and its undo: the day comes back exactly as it was.
+        val snapshot = dayFile(day).entries
+        val deleted = (repository.deleteEntry(day, shown(day)[3]) as MoodWrite.Done).entry
+        assertEquals(expected("bbbbbbbb", "dddddddd"), others("bbbbbbbb", "dddddddd"))
+        assertTrue(repository.restoreEntry(day, deleted) is MoodWrite.Done)
+        assertEquals(snapshot, dayFile(day).entries)
+
+        // A new check-in, from the sheet and from a quick log.
+        repository.addEntry(day, MoodEntry("13:00", 4, "🙂", emptyList()))
+        repository.addQuickCheckIn(day, MoodEntry("14:00", 1, "😫", emptyList()))
+        assertEquals(snapshot, dayFile(day).entries.take(5))
+    }
+
     private fun entity(date: LocalDate, time: String, score: Int, label: String, key: String) = MoodEntity(
         timestamp = java.time.LocalDateTime.of(date, java.time.LocalTime.parse(time))
             .toEpochSecond(java.time.ZoneOffset.UTC) * 1000,

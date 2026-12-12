@@ -192,6 +192,34 @@ class MoodDayEditsTest {
     }
 
     @Test
+    fun `a fix keeps an energy and a quadrant this version can't show, unless it picks known ones in their place`() {
+        // A later version wrote keys this one doesn't know; the sheet starts without them.
+        val later = dto("08:00", score = 3).copy(energy = "very_high", quadrant = "zesty", feelings = listOf("proud", "happy"))
+
+        // Only the words page touched: the words change, the energy and the quadrant stay as written.
+        val words = MoodDayEdits.updated(listOf(later), 0, 3, "😐", emptyList(), null, MoodMeterChoice(feelings = listOf("proud"))).single()
+        assertEquals("very_high", words.energy)
+        assertEquals("zesty", words.quadrant)
+        assertEquals(listOf("proud"), words.feelings)
+        assertTrue(MoodDayEdits.meterUnchanged(later, 3, MoodMeterChoice(feelings = listOf("proud", "happy"))))
+
+        // A known energy takes the unknown one's place; the unknown quadrant stays while no pick replaces it.
+        val energy = MoodDayEdits.updated(listOf(later), 0, 3, "😐", emptyList(), null, MoodMeterChoice(MoodEnergy.LOW)).single()
+        assertEquals("low", energy.energy)
+        assertEquals("zesty", energy.quadrant)
+
+        // A known pick between the new candidates replaces the unknown quadrant.
+        val picked = MoodDayEdits.updated(listOf(later), 0, 3, "😐", emptyList(), null, MoodMeterChoice(MoodEnergy.LOW, MoodQuadrant.DRAINED)).single()
+        assertEquals("drained", picked.quadrant)
+
+        // A known key the choice leaves out goes, as before: the sheet showed it.
+        val known = dto("08:00", score = 3).copy(energy = "high", quadrant = "tense")
+        val cleared = MoodDayEdits.updated(listOf(known), 0, 3, "😐", emptyList(), null, MoodMeterChoice()).single()
+        assertNull(cleared.energy)
+        assertNull(cleared.quadrant)
+    }
+
+    @Test
     fun `the Mood Meter is unchanged only when it would write what the entry holds`() {
         val current = dto("08:00", score = 3).copy(energy = "high", quadrant = "tense", feelings = listOf("anxious"))
 

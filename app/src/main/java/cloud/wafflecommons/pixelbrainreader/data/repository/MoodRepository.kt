@@ -162,10 +162,13 @@ class MoodRepository @Inject constructor(
     private val widgetUpdateManager: WidgetUpdateManager,
     private val gamificationPreferences: GamificationPreferences
 ) {
+    // coerceInputValues: a `null` written for a list (`"feelings": null`, `"activities": null`, by a
+    // desktop tool) reads as the empty list instead of making the whole day unreadable (MM7's review).
     private val jsonParser = Json {
         ignoreUnknownKeys = true
         isLenient = true
         prettyPrint = true
+        coerceInputValues = true
     }
 
     /** Serializes read-modify-write of a day's JSON file (app + widget taps can race), and the scan. */
