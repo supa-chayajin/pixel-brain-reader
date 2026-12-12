@@ -179,7 +179,7 @@ fun GamesScreen(
         }
     }
 
-    val actions = remember(viewModel, onOpenGame, onOpenPsn, onOpenXbox, onOpenMap, onOpenNote) {
+    val actions = remember(viewModel, newGameViewModel, onOpenGame, onOpenPsn, onOpenXbox, onOpenMap, onOpenNote) {
         GamesActions(
             onOpenGame = onOpenGame,
             onOpenMap = onOpenMap,
@@ -195,7 +195,11 @@ fun GamesScreen(
             onUnhide = viewModel::unhide,
             onLinkOrphan = { relinking = it },
             onToggleFavorite = viewModel::toggleFavorite,
-            onOpenNote = onOpenNote
+            onOpenNote = onOpenNote,
+            onNewGame = {
+                newGameViewModel.clearRefusal()
+                addingGame = true
+            }
         )
     }
 
@@ -212,12 +216,9 @@ fun GamesScreen(
                     }
                 },
                 actions = {
-                    // 13.7 (NG): a writing device only; the new page goes next to the others, so one must be there.
-                    if (!state.readOnly && state.pages.isNotEmpty()) {
-                        CortexIconButton(onClick = {
-                            newGameViewModel.clearRefusal()
-                            addingGame = true
-                        }) {
+                    // 13.7 (NG): a writing device only; the first page too (A15: it goes to Games/).
+                    if (!state.readOnly) {
+                        CortexIconButton(onClick = actions.onNewGame) {
                             Icon(Icons.Rounded.Add, contentDescription = "New game")
                         }
                     }
@@ -324,7 +325,9 @@ internal class GamesActions(
     /** A long-press on a cover or a tile (13.5, FV3): the game starred, or unstarred when it is one. */
     val onToggleFavorite: (GamePage) -> Unit = {},
     /** A vault note opened in the reader (13.6, GV1: the running game's pinned build). */
-    val onOpenNote: (String) -> Unit = {}
+    val onOpenNote: (String) -> Unit = {},
+    /** New game's dialog opens (13.7, NG; the empty tab's button too, A15). */
+    val onNewGame: () -> Unit = {}
 )
 
 /** The tab's lazy keys and test tags (13.4): each item's key is unique across the grid, and the device test scrolls to one. */
@@ -440,10 +443,17 @@ internal fun GamesContent(state: GamesUiState, actions: GamesActions, modifier: 
                 }
             } else if (state.pages.isEmpty()) {
                 item(key = "empty", span = FULL_LINE) {
-                    EmptyHint(
-                        "No game pages yet. A note with game_template in its frontmatter shows here.",
-                        modifier = Modifier.padding(bottom = BLOCK_PAD)
-                    )
+                    Column(Modifier.padding(bottom = BLOCK_PAD), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        EmptyHint("No game pages yet. A note with game_template in its frontmatter shows here.")
+                        // The owner's A15: the first page from the phone too.
+                        if (!state.readOnly) {
+                            FilledTonalButton(onClick = actions.onNewGame, shapes = ButtonDefaults.shapes()) {
+                                Icon(Icons.Rounded.Add, contentDescription = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text("New game")
+                            }
+                        }
+                    }
                 }
             }
 

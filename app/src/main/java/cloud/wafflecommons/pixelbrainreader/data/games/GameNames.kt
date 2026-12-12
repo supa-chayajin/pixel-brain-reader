@@ -52,6 +52,18 @@ object GameNames {
     }
 
     /**
+     * The page named exactly [title] (13.7, the owner's A15): one of its names or aliases equal to
+     * it, normalised; when two are, the first by title, then by path. New game refuses such a title
+     * and offers that page; a title a page answers only by its first words is asked about instead.
+     */
+    internal fun namedExactly(title: String, pages: List<GamePage>): GamePage? {
+        val name = normalize(title)
+        if (name.isEmpty()) return null
+        return pages.filter { page -> page.names.any { normalize(it) == name } }
+            .minWithOrNull(compareBy<GamePage>({ it.title.lowercase() }, { it.path }))
+    }
+
+    /**
      * The page that answers to [title] (13.7, NG: New game offers it instead of a second page):
      * [pageForTitle]'s, else, when two pages tie, the first of them by title. Null exactly when
      * [answered] is false.

@@ -448,10 +448,9 @@ class GamePageCreationTest {
     @Test
     fun `a typed title a page answers is refused, that page offered`() {
         val ring = library[1]
-        // Its title in any case, its alias, and a longer title it answers by its first words.
+        // Its title in any case and its alias: a page named exactly so.
         assertEquals(NewGameCheck.Answered(ring), GamePageCreation.checkNew("ring of ash", library, emptyList()))
         assertEquals(NewGameCheck.Answered(ring), GamePageCreation.checkNew("RoA", library, emptyList()))
-        assertEquals(NewGameCheck.Answered(library[0]), GamePageCreation.checkNew("Brick Wars Deluxe", library, emptyList()))
         // Two pages answer it alike: the first by title, then by path.
         val twin = page("30_Areas/Old/Ring_of_Ash/Ring_of_Ash.md", "Ring of Ash")
         assertEquals(NewGameCheck.Answered(ring), GamePageCreation.checkNew("Ring of Ash", library + twin, emptyList()))
@@ -472,10 +471,29 @@ class GamePageCreationTest {
     }
 
     @Test
-    fun `a typed title is refused without a file name or a page to learn from`() {
+    fun `a typed title is refused without a file name`() {
         assertEquals(NewGameCheck.NoTitle, GamePageCreation.checkNew("???", library, emptyList()))
         assertEquals(NewGameCheck.NoTitle, GamePageCreation.checkNew(" ™ ", library, emptyList()))
-        assertEquals(NewGameCheck.NoLayout, GamePageCreation.checkNew("Glass Tower", emptyList(), emptyList()))
+    }
+
+    @Test
+    fun `a title that looks like a page's is asked about, its plan ready (the owner's A15)`() {
+        val brick = library[0]
+        // A page answers it by its first words: a sequel, or another game of the series.
+        val sequel = GamePageCreation.checkNew("Brick Wars Deluxe", library, emptyList()) as NewGameCheck.LooksLike
+        assertEquals(brick, sequel.page)
+        assertEquals("Brick Wars Deluxe", sequel.plan.title)
+        assertEquals(brick.path.substringBeforeLast('/').substringBeforeLast('/') + "/Brick_Wars_Deluxe/Brick_Wars_Deluxe.md", sequel.plan.path)
+        // A place taken still refuses first.
+        val taken = brick.path.substringBeforeLast('/').substringBeforeLast('/') + "/Brick_Wars_Deluxe/Brick_Wars_Deluxe.md"
+        assertEquals(NewGameCheck.Taken(taken, null), GamePageCreation.checkNew("Brick Wars Deluxe", library, listOf(taken)))
+    }
+
+    @Test
+    fun `the first page of a vault without any goes to Games, in a folder of its own (the owner's A15)`() {
+        val first = GamePageCreation.checkNew("Glass Tower", emptyList(), emptyList()) as NewGameCheck.Ready
+        assertEquals("Games/Glass_Tower/Glass_Tower.md", first.plan.path)
+        assertEquals(GamePageCreation.FIRST_LAYOUT, GamePageCreation.newGameLayout(emptyList()))
     }
 
     private val kindTemplate = """

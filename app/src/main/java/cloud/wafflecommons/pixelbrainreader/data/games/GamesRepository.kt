@@ -47,6 +47,9 @@ sealed interface NewGameResult {
     /** Nothing written: why, as [GamePageCreation.checkNew] found it (or the disk, at write time). */
     data class Refused(val why: NewGameCheck.Refusal) : NewGameResult
 
+    /** Nothing written yet: the title looks like [page]'s (13.7, the owner's A15); Create anyway writes it. */
+    data class LooksLike(val page: GamePage) : NewGameResult
+
     /** A read-only device: nothing written. */
     data object ReadOnly : NewGameResult
 
@@ -381,13 +384,21 @@ class GamesRepository @Inject constructor(
      * title or its place is taken (what is there is offered instead), and on a read-only device.
      * Under the git lock, as [createPageFor]: never call it while holding that lock.
      */
-    suspend fun createGame(title: String, kind: GameTemplate, state: GameState, today: LocalDate = LocalDate.now()): NewGameResult {
+    suspend fun createGame(
+        title: String,
+        kind: GameTemplate,
+        state: GameState,
+        today: LocalDate = LocalDate.now(),
+        anyway: Boolean = false
+    ): NewGameResult {
         if (VaultWriteGate.refuses()) return NewGameResult.ReadOnly
         return gitSyncCoordinator.mutex.withLock {
             val pages = pages()
-            val taken = GamePageCreation.layout(pages)?.let { notePathsUnder(it.root) }.orEmpty()
+            val taken = notePathsUnder(GamePageCreation.newGameLayout(pages).root)
             val plan = when (val check = GamePageCreation.checkNew(title, pages, taken)) {
                 is NewGameCheck.Ready -> check.plan
+                // A15: [anyway] is the owner's answer to "Create anyway?".
+                is NewGameCheck.LooksLike -> if (anyway) check.plan else return@withLock NewGameResult.LooksLike(check.page)
                 is NewGameCheck.Refusal -> return@withLock NewGameResult.Refused(check)
             }
             val page = GamePageCreation.render(

@@ -44,13 +44,14 @@ import cloud.wafflecommons.pixelbrainreader.ui.components.connectedShapes
  * New game (13.7, NG, the owner's A10): the title (one line, required), the kind (every template,
  * Other by default) and Backlog / Next / Playing as one connected choice. Create writes the page
  * from the kind's template in a folder of its own, as the console syncs do; a title a page already
- * answers to, or a place already taken, says so here and offers what is there instead. The dialog
- * stays while a Create runs. Shown only on a writing device (the tab offers no button otherwise).
+ * has, or a place already taken, says so here and offers what is there instead, and a title that
+ * looks like a page's asks first (the owner's A15: Create anyway). The dialog stays while a Create
+ * runs. Shown only on a writing device (the tab offers no button otherwise).
  */
 @Composable
 internal fun NewGameDialog(
     state: NewGameUiState,
-    onCreate: (title: String, kind: GameTemplate, gameState: GameState) -> Unit,
+    onCreate: (title: String, kind: GameTemplate, gameState: GameState, anyway: Boolean) -> Unit,
     onTitleChange: () -> Unit,
     onOpenPage: (String) -> Unit,
     onOpenNote: (String) -> Unit,
@@ -60,7 +61,9 @@ internal fun NewGameDialog(
     var kind by rememberSaveable { mutableStateOf(GameTemplate.OTHER) }
     var gameState by rememberSaveable { mutableStateOf(NewGameLines.STATES.first()) }
     val canCreate = remember(title) { NewGameLines.canCreate(title) } && !state.creating
-    val create = { if (canCreate) onCreate(title, kind, gameState) }
+    // "Looks like…" asked: Create becomes Create anyway, until the title changes.
+    val asking = state.refusal?.anyway == true
+    val create = { if (canCreate) onCreate(title, kind, gameState, asking) }
 
     AlertDialog(
         onDismissRequest = { if (!state.creating) onDismiss() },
@@ -95,7 +98,13 @@ internal fun NewGameDialog(
         },
         confirmButton = {
             TextButton(onClick = create, enabled = canCreate, shapes = ButtonDefaults.shapes()) {
-                Text(if (state.creating) "Creating…" else "Create")
+                Text(
+                    when {
+                        state.creating -> "Creating…"
+                        asking -> "Create anyway"
+                        else -> "Create"
+                    }
+                )
             }
         },
         dismissButton = {
@@ -160,7 +169,12 @@ private fun StateChoice(selected: GameState, enabled: Boolean, onSelect: (GameSt
 @Composable
 private fun RefusalLines(refusal: NewGameRefusal, onOpenPage: (String) -> Unit, onOpenNote: (String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(refusal.message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+        Text(
+            refusal.message,
+            style = MaterialTheme.typography.bodyMedium,
+            // A question (Create anyway) isn't an error.
+            color = if (refusal.anyway) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error
+        )
         val pagePath = refusal.pagePath
         val notePath = refusal.notePath
         when {

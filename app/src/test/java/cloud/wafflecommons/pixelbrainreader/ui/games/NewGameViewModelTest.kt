@@ -89,7 +89,7 @@ class NewGameViewModelTest {
 
         coVerify(exactly = 1) { games.createGame(any(), any(), any(), any()) }
         assertFalse(vm.state.value.creating)
-        assertEquals(NewGameRefusal("“Glass Tower” already answers to this title.", pagePath = tower.path, pageTitle = "Glass Tower"), vm.state.value.refusal)
+        assertEquals(NewGameRefusal("“Glass Tower” already has this title.", pagePath = tower.path, pageTitle = "Glass Tower"), vm.state.value.refusal)
         // The title changed: the refusal goes.
         vm.clearRefusal()
         assertNull(vm.state.value.refusal)
@@ -121,6 +121,11 @@ class NewGameViewModelTest {
     @Test
     fun `each refusal has its words and what it offers instead`() {
         assertNull(NewGameLines.refusal(NewGameResult.Created(tower)))
+        // The owner's A15: a look-alike is a question, Create becomes Create anyway.
+        assertEquals(
+            NewGameRefusal("Looks like “Glass Tower”. Create anyway?", pagePath = tower.path, pageTitle = "Glass Tower", anyway = true),
+            NewGameLines.refusal(NewGameResult.LooksLike(tower))
+        )
         assertEquals(
             NewGameRefusal("The page “Glass Tower” is already where this one would go.", pagePath = tower.path, pageTitle = "Glass Tower"),
             NewGameLines.refusal(NewGameResult.Refused(NewGameCheck.Taken(tower.path, tower)))
@@ -135,7 +140,6 @@ class NewGameViewModelTest {
         assertNull(NewGameLines.refusal(NewGameResult.Refused(NewGameCheck.Answered(null)))!!.pagePath)
         listOf(
             NewGameResult.Refused(NewGameCheck.NoTitle),
-            NewGameResult.Refused(NewGameCheck.NoLayout),
             NewGameResult.ReadOnly,
             NewGameResult.Failed
         ).forEach { result ->

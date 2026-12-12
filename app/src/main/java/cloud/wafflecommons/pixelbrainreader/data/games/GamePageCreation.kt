@@ -29,7 +29,7 @@ sealed interface NewGameCheck {
     /** Why no page is written. */
     sealed interface Refusal : NewGameCheck
 
-    /** A page already answers to the title ([GameNames.answered]): [page] is offered instead. */
+    /** A page is named exactly like the title ([GameNames.namedExactly]): [page] is offered instead. */
     data class Answered(val page: GamePage?) : Refusal
 
     /**
@@ -41,8 +41,11 @@ sealed interface NewGameCheck {
     /** Nothing of the title makes a file name. */
     data object NoTitle : Refusal
 
-    /** No game page yet: nothing to learn where a page goes from. */
-    data object NoLayout : Refusal
+    /**
+     * The title looks like [page]'s (13.7, the owner's A15): that page answers it by its first words
+     * ("<game> 2" beside "<game>": a sequel). Asked, not refused: Create anyway writes [plan].
+     */
+    data class LooksLike(val page: GamePage, val plan: PagePlan) : NewGameCheck
 }
 
 /**
@@ -191,20 +194,34 @@ object GamePageCreation {
         plan(listOf(candidate), pages, takenPaths, console, limit = 1, holdLookalikes = false).firstOrNull()
 
     /**
+     * Where New game puts the first page of a vault that has none (13.7, the owner's A15: the empty
+     * Games tab offers New game too): a `Games` folder at the vault's root, the page in a folder of
+     * its own. The pages after it follow wherever the owner files it ([layout]).
+     */
+    val FIRST_LAYOUT = GamePageLayout(root = "Games", ownFolder = true, separator = '_')
+
+    /** Where New game writes: the existing pages' [layout], else [FIRST_LAYOUT]. */
+    fun newGameLayout(pages: List<GamePage>): GamePageLayout = layout(pages) ?: FIRST_LAYOUT
+
+    /**
      * New game's check of a [title] the owner typed (13.7, NG): its page planned the way [plan] plans
-     * a console title's (the layout learned from [pages], [pageTitle], [keyOf], the own folder), with
-     * no console, no alias, and no lookalike held back (the owner chose the name). Refused without a
-     * layout, when nothing of the title makes a file name, when a page already answers to it
-     * ([GameNames.answered]: that page is offered), or when its path is a note of [takenPaths]
-     * ignoring case or its own folder is there with another case (that note is offered, and the
-     * game page it is, if it is one).
+     * a console title's (the layout learned from [pages], else [FIRST_LAYOUT]; [pageTitle], [keyOf],
+     * the own folder), with no console and no alias (the owner chose the name). Refused when nothing
+     * of the title makes a file name, when a page is named exactly like it ([GameNames.namedExactly]:
+     * that page is offered), or when its path is a note of [takenPaths] ignoring case or its own
+     * folder is there with another case (that note is offered, and the game page it is, if it is
+     * one). A title a page answers only by its first words ("<game> 2" beside "<game>", the owner's
+     * A15) is asked about: [NewGameCheck.LooksLike]. The first words of a page's name are planned as
+     * typed: the owner chose them.
      */
     fun checkNew(title: String, pages: List<GamePage>, takenPaths: Collection<String>): NewGameCheck {
-        val layout = layout(pages) ?: return NewGameCheck.NoLayout
+        val layout = newGameLayout(pages)
         val name = pageTitle(title)
         val key = keyOf(name, layout.separator)
         if (key.isEmpty()) return NewGameCheck.NoTitle
-        if (answered(name, pages)) return NewGameCheck.Answered(GameNames.answering(name, pages))
+        GameNames.namedExactly(name, pages)?.let { return NewGameCheck.Answered(it) }
+        // A page that answers it by its first words ("<game> 2" beside "<game>"): asked, then allowed (A15).
+        val lookalike = if (answered(name, pages)) GameNames.answering(name, pages) else null
         val path = pathOf(layout, key)
         val lower = path.lowercase()
         takenPaths.firstOrNull { it.lowercase() == lower }?.let { existing ->
@@ -217,7 +234,8 @@ object GamePageCreation {
             val page = pages.filter { inThatFolder(it.path) }.minByOrNull { it.path }
             return NewGameCheck.Taken(page?.path ?: takenPaths.filter(::inThatFolder).minOrNull(), page)
         }
-        return NewGameCheck.Ready(PagePlan(path, name, aliases = emptyList(), titleIds = emptyList(), console = null))
+        val plan = PagePlan(path, name, aliases = emptyList(), titleIds = emptyList(), console = null)
+        return if (lookalike != null) NewGameCheck.LooksLike(lookalike, plan) else NewGameCheck.Ready(plan)
     }
 
     /**

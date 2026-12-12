@@ -693,14 +693,31 @@ class GamesRepositoryTest {
     }
 
     @Test
-    fun `New game writes nothing on a read-only device, nor without a page to learn from`() = runTest {
+    fun `New game writes nothing on a read-only device`() = runTest {
         VaultWriteGate.readOnly = true
         assertEquals(NewGameResult.ReadOnly, repository.createGame("Glass Tower", GameTemplate.OTHER, GameState.PLAYING, newGameDay))
-        VaultWriteGate.readOnly = false
-        disk.remove(pagePath)
-        assertEquals(NewGameResult.Refused(NewGameCheck.NoLayout), repository.createGame("Glass Tower", GameTemplate.OTHER, GameState.PLAYING, newGameDay))
-        assertTrue(disk.isEmpty())
         verify(exactly = 0) { push.requestPush() }
+    }
+
+    @Test
+    fun `New game asks about a title that looks like a page's, then writes it when told (the owner's A15)`() = runTest {
+        val before = disk.toMap()
+        assertEquals(
+            NewGameResult.LooksLike(repository.page(pagePath)!!),
+            repository.createGame("Ring of Ash 2", GameTemplate.OTHER, GameState.BACKLOG, newGameDay)
+        )
+        assertEquals(before, disk)
+        verify(exactly = 0) { push.requestPush() }
+        val sequel = created(repository.createGame("Ring of Ash 2", GameTemplate.OTHER, GameState.BACKLOG, newGameDay, anyway = true))
+        assertEquals("30_Areas/Games/Ring_of_Ash_2/Ring_of_Ash_2.md", sequel.path)
+        verify { push.requestPush() }
+    }
+
+    @Test
+    fun `New game writes a vault's first page in Games, in a folder of its own (the owner's A15)`() = runTest {
+        disk.remove(pagePath)
+        val first = created(repository.createGame("Glass Tower", GameTemplate.OTHER, GameState.PLAYING, newGameDay))
+        assertEquals("Games/Glass_Tower/Glass_Tower.md", first.path)
     }
 
     // --- 13.4: the owner's game pictures (P5) ----------------------------------------------------

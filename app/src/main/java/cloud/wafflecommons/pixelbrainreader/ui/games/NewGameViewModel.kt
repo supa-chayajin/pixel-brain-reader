@@ -26,13 +26,15 @@ import javax.inject.Inject
 /**
  * Why New game wrote nothing, as its dialog says it (13.7, NG): the line, and what it offers to
  * open instead: a game page ([pagePath], named [pageTitle]) or, when what is in the way isn't one,
- * the note at [notePath].
+ * the note at [notePath]. [anyway]: a question, not a refusal (the owner's A15, a title that looks
+ * like a page's): Create becomes Create anyway.
  */
 data class NewGameRefusal(
     val message: String,
     val pagePath: String? = null,
     val pageTitle: String? = null,
-    val notePath: String? = null
+    val notePath: String? = null,
+    val anyway: Boolean = false
 )
 
 /** New game's dialog (13.7, NG): a Create running, and why the last one wrote nothing. */
@@ -50,6 +52,12 @@ internal object NewGameLines {
     /** What the dialog says after [result]: null once the page is written. */
     fun refusal(result: NewGameResult): NewGameRefusal? = when (result) {
         is NewGameResult.Created -> null
+        is NewGameResult.LooksLike -> NewGameRefusal(
+            "Looks like “${result.page.title}”. Create anyway?",
+            pagePath = result.page.path,
+            pageTitle = result.page.title,
+            anyway = true
+        )
         NewGameResult.ReadOnly -> NewGameRefusal("Read-only device: add games on your phone.")
         NewGameResult.Failed -> NewGameRefusal("The page couldn't be written.")
         is NewGameResult.Refused -> refusal(result.why)
@@ -57,8 +65,8 @@ internal object NewGameLines {
 
     private fun refusal(why: NewGameCheck.Refusal): NewGameRefusal = when (why) {
         is NewGameCheck.Answered -> why.page?.let { page ->
-            NewGameRefusal("“${page.title}” already answers to this title.", pagePath = page.path, pageTitle = page.title)
-        } ?: NewGameRefusal("A game page already answers to this title.")
+            NewGameRefusal("“${page.title}” already has this title.", pagePath = page.path, pageTitle = page.title)
+        } ?: NewGameRefusal("A game page already has this title.")
         is NewGameCheck.Taken -> {
             val page = why.page
             val existing = why.existing
@@ -69,7 +77,6 @@ internal object NewGameLines {
             }
         }
         NewGameCheck.NoTitle -> NewGameRefusal("This title makes no file name: use letters or digits.")
-        NewGameCheck.NoLayout -> NewGameRefusal("No game page yet: a new page goes next to the others. Add a first one on the desktop.")
     }
 }
 
@@ -92,14 +99,14 @@ class NewGameViewModel @Inject constructor(
     /** Each page New game wrote, by path, once: the tab opens it. */
     val created: Flow<String> = _created.receiveAsFlow()
 
-    /** Writes the page for [title], of [kind], in [gameState]; ignored while a Create runs. */
-    fun create(title: String, kind: GameTemplate, gameState: GameState) {
+    /** Writes the page for [title], of [kind], in [gameState] ([anyway]: past "Looks like…"); ignored while a Create runs. */
+    fun create(title: String, kind: GameTemplate, gameState: GameState, anyway: Boolean = false) {
         if (_state.value.creating) return
         _state.value = NewGameUiState(creating = true)
         viewModelScope.launch {
             val result = try {
                 // AppClock's day: Playing's `started` follows midnight.
-                games.createGame(title, kind, gameState, clock.today.value)
+                games.createGame(title, kind, gameState, clock.today.value, anyway)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
