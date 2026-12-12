@@ -545,6 +545,21 @@ class UserPreferencesRepository @Inject constructor(
         context.dataStore.edit { it[KEY_WATCH_MOOD_STATE] = encoded }
     }
 
+    // --- The Mood widget's energy question (v14, MM4): the check-in it asks the energy of ---
+    private val KEY_MOOD_WIDGET_ENERGY = stringPreferencesKey("mood_widget_energy")
+
+    /** The check-in the Mood widget asks about (`MoodQuickEnergy.encode`); device-only. */
+    val moodWidgetEnergy: Flow<String?> = setting { it[KEY_MOOD_WIDGET_ENERGY] }
+
+    suspend fun setMoodWidgetEnergy(encoded: String) {
+        context.dataStore.edit { it[KEY_MOOD_WIDGET_ENERGY] = encoded }
+    }
+
+    /** Ends the question only while it is still [expected], in one edit: a newer face's question stays. */
+    suspend fun clearMoodWidgetEnergy(expected: String) {
+        context.dataStore.edit { if (it[KEY_MOOD_WIDGET_ENERGY] == expected) it.remove(KEY_MOOD_WIDGET_ENERGY) }
+    }
+
     // --- Task rollover (12.11.0): the earlier days' tasks brought or dismissed on this phone ---
     private val KEY_ROLLOVER_HANDLED = androidx.datastore.preferences.core.stringSetPreferencesKey("rollover_handled")
 

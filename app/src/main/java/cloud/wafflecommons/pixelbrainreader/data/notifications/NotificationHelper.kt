@@ -16,8 +16,11 @@ import cloud.wafflecommons.pixelbrainreader.MainActivity
 import cloud.wafflecommons.pixelbrainreader.R
 import cloud.wafflecommons.pixelbrainreader.data.capture.CheckInRouting
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEmojiSet
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEnergy
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodFeelings
 import cloud.wafflecommons.pixelbrainreader.ui.privatevault.PrivateJournalActivity
 import cloud.wafflecommons.pixelbrainreader.widget.ui.WidgetNav
+import java.time.LocalDate
 
 /**
  * Single home for the app's notifications: reminders (Phase 3) and sync alerts. Stateless object — callers
@@ -31,6 +34,8 @@ object NotificationHelper {
     const val CHANNEL_SYNC = "sync_alerts"
     const val CHANNEL_WORK = "work_nudges"
     const val CHANNEL_CHECKIN = "evening_checkin"
+    /** v14 (MM4): the evening check-in's line step after the energy is skipped, popped up (heads-up), silent. */
+    const val CHANNEL_CHECKIN_NEXT = "evening_checkin_next"
     const val CHANNEL_REVIEWS = "reviews"
     const val CHANNEL_ONE_ON_ONE = "one_on_one"
     const val CHANNEL_WATCH_MOOD = "watch_mood"
@@ -102,6 +107,20 @@ object NotificationHelper {
             ).apply {
                 description = "One minute at night: your mood, one line, one thing you're thankful for"
                 group = GROUP_REMINDERS
+            }
+        )
+        // A tap on a notification's text always closes the shade: the step it leads to pops up instead of
+        // waiting there unseen (the owner's call). It follows a tap, so it makes no sound.
+        nm.createNotificationChannel(
+            NotificationChannel(
+                CHANNEL_CHECKIN_NEXT,
+                "Evening check-in: next step",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "The line step, shown at the top of the screen after you skip the energy"
+                group = GROUP_REMINDERS
+                setSound(null, null)
+                enableVibration(false)
             }
         )
         nm.createNotificationChannel(
@@ -275,7 +294,7 @@ object NotificationHelper {
      */
     fun postCheckInMood(context: Context, emojiSet: MoodEmojiSet) {
         ensureChannels(context)
-        val builder = baseBuilder(context, CHANNEL_CHECKIN, title = "How was today?", text = "One tap for your mood, then one line if you like.")
+        val builder = baseBuilder(context, CHANNEL_CHECKIN, title = "How was today?", text = "One tap for your mood, one for your energy, then a line if you like.")
             .setContentIntent(activityPending(context, 4, WidgetNav.openIntent(context, WidgetNav.SCREEN_DAILY)))
         CheckInRouting.MOODS.forEachIndexed { i, mood ->
             val intent = checkInIntent(context, CheckInReceiver.ACTION_MOOD).putExtra(CheckInReceiver.EXTRA_SCORE, mood.first)
@@ -284,12 +303,41 @@ object NotificationHelper {
         notify(context, NOTIF_CHECKIN, builder)
     }
 
-    /** Step 2: one line about the day (filed by CheckInRouting) or one thing to be thankful for. */
-    fun postCheckInLine(context: Context, moodLabel: String) {
+    /**
+     * Step 2 (v14, MM4; the owner's Q6 and Q9): the mood is saved; its energy in one tap. The actions
+     * carry the check-in's day and id (explicit, immutable), so the energy changes that check-in only.
+     * Three buttons leave no room for a Skip: tapping the text skips to the line step (the owner's call);
+     * a swipe leaves the mood without energy and ends the check-in, as a face left alone is logged.
+     */
+    fun postCheckInEnergy(context: Context, moodLabel: String, date: LocalDate, entryId: String, score: Int) {
         ensureChannels(context)
-        val builder = baseBuilder(context, CHANNEL_CHECKIN, title = "$moodLabel — saved", text = "One line about today? Or something you're thankful for?")
-            .setContentIntent(activityPending(context, 4, WidgetNav.openIntent(context, WidgetNav.SCREEN_DAILY)))
+        val skip = checkInIntent(context, CheckInReceiver.ACTION_ENERGY_SKIP).putExtra(CheckInReceiver.EXTRA_SCORE, score)
+        val builder = baseBuilder(context, CHANNEL_CHECKIN, title = CheckInRouting.savedTitle(moodLabel, null), text = "And your energy? Tap here to skip.")
+            .setContentIntent(broadcastPending(context, 33, skip, mutable = false))
             .setOnlyAlertOnce(true)
+            .setAutoCancel(false)
+        MoodEnergy.entries.forEachIndexed { i, energy ->
+            val intent = checkInIntent(context, CheckInReceiver.ACTION_ENERGY)
+                .putExtra(CheckInReceiver.EXTRA_DATE, date.toString())
+                .putExtra(CheckInReceiver.EXTRA_ENTRY_ID, entryId)
+                .putExtra(CheckInReceiver.EXTRA_SCORE, score)
+                .putExtra(CheckInReceiver.EXTRA_ENERGY, energy.key)
+            builder.addAction(0, MoodFeelings.label(energy), broadcastPending(context, 30 + i, intent, mutable = false))
+        }
+        notify(context, NOTIF_CHECKIN, builder)
+    }
+
+    /**
+     * Step 3: one line about the day (filed by CheckInRouting) or one thing to be thankful for; [title] says
+     * what was saved. [popUp] (v14, MM4): after the energy step's text was tapped, which closed the shade,
+     * the step comes back as a new, silent heads-up on [CHANNEL_CHECKIN_NEXT] instead of an unseen update.
+     */
+    fun postCheckInLine(context: Context, title: String, popUp: Boolean = false) {
+        ensureChannels(context)
+        if (popUp) NotificationManagerCompat.from(context).cancel(NOTIF_CHECKIN)
+        val builder = baseBuilder(context, if (popUp) CHANNEL_CHECKIN_NEXT else CHANNEL_CHECKIN, title = title, text = "One line about today? Or something you're thankful for?")
+            .setContentIntent(activityPending(context, 4, WidgetNav.openIntent(context, WidgetNav.SCREEN_DAILY)))
+            .setOnlyAlertOnce(!popUp)
             .setAutoCancel(false)
             .addAction(replyAction(context, CheckInReceiver.ACTION_REPLY, 20, "One line", "What happened today?"))
             .addAction(replyAction(context, CheckInReceiver.ACTION_GRATITUDE, 21, "Thankful for…", "Thankful for…"))
@@ -297,7 +345,7 @@ object NotificationHelper {
         notify(context, NOTIF_CHECKIN, builder)
     }
 
-    /** Step 3: what was saved; it clears itself after a few seconds. */
+    /** Step 4: what was saved; it clears itself after a few seconds. */
     fun postCheckInDone(context: Context, message: String) {
         ensureChannels(context)
         val builder = baseBuilder(context, CHANNEL_CHECKIN, title = "Check-in", text = message)

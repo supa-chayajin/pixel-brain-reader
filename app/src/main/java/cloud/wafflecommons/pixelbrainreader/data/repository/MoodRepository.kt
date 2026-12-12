@@ -9,6 +9,7 @@ import cloud.wafflecommons.pixelbrainreader.data.local.entity.MoodEntity
 import cloud.wafflecommons.pixelbrainreader.data.local.preferences.GamificationPreferences
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodDayEdits
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEmojiSet
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEnergy
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEntryIds
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEntryMatch
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodFiles
@@ -121,6 +122,12 @@ data class DailyMoodDataDto(
     @EncodeDefault val entries: List<MoodEntryDto> = emptyList(),
     val summary: MoodSummaryDto? = null
 )
+
+/**
+ * A quick log's check-in (v14, MM4): as its day file holds it, with its id and place, and whether this
+ * tap wrote it (false: a same-minute, same-face repeat was already there, and that one is [entry]).
+ */
+data class QuickCheckIn(val entry: MoodEntry, val written: Boolean)
 
 /** What an edit did (13.5). */
 sealed interface MoodWrite {
@@ -300,23 +307,36 @@ class MoodRepository @Inject constructor(
      * nothing is written. True when the entry was written.
      */
     suspend fun addEntryUnlessRepeated(date: LocalDate, entry: MoodEntry): Boolean =
+        add(date, entry, unlessRepeated = true).written
+
+    /**
+     * The quick logs' check-in (v14, MM4: the evening check-in, the Mood widget): [addEntryUnlessRepeated],
+     * giving back the check-in as its day file holds it, with its id and place: the one written, or the
+     * same-minute, same-face one a repeated tap found there. The energy asked next changes that one
+     * ([setEnergy]).
+     */
+    suspend fun addQuickCheckIn(date: LocalDate, entry: MoodEntry): QuickCheckIn =
         add(date, entry, unlessRepeated = true)
 
-    private suspend fun add(date: LocalDate, entry: MoodEntry, unlessRepeated: Boolean): Boolean {
+    private suspend fun add(date: LocalDate, entry: MoodEntry, unlessRepeated: Boolean): QuickCheckIn {
         val wrote = WriteFlag()
         try {
-            withContext(Dispatchers.IO) {
+            return withContext(Dispatchers.IO) {
                 writeMutex.withLock {
                     val path = MoodFiles.path(date)
                     val day = readDay(path, date, moveAsideUnreadable = true)
                         ?: throw IOException("A mood day file couldn't be read")
                     val minute = MoodRows.normalizedTime(entry.time)
-                    if (unlessRepeated && day.entries.any { MoodRows.normalizedTime(it.time) == minute && it.score == entry.score }) {
-                        return@withLock
+                    val repeat = if (unlessRepeated) {
+                        day.entries.indexOfFirst { MoodRows.normalizedTime(it.time) == minute && it.score == entry.score }
+                    } else {
+                        -1
                     }
+                    if (repeat >= 0) return@withLock QuickCheckIn(entryAt(date, day.entries, repeat), written = false)
                     val added = MoodDayEdits.newEntry(entry, entry.note.blankToNull())
                     val entries = MoodEntryIds.assign(MoodDayEdits.added(day.entries, added))
                     writeDay(path, date, day, entries, gamificationPreferences.moodEmojiSetFlow.first(), wrote)
+                    QuickCheckIn(entryAt(date, entries, entries.lastIndex), written = true)
                 }
             }
         } finally {
@@ -325,7 +345,6 @@ class MoodRepository @Inject constructor(
                 _checkInAdded.tryEmit(Unit)
             }
         }
-        return wrote.done
     }
 
     private val _checkInAdded = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
@@ -368,6 +387,29 @@ class MoodRepository @Inject constructor(
             val label = if (current.score == score) current.label else emojiSet.forScore(score)
             val entries = MoodEntryIds.assign(MoodDayEdits.updated(day.entries, index, score, label, activities, cleanNote, meter))
             writeDay(path, date, day, entries, emojiSet, wrote)
+            MoodWrite.Done(entryAt(date, entries, index))
+        }
+    }
+
+    /**
+     * Gives a quick log's check-in its energy (v14, MM4: the evening check-in's second step, the Mood
+     * widget's energy row): [original] found in its day file as read now (by its id), its energy set
+     * and nothing else chosen anew ([MoodDayEdits.withEnergy]), so a fix made meanwhile in the app keeps
+     * its words. A check-in no longer there is [MoodWrite.Changed]; the energy it already has writes
+     * nothing.
+     */
+    suspend fun setEnergy(date: LocalDate, original: MoodEntry, energy: MoodEnergy): MoodWrite {
+        if (VaultWriteGate.refuses()) return MoodWrite.ReadOnly
+        if (!MoodEntryIds.isValid(original.id)) return MoodWrite.Changed
+        return edit { wrote ->
+            val path = MoodFiles.path(date)
+            val day = readDay(path, date, moveAsideUnreadable = false) ?: return@edit MoodWrite.Failed
+            val index = MoodEntryMatch.indexIn(day.entries, original) ?: return@edit MoodWrite.Changed
+            val current = day.entries[index]
+            val changed = MoodDayEdits.withEnergy(current, energy)
+            if (changed == current) return@edit MoodWrite.Done(entryAt(date, day.entries, index))
+            val entries = MoodEntryIds.assign(day.entries.mapIndexed { i, entry -> if (i == index) changed else entry })
+            writeDay(path, date, day, entries, gamificationPreferences.moodEmojiSetFlow.first(), wrote)
             MoodWrite.Done(entryAt(date, entries, index))
         }
     }

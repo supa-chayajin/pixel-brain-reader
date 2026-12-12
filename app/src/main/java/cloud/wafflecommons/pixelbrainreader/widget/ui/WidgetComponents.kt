@@ -30,6 +30,8 @@ import androidx.glance.layout.size
 import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
+import androidx.glance.semantics.contentDescription
+import androidx.glance.semantics.semantics
 import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
@@ -78,7 +80,8 @@ fun WidgetHeader(
     onTitleClick: Action? = null,
     trailingEmoji: String? = null,
     onTrailingClick: Action? = null,
-    subtitle: String? = null
+    subtitle: String? = null,
+    trailingDescription: String? = null
 ) {
     Row(
         modifier = GlanceModifier.fillMaxWidth(),
@@ -109,20 +112,23 @@ fun WidgetHeader(
             }
         }
         if (trailingEmoji != null && onTrailingClick != null) {
-            IconChip(trailingEmoji, onTrailingClick)
+            IconChip(trailingEmoji, onTrailingClick, contentDescription = trailingDescription)
         }
     }
 }
 
 /** A small circular tap target holding a single emoji/glyph. */
 @Composable
-fun IconChip(emoji: String, onClick: Action, tint: ColorProvider? = null) {
+fun IconChip(emoji: String, onClick: Action, tint: ColorProvider? = null, contentDescription: String? = null) {
+    var modifier = GlanceModifier
+        .size(32.dp)
+        .background(GlanceTheme.colors.secondaryContainer)
+        .cornerRadius(16.dp)
+        .clickable(onClick)
+    // What TalkBack says for a chip whose glyph doesn't say it (v14, MM4: the Mood widget's ✕ is Skip).
+    if (contentDescription != null) modifier = modifier.semantics { this.contentDescription = contentDescription }
     Box(
-        modifier = GlanceModifier
-            .size(32.dp)
-            .background(GlanceTheme.colors.secondaryContainer)
-            .cornerRadius(16.dp)
-            .clickable(onClick),
+        modifier = modifier,
         contentAlignment = Alignment.Center
     ) {
         Text(

@@ -116,6 +116,25 @@ object MoodDayEdits {
     }
 
     /**
+     * [entry] with the [energy] a quick log gave it (v14, MM4: the evening check-in, the Mood widget): its
+     * words and the rest stay as written, and its quadrant follows the new energy as [keptQuadrant] makes
+     * it follow a new face: the quadrant it showed carries over while it is a pick between the new
+     * candidates, and goes once the face and the new energy name one or rule it out. A quadrant key this
+     * version doesn't know stays as written. The energy it already has: [entry] unchanged.
+     */
+    fun withEnergy(entry: MoodEntryDto, energy: MoodEnergy?): MoodEntryDto {
+        if (entry.energy == energy?.key) return entry
+        val picked = MoodQuadrant.fromKey(entry.quadrant)
+        val quadrant = if (picked == null && !entry.quadrant.isNullOrBlank()) {
+            entry.quadrant
+        } else {
+            val shown = MoodMeter.quadrantOf(entry.score, MoodEnergy.fromKey(entry.energy), picked)
+            MoodMeter.storedQuadrant(entry.score, energy, shown)?.key
+        }
+        return entry.copy(energy = energy?.key, quadrant = quadrant)
+    }
+
+    /**
      * [entry] with [meter] written in (v14, MM1): the energy's key, the quadrant only when it is a pick
      * between quadrants for the entry's face and energy ([MoodMeter.storedQuadrant]), the feelings
      * cleaned ([MoodMeter.cleanFeelings]); a skipped step leaves its field out. Null: [entry] as it is.

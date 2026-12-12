@@ -2,16 +2,26 @@ package cloud.wafflecommons.pixelbrainreader.widget.ui
 
 import cloud.wafflecommons.pixelbrainreader.data.modes.ContextMode
 import android.content.Context
+import android.util.Log
 import android.graphics.Bitmap
 import cloud.wafflecommons.pixelbrainreader.data.model.HabitStatus
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEmojiSets
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodMarks
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodQuickEnergy
 import cloud.wafflecommons.pixelbrainreader.di.WidgetEntryPoint
 import cloud.wafflecommons.pixelbrainreader.domain.lifeos.HabitScheduler
 import cloud.wafflecommons.pixelbrainreader.ui.modes.TileIcons
 import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import java.time.LocalDate
 import kotlin.math.roundToInt
 
@@ -58,12 +68,16 @@ object WidgetLiveData {
     data class WidgetHabit(val id: String, val title: String, val done: Boolean, val isAutomatic: Boolean = false)
     data class WidgetTask(val id: String, val label: String, val time: String?, val done: Boolean)
     data class WidgetChore(val id: String, val name: String, val effort: Int)
-    /** [faces]: the device's mood emoji set, score 1 to 5 (the buttons). */
+    /**
+     * [faces]: the device's mood emoji set, score 1 to 5 (the buttons). [askingScore]: the face of the
+     * check-in the widget asks the energy of (v14, MM4), null while it shows the faces.
+     */
     data class WidgetMood(
         val emoji: String,
         val entryCount: Int,
         val hidden: Boolean = false,
-        val faces: List<String> = MoodEmojiSets.DEFAULT.faces
+        val faces: List<String> = MoodEmojiSets.DEFAULT.faces,
+        val askingScore: Int? = null
     )
 
     /** Today's SCHEDULED habits (via [HabitScheduler]) with their done state, ordered by sortOrder. */
@@ -209,9 +223,40 @@ object WidgetLiveData {
         return try {
             val ep = entryPoint(context)
             val faces = (ep.gamificationPreferences().moodEmojiSetFlow.firstOrNull() ?: MoodEmojiSets.DEFAULT).faces
-            if (ep.modesRepository().currentVisibility().hideHealth) return WidgetMood("🙈", 0, hidden = true, faces = faces)
-            val daily = ep.moodRepository().getDailyMood(LocalDate.now()).firstOrNull()
-            WidgetMood(daily?.summary?.mainEmoji ?: MoodMarks.NO_CHECK_IN, daily?.entries?.size ?: 0, faces = faces)
+            val today = LocalDate.now()
+            val daily = ep.moodRepository().getDailyMood(today).firstOrNull()
+            // v14 (MM4): the energy question, while it is fresh and its check-in is still there without energy.
+            val pending = MoodQuickEnergy.decode(ep.userPreferencesRepository().moodWidgetEnergy.firstOrNull())
+            // Its face as the check-in now holds it (fixed in the app meanwhile, it shows the new one).
+            val askingScore = pending?.takeIf { asked -> asked.date == today && MoodQuickEnergy.asking(asked, System.currentTimeMillis()) }
+                ?.let { asked -> daily?.entries.orEmpty().firstOrNull { it.id == asked.entryId && it.energy == null }?.score }
+            if (ep.modesRepository().currentVisibility().hideHealth) {
+                return WidgetMood("🙈", 0, hidden = true, faces = faces, askingScore = askingScore)
+            }
+            WidgetMood(daily?.summary?.mainEmoji ?: MoodMarks.NO_CHECK_IN, daily?.entries?.size ?: 0, faces = faces, askingScore = askingScore)
         } catch (e: CancellationException) { throw e } catch (e: Exception) { WidgetMood(MoodMarks.NO_CHECK_IN, 0) }
+    }
+
+    /**
+     * [moodToday] read again each time today's check-ins, the faces or the energy question change (v14,
+     * MM4): Glance keeps a session alive a while after each update and never runs provideGlance again
+     * inside it, so a face, an energy or a Skip made meanwhile would otherwise leave a stale question.
+     */
+    fun moodChanges(context: Context): Flow<WidgetMood> {
+        val ep = try {
+            entryPoint(context)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return emptyFlow()
+        }
+        return combine(ep.moodRepository().getDailyMood(LocalDate.now()), ep.userPreferencesRepository().moodWidgetEnergy) { mood, question ->
+            mood to question
+        }
+            .distinctUntilChanged()
+            .map { moodToday(context) }
+            // A source that fails ends the following, the last state kept: never Glance's error layout.
+            .catch { e -> Log.w("WidgetLiveData", "The Mood widget stopped following its data: ${e.javaClass.simpleName}") }
+            .flowOn(Dispatchers.IO)
     }
 }

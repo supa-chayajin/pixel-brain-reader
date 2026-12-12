@@ -1,6 +1,8 @@
 package cloud.wafflecommons.pixelbrainreader.data.capture
 
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEmojiSet
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEnergy
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodFeelings
 
 /**
  * Where a line typed into the evening check-in notification goes. The evening flavour of
@@ -40,6 +42,21 @@ object CheckInRouting {
     )
 
     /** "🙂 Good": a mood's button, and the title of the step that follows it, in [emojiSet]. */
-    fun buttonLabel(mood: Triple<Int, String, String>, emojiSet: MoodEmojiSet): String =
-        "${emojiSet.forScore(mood.first)} ${mood.third}"
+    fun buttonLabel(mood: Triple<Int, String, String>, emojiSet: MoodEmojiSet): String = scoreLabel(mood.first, emojiSet)
+
+    /**
+     * "🙂 Good" for any face (v14, MM4: a check-in fixed in the app between two steps is titled with its
+     * own): the buttons' words, Awful and Great beyond them.
+     */
+    fun scoreLabel(score: Int, emojiSet: MoodEmojiSet): String {
+        val word = MOODS.firstOrNull { it.first == score }?.third ?: if (score <= 1) "Awful" else "Great"
+        return "${emojiSet.forScore(score)} $word"
+    }
+
+    /** What a step says was saved (v14, MM4): "🙂 Good — saved", then "🙂 Good · High energy — saved" once the energy is in. */
+    fun savedTitle(moodLabel: String, energy: MoodEnergy?): String =
+        if (energy == null) "$moodLabel — saved" else "$moodLabel · ${MoodFeelings.label(energy)} energy — saved"
+
+    /** The title of the line step when the energy couldn't be saved (the check-in itself is). */
+    const val ENERGY_NOT_SAVED = "Couldn't save the energy"
 }

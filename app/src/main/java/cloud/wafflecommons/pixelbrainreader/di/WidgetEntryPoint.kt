@@ -33,6 +33,8 @@ interface WidgetEntryPoint {
     fun gamificationRepository(): GamificationRepository
     fun habitRepository(): HabitRepository
     fun moodRepository(): MoodRepository
+    /** v14 (MM4): the Mood widget's energy question lives in the device's preferences. */
+    fun userPreferencesRepository(): cloud.wafflecommons.pixelbrainreader.data.repository.UserPreferencesRepository
     fun healthConnectManager(): HealthConnectManager
     fun habitDao(): HabitDao // For direct log access if needed
 

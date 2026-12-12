@@ -305,6 +305,91 @@ class MoodRepositoryTest {
         assertEquals(listOf(4 to "08:40:30", 5 to "08:40", 4 to "08:41"), dayFile(day).entries.map { it.score to it.time })
     }
 
+    // --- The quick logs' energy (v14, MM4) ---
+
+    @Test
+    fun `a quick check-in gives back the entry its day file holds, with its id`() = runTest {
+        val first = repository.addQuickCheckIn(day, MoodEntry("21:00", 4, "Good", emptyList()))
+
+        assertTrue(first.written)
+        val written = dayFile(day).entries.single()
+        assertTrue(MoodEntryIds.isValid(written.id))
+        assertEquals(written.id, first.entry.id)
+        assertEquals(0, first.entry.position)
+        assertNull(first.entry.energy)
+
+        // A repeated tap writes nothing and gives back the check-in already there.
+        val again = repository.addQuickCheckIn(day, MoodEntry("21:00", 4, "Good", emptyList()))
+        assertFalse(again.written)
+        assertEquals(written.id, again.entry.id)
+        coVerify(exactly = 1) { fileRepository.saveFileLocally(any(), any()) }
+    }
+
+    @Test
+    fun `a quick check-in after others gives back its own place`() = runTest {
+        write(day, dto("08:00", 2, id = "aaaaaaaa"), dto("12:30", 5, id = "bbbbbbbb", activities = listOf("walk")))
+
+        val checkIn = repository.addQuickCheckIn(day, MoodEntry("21:00", 4, "Good", emptyList()))
+
+        assertEquals(2, checkIn.entry.position)
+        assertEquals(dayFile(day).entries[2].id, checkIn.entry.id)
+        assertEquals(listOf("aaaaaaaa", "bbbbbbbb"), dayFile(day).entries.take(2).map { it.id })
+    }
+
+    @Test
+    fun `the energy changes only its check-in's energy, found by its id`() = runTest {
+        write(
+            day,
+            dto("21:00", 4, id = "aaaaaaaa"),
+            dto("21:00", 4, id = "bbbbbbbb", activities = listOf("walk"), note = "a line")
+        )
+
+        val result = repository.setEnergy(day, MoodEntry("", 4, "", emptyList(), id = "bbbbbbbb"), MoodEnergy.HIGH)
+
+        assertTrue(result is MoodWrite.Done)
+        assertEquals("high", (result as MoodWrite.Done).entry.energy)
+        val entries = dayFile(day).entries
+        assertEquals(dto("21:00", 4, id = "aaaaaaaa"), entries[0])
+        assertEquals(dto("21:00", 4, id = "bbbbbbbb", activities = listOf("walk"), note = "a line").copy(energy = "high"), entries[1])
+        verify(exactly = 1) { pushScheduler.requestPush() }
+    }
+
+    @Test
+    fun `the energy keeps the words a fix gave meanwhile`() = runTest {
+        // Fixed in the app between the face and the energy: Good, medium, the pick Calm, two words.
+        write(day, dto("21:00", 4, id = "bbbbbbbb").copy(energy = "medium", quadrant = "calm", feelings = listOf("cozy", "grateful")))
+
+        repository.setEnergy(day, MoodEntry("", 4, "", emptyList(), id = "bbbbbbbb"), MoodEnergy.LOW)
+
+        val entry = dayFile(day).entries.single()
+        assertEquals("low", entry.energy)
+        // Good with a low energy is Calm: derived, so no longer written as a pick.
+        assertNull(entry.quadrant)
+        assertEquals(listOf("cozy", "grateful"), entry.feelings)
+    }
+
+    @Test
+    fun `an energy it already has writes nothing, and a check-in gone is Changed`() = runTest {
+        write(day, dto("21:00", 4, id = "bbbbbbbb").copy(energy = "high"))
+
+        assertTrue(repository.setEnergy(day, MoodEntry("", 4, "", emptyList(), id = "bbbbbbbb"), MoodEnergy.HIGH) is MoodWrite.Done)
+        assertEquals(MoodWrite.Changed, repository.setEnergy(day, MoodEntry("", 4, "", emptyList(), id = "cccccccc"), MoodEnergy.LOW))
+        // Without an id, a quick log's energy never guesses its check-in.
+        assertEquals(MoodWrite.Changed, repository.setEnergy(day, MoodEntry("21:00", 4, "🙂", emptyList()), MoodEnergy.LOW))
+
+        coVerify(exactly = 0) { fileRepository.saveFileLocally(any(), any()) }
+        verify(exactly = 0) { pushScheduler.requestPush() }
+    }
+
+    @Test
+    fun `a read-only device gives no energy`() = runTest {
+        write(day, dto("21:00", 4, id = "bbbbbbbb"))
+        VaultWriteGate.readOnly = true
+
+        assertEquals(MoodWrite.ReadOnly, repository.setEnergy(day, MoodEntry("", 4, "", emptyList(), id = "bbbbbbbb"), MoodEnergy.LOW))
+        coVerify(exactly = 0) { fileRepository.saveFileLocally(any(), any()) }
+    }
+
     // --- Fixing, deleting, bringing back ---
 
     @Test

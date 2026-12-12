@@ -7,6 +7,9 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
+import androidx.work.workDataOf
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodQuickEnergy
+import cloud.wafflecommons.pixelbrainreader.widget.data.MoodWidgetEnergyWorker
 import cloud.wafflecommons.pixelbrainreader.widget.data.WidgetModeWorker
 import cloud.wafflecommons.pixelbrainreader.widget.data.WidgetUpdateWorker
 import kotlinx.coroutines.CancellationException
@@ -92,6 +95,22 @@ class WidgetUpdateManager @Inject constructor(
     }
 
     /**
+     * The Mood widget stops asking the energy (v14, MM4): [MoodQuickEnergy.ASK_MINUTES] after the face, one
+     * unique job (REPLACE: the latest face's) ends the question it was set for and shows the faces again.
+     * No margin: the row drawn until then still takes an answer, and it should go the moment the time is up.
+     */
+    fun scheduleMoodEnergyEnd(pending: String) {
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            UNIQUE_MOOD_ENERGY_WORK,
+            ExistingWorkPolicy.REPLACE,
+            OneTimeWorkRequestBuilder<MoodWidgetEnergyWorker>()
+                .setInitialDelay(MoodQuickEnergy.ASK_MINUTES, TimeUnit.MINUTES)
+                .setInputData(workDataOf(MoodWidgetEnergyWorker.KEY_PENDING to pending))
+                .build()
+        )
+    }
+
+    /**
      * Schedules a background worker to rebuild the data snapshot AND then re-render the widgets.
      * Use this after a data mutation or when the app is backgrounded.
      *
@@ -117,6 +136,9 @@ class WidgetUpdateManager @Inject constructor(
     private companion object {
         const val UNIQUE_SNAPSHOT_WORK = "widget_snapshot_update"
         const val UNIQUE_MODE_WORK = "widget_mode_render"
+
+        /** The Mood widget's energy question's end (v14, MM4). */
+        const val UNIQUE_MOOD_ENERGY_WORK = "mood_widget_energy"
 
         /** A few seconds past the boundary, so the mode read at render is already the new one. */
         const val MODE_RENDER_MARGIN_MS = 5_000L

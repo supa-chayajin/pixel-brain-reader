@@ -2,6 +2,7 @@ package cloud.wafflecommons.pixelbrainreader.data.mood
 
 import cloud.wafflecommons.pixelbrainreader.data.repository.MoodEntry
 import cloud.wafflecommons.pixelbrainreader.data.repository.MoodEntryDto
+import cloud.wafflecommons.pixelbrainreader.ui.mood.MoodSheetSteps
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -212,5 +213,60 @@ class MoodDayEditsTest {
         val second = shown("08:00", score = 3, position = 0).copy(energy = "low", feelings = listOf("empty"))
 
         assertEquals(1, MoodEntryMatch.indexIn(entries, second))
+    }
+
+    // --- The energy a quick log gives (v14, MM4) ---
+
+    @Test
+    fun `a quick log's energy changes the energy only`() {
+        val written = MoodEntryDto("21:00", 4, "Good", listOf("walk"), "a line", "4b763afe", feelings = listOf("cozy"))
+
+        val changed = MoodDayEdits.withEnergy(written, MoodEnergy.LOW)
+
+        assertEquals(written.copy(energy = "low"), changed)
+    }
+
+    @Test
+    fun `a pick carries over while it is still one, and goes once the energy decides`() {
+        val okay = MoodEntryDto("21:00", 3, "Okay", energy = "medium", quadrant = "tense", id = "4b763afe")
+        assertEquals("tense", MoodDayEdits.withEnergy(okay, MoodEnergy.HIGH).quadrant)
+        assertNull(MoodDayEdits.withEnergy(okay, MoodEnergy.LOW).quadrant)
+
+        val good = MoodEntryDto("21:00", 4, "Good", energy = "medium", quadrant = "calm", id = "4b763afe")
+        assertNull(MoodDayEdits.withEnergy(good, MoodEnergy.HIGH).quadrant)
+        assertEquals("calm", MoodDayEdits.withEnergy(good, MoodEnergy.MEDIUM).quadrant)
+    }
+
+    @Test
+    fun `a quadrant key this version doesn't know stays as written`() {
+        val written = MoodEntryDto("21:00", 4, "Good", energy = "medium", quadrant = "zesty", id = "4b763afe")
+
+        assertEquals(written.copy(energy = "low"), MoodDayEdits.withEnergy(written, MoodEnergy.LOW))
+    }
+
+    @Test
+    fun `the energy a check-in already has leaves it as written`() {
+        val written = MoodEntryDto("21:00", 2, "Bad", energy = "high", quadrant = null, id = "4b763afe")
+
+        assertSame(written, MoodDayEdits.withEnergy(written, MoodEnergy.HIGH))
+    }
+
+    @Test
+    fun `a quick log's energy carries the quadrant as the sheet carries it on an energy change`() {
+        val energies = listOf(null, "low", "medium", "high", "turbo")
+        val quadrants = listOf(null, "charged", "calm", "tense", "drained")
+        for (score in 1..5) for (before in energies) for (quadrant in quadrants) for (energy in MoodEnergy.entries) {
+            val written = MoodEntryDto("21:00", score, "x", listOf("walk"), "a line", "4b763afe", before, quadrant, listOf("cozy"))
+            val changed = MoodDayEdits.withEnergy(written, energy)
+            val case = "score $score, $before → ${energy.key}, $quadrant"
+            if (before == energy.key) {
+                assertSame(case, written, changed)
+                continue
+            }
+            // The quadrant the sheet shows for that check-in, carried as its energy page carries it (MM3).
+            val shown = MoodMeter.quadrantOf(score, MoodEnergy.fromKey(before), MoodQuadrant.fromKey(quadrant))
+            assertEquals(case, MoodSheetSteps.carriedPick(score, energy, shown)?.key, changed.quadrant)
+            assertEquals(case, written.copy(energy = energy.key, quadrant = changed.quadrant), changed)
+        }
     }
 }

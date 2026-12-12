@@ -2,6 +2,7 @@ package cloud.wafflecommons.pixelbrainreader.data.capture
 
 import cloud.wafflecommons.pixelbrainreader.data.capture.CheckInRouting.Destination
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEmojiSets
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEnergy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -59,5 +60,21 @@ class CheckInRoutingTest {
             listOf("🌖 Good", "🌗 Okay", "🌘 Hard"),
             CheckInRouting.MOODS.map { CheckInRouting.buttonLabel(it, MoodEmojiSets.byId("moon")) }
         )
+    }
+
+    @Test
+    fun `a check-in fixed to a face beyond the buttons is titled with its own`() {
+        val faces = MoodEmojiSets.CLASSIC
+        assertEquals("${faces.forScore(1)} Awful", CheckInRouting.scoreLabel(1, faces))
+        assertEquals("${faces.forScore(5)} Great", CheckInRouting.scoreLabel(5, faces))
+        assertEquals(CheckInRouting.MOODS.map { CheckInRouting.buttonLabel(it, faces) }, listOf(4, 3, 2).map { CheckInRouting.scoreLabel(it, faces) })
+    }
+
+    @Test
+    fun `each step says what was saved, the energy once it is in`() {
+        assertEquals("🙂 Good — saved", CheckInRouting.savedTitle("🙂 Good", null))
+        assertEquals("🙂 Good · High energy — saved", CheckInRouting.savedTitle("🙂 Good", MoodEnergy.HIGH))
+        assertEquals("😞 Hard · Low energy — saved", CheckInRouting.savedTitle("😞 Hard", MoodEnergy.LOW))
+        assertEquals("😐 Okay · Medium energy — saved", CheckInRouting.savedTitle("😐 Okay", MoodEnergy.MEDIUM))
     }
 }
