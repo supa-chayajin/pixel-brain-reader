@@ -6,6 +6,8 @@ import cloud.wafflecommons.pixelbrainreader.data.meetings.MeetingReminderSchedul
 import cloud.wafflecommons.pixelbrainreader.data.modes.ContextMode
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModeAppearance
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
+import cloud.wafflecommons.pixelbrainreader.data.mood.WatchMoodCard
+import cloud.wafflecommons.pixelbrainreader.data.mood.WatchMoodCardController
 import cloud.wafflecommons.pixelbrainreader.data.notifications.NotificationModes
 import cloud.wafflecommons.pixelbrainreader.data.notifications.ReminderScheduler
 import cloud.wafflecommons.pixelbrainreader.data.repository.UserPreferencesRepository
@@ -22,6 +24,7 @@ import javax.inject.Inject
 class RemindersViewModel @Inject constructor(
     private val userPrefs: UserPreferencesRepository,
     private val reminderScheduler: ReminderScheduler,
+    private val watchMoodCard: WatchMoodCardController,
     private val meetingReminderScheduler: MeetingReminderScheduler,
     modesRepository: ModesRepository
 ) : ViewModel() {
@@ -55,7 +58,31 @@ class RemindersViewModel @Inject constructor(
 
     /** A device setting: usable on any device, each poster reads it at post time. */
     fun setShownIn(key: String, shown: Set<ContextMode>) {
-        viewModelScope.launch { userPrefs.setNotificationShownIn(key, shown) }
+        viewModelScope.launch {
+            userPrefs.setNotificationShownIn(key, shown)
+            if (key == NotificationModes.WATCH_MOOD) watchMoodCard.onSettingsChanged()
+        }
+    }
+
+    /** The watch mood card (13.7): off until switched on, shown from a morning time to an evening time. */
+    val watchMoodEnabled: StateFlow<Boolean> =
+        userPrefs.watchMoodCardEnabled.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+    val watchMoodMorning: StateFlow<String> =
+        userPrefs.watchMoodCardMorning.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), WatchMoodCard.DEFAULT_MORNING)
+    val watchMoodEvening: StateFlow<String> =
+        userPrefs.watchMoodCardEvening.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), WatchMoodCard.DEFAULT_EVENING)
+
+    fun setWatchMoodEnabled(enabled: Boolean) = updateWatchMood { userPrefs.setWatchMoodCardEnabled(enabled) }
+    fun setWatchMoodMorning(hhmm: String) = updateWatchMood { userPrefs.setWatchMoodCardMorning(hhmm) }
+    fun setWatchMoodEvening(hhmm: String) = updateWatchMood { userPrefs.setWatchMoodCardEvening(hhmm) }
+
+    /** Persist, reschedule the card's two times, then the card follows at once. */
+    private fun updateWatchMood(block: suspend () -> Unit) {
+        viewModelScope.launch {
+            block()
+            reminderScheduler.reschedule(force = true)
+            watchMoodCard.onSettingsChanged()
+        }
     }
 
     /** The owner's name for Work mode, for the copy. */

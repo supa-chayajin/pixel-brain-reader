@@ -11,6 +11,7 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.work.Configuration
 import androidx.work.WorkManager
 import cloud.wafflecommons.pixelbrainreader.data.gamification.GamificationRepository
+import cloud.wafflecommons.pixelbrainreader.data.mood.WatchMoodCardController
 import cloud.wafflecommons.pixelbrainreader.data.notifications.ReminderScheduler
 import cloud.wafflecommons.pixelbrainreader.data.repository.DailyDashboardRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.VaultDiscoveryRepository
@@ -42,6 +43,7 @@ class PixelBrainApplication : Application(), Configuration.Provider {
     @Inject lateinit var vaultDiscoveryRepository: dagger.Lazy<VaultDiscoveryRepository>
     @Inject lateinit var dailyDashboardRepository: dagger.Lazy<DailyDashboardRepository>
     @Inject lateinit var reminderScheduler: dagger.Lazy<ReminderScheduler>
+    @Inject lateinit var watchMoodCard: dagger.Lazy<WatchMoodCardController>
     @Inject lateinit var gamificationRepository: dagger.Lazy<GamificationRepository>
     @Inject lateinit var syncOrchestrator: dagger.Lazy<SyncOrchestrator>
     @Inject lateinit var widgetUpdateManager: dagger.Lazy<WidgetUpdateManager>
@@ -99,6 +101,8 @@ class PixelBrainApplication : Application(), Configuration.Provider {
         // (Re)schedule reminder notifications from the saved preferences. Also
         // creates the notification channels. Cheap; runs off the main thread.
         if (!VaultWriteGate.readOnly) appScope.launch { safely("Reminder scheduling") { reminderScheduler.get().reschedule() } }
+        // 13.7: the watch mood card follows every new check-in, and comes back after a restart.
+        if (!VaultWriteGate.readOnly) appScope.launch { safely("Watch mood card") { watchMoodCard.get().start(appScope) } }
         if (!VaultWriteGate.readOnly) appScope.launch { safely("Objectives slot scheduling") { objectiveRepository.get().scheduleSlot() } }
     }
 

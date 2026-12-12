@@ -165,6 +165,7 @@ enum class SettingsPage(
  */
 object SettingsAnchors {
     const val CHECK_IN = "check_in"
+    const val WATCH_MOOD = "watch_mood"
     const val VAULT_REMINDER = "vault_reminder"
     const val MEETING_PREP = "meeting_prep"
     const val ONE_ON_ONE = "one_on_one"

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The watch mood card folded during its tags step (13.7): the face and the tags picked so far. -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/watch_mood_line"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:ellipsize="end"
+    android:maxLines="1"
+    android:textAppearance="@style/TextAppearance.Compat.Notification.Title" />

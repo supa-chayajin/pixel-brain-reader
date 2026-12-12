@@ -24,8 +24,9 @@ object NotificationModes {
     const val REVIEWS = "reviews"
     const val FOCUS_DONE = "focus_done"
     const val STILL_PLAYING = "still_playing"
+    const val WATCH_MOOD = "watch_mood"
 
-    val KEYS: List<String> = listOf(CHECK_IN, VAULT_REMINDER, CHORES, REVIEWS, FOCUS_DONE, STILL_PLAYING)
+    val KEYS: List<String> = listOf(CHECK_IN, VAULT_REMINDER, CHORES, REVIEWS, FOCUS_DONE, STILL_PLAYING, WATCH_MOOD)
 
     private val json = Json { ignoreUnknownKeys = true }
 

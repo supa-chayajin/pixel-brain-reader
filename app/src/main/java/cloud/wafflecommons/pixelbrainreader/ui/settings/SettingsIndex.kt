@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.Watch
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.ui.graphics.vector.ImageVector
 import cloud.wafflecommons.pixelbrainreader.data.modes.ContextMode
@@ -191,6 +192,7 @@ object SettingsIndex {
 
     private val REMINDERS: List<SettingsEntry> = listOf(
         on(SettingsPage.REMINDERS, "reminders.check_in", "Evening check-in", "Your mood and one line, from a notification each evening", Icons.Rounded.Mood, SettingsAnchors.CHECK_IN),
+        on(SettingsPage.REMINDERS, "reminders.watch_mood", "Watch mood card", "Your mood in one tap on your phone and your watch, during the day", Icons.Rounded.Watch, SettingsAnchors.WATCH_MOOD),
         on(SettingsPage.REMINDERS, "reminders.vault", "Private vault reminder", "A daily nudge to journal at the time you choose", Icons.Rounded.Lock, SettingsAnchors.VAULT_REMINDER),
         on(SettingsPage.REMINDERS, "reminders.meeting_prep", "Meeting prep", "Before a meeting, what your notes and the mission log hold about it", Icons.Rounded.Groups, SettingsAnchors.MEETING_PREP),
         on(SettingsPage.REMINDERS, "reminders.one_on_one", "1:1 reminders", "Thirty minutes before a 1:1, or a meeting linked to a person", Icons.Rounded.Diversity3, SettingsAnchors.ONE_ON_ONE),

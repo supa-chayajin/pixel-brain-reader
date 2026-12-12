@@ -13,6 +13,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import cloud.wafflecommons.pixelbrainreader.data.modes.ContextMode
+import cloud.wafflecommons.pixelbrainreader.data.mood.WatchMoodCard
 import cloud.wafflecommons.pixelbrainreader.data.notifications.NotificationModes
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
@@ -512,6 +513,36 @@ class UserPreferencesRepository @Inject constructor(
 
     suspend fun setEveningCheckInTime(hhmm: String) {
         context.dataStore.edit { it[KEY_CHECKIN_TIME] = hhmm }
+    }
+
+    // --- The watch mood card (13.7, WC): the faces on the phone and the watch during the day ---
+    private val KEY_WATCH_MOOD_ENABLED = booleanPreferencesKey("watch_mood_card_enabled")
+    private val KEY_WATCH_MOOD_MORNING = stringPreferencesKey("watch_mood_card_morning")
+    private val KEY_WATCH_MOOD_EVENING = stringPreferencesKey("watch_mood_card_evening")
+    private val KEY_WATCH_MOOD_STATE = stringPreferencesKey("watch_mood_card_state")
+
+    /** Off until the owner turns it on (A6). */
+    val watchMoodCardEnabled: Flow<Boolean> = setting { it[KEY_WATCH_MOOD_ENABLED] ?: false }
+    val watchMoodCardMorning: Flow<String> = setting { it[KEY_WATCH_MOOD_MORNING] ?: WatchMoodCard.DEFAULT_MORNING }
+    val watchMoodCardEvening: Flow<String> = setting { it[KEY_WATCH_MOOD_EVENING] ?: WatchMoodCard.DEFAULT_EVENING }
+
+    /** The card's state on this phone ([WatchMoodCard.encode]); device-only, like every reminder. */
+    val watchMoodCardState: Flow<String?> = setting { it[KEY_WATCH_MOOD_STATE] }
+
+    suspend fun setWatchMoodCardEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[KEY_WATCH_MOOD_ENABLED] = enabled }
+    }
+
+    suspend fun setWatchMoodCardMorning(hhmm: String) {
+        context.dataStore.edit { it[KEY_WATCH_MOOD_MORNING] = hhmm }
+    }
+
+    suspend fun setWatchMoodCardEvening(hhmm: String) {
+        context.dataStore.edit { it[KEY_WATCH_MOOD_EVENING] = hhmm }
+    }
+
+    suspend fun setWatchMoodCardState(encoded: String) {
+        context.dataStore.edit { it[KEY_WATCH_MOOD_STATE] = encoded }
     }
 
     // --- Task rollover (12.11.0): the earlier days' tasks brought or dismissed on this phone ---

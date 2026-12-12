@@ -18,7 +18,11 @@ import cloud.wafflecommons.pixelbrainreader.widget.ui.WidgetUpdateManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
@@ -300,10 +304,21 @@ class MoodRepository @Inject constructor(
                 }
             }
         } finally {
-            if (wrote.done) afterWrite()
+            if (wrote.done) {
+                afterWrite()
+                _checkInAdded.tryEmit(Unit)
+            }
         }
         return wrote.done
     }
+
+    private val _checkInAdded = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /**
+     * A new check-in was written, wherever it came from: the sheet, a widget, the evening check-in or
+     * the watch card (13.7: the watch card is posted again). Fixes, deletes and undos don't count.
+     */
+    val checkInAdded: SharedFlow<Unit> = _checkInAdded.asSharedFlow()
 
     /**
      * Fixes a shown check-in (MD4): its score, tags and note; its time and id are kept, and its label
