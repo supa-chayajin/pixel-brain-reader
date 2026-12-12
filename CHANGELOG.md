@@ -7,9 +7,83 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Planned: K1, the smaller embedder (`documentation/plans/2026-11-28-13.4-the-pending-items.md`, SB1–SB3:
-the export, then the int8 model, both measured on the Fold), and the watch's mood card. The Wear OS
-companion is v14.
+Planned: v14, the Wear OS companion (RFC-010 in the vault), with the Mood Meter behind the watch's
+Mood tile. The int8 encoder waits, without a date.
+
+## [13.7.0] — 2026-12-12
+
+The last release before v14 and the Wear OS companion, from the owner's answers of 12 December
+(`documentation/plans/2026-12-12-13.7-the-last-of-v13.md`, A1–A15): the faster encoder, the watch's
+mood card, the Now playing widget redrawn, New game, custody for several children, what each mode
+shows on Daily, TalkBack's single choices and three small fixes. The Mood Meter moves to v14, with the
+watch's Mood tile.
+
+### Added
+
+- **The watch's mood card (WC):** a quiet notification that the watch mirrors, with the five faces.
+  - A face opens the six tags used most, then Save. Skip logs the face alone.
+  - Shown from 08:00 and taken away at 22:00. Each check-in posts it again, quietly, wherever the
+    check-in came from.
+  - Off by default: Settings › Reminders › Watch mood card holds both times and Shows in.
+  - The phone shows the same card. Nothing is posted on a read-only device.
+- **New game (NG):** the Games tab's + asks a title, a kind (Other by default) and Backlog, Next or
+  Playing. It writes the page from the kind's template (in `99_System/Templates`, else Other's, else
+  a built-in shape) in a folder of its own beside the other pages, then opens it.
+  - A page named exactly like the title is offered instead. A place already taken refuses and
+    offers what is there.
+  - A title like another game's (a sequel, "<game> 2" beside "<game>") asks "Looks like … Create
+    anyway?" first.
+  - The empty tab offers New game too. The first page goes to `Games/<Key>/<Key>.md`.
+  - Nothing is offered on a read-only device.
+- **Custody for several children (CV):** Settings › Modes › Shared custody holds one or more children.
+  - Each child has a rhythm of 7 to 28 nights, from a 14-night preset (every other week, 2-2-3,
+    2-2-5-5, every other weekend) or ticked night by night. Each also has a handover time (the
+    workday's end unless set) and its own days off the rhythm.
+  - A child is home when any child's rhythm says so. The modes switch at each child's handover time.
+  - A habit can follow one child only. Children have neutral ids, so a habit kept to a child says
+    nothing about who it is.
+  - A 13.6 device still reads an every-other-week calendar from the first child. Any other rhythm
+    reads there as not set yet, never in the wrong weeks.
+- **Shows in for each Daily block and for Focus (OH):** in Settings › Daily screen.
+  - A block hidden in the current mode leaves Daily, wherever it sits.
+  - Focus hidden in the current mode leaves the + menu, and the tile says "Not in <mode>". A running
+    session can still be stopped.
+  - The settings search finds both.
+
+### Changed
+
+- **The encoder reads each passage at its real length (K1, SB1).** The same model is exported with a
+  variable input length, so a passage of about 100 tokens no longer pays for 256.
+  - The vectors don't change (lowest cosine 0.9999999 over 1,366 passages, the same top 5 in 100
+    searches out of 100), so nothing is re-indexed.
+  - About 1.6× faster on the Mac. The smaller int8 model waits.
+- **The Now playing widget, redrawn (NP).**
+  - At 2×2 the cover fills the widget. From 4×2 it stands at full height beside the text. From three
+    rows high, the figures, the awards and Up next join it.
+  - A live clock shows the session's time. While playing, it also shows the pinned build and the
+    play earlier today. Otherwise it shows the last day played and how long.
+  - It shows today, this week and the hours, then the trophies' or achievements' bar, then the Next
+    group's first game.
+  - Round play and stop buttons. The widget resizes vertically. Every figure comes from the vault's
+    files, never the network.
+- **Off hides more by default (OH):** the Feeds block, the Toolkit chip and Focus. This is applied
+  once, so any later choice stays.
+- **Two game kinds named by genre (GN):** Co-op roguelike (`co-op-roguelike`) and Collectathon
+  (`collectathon`). A page with an old key reads as the new kind. The vault's pages and templates move
+  to the new keys.
+- **TalkBack (TB): every single choice says it is one among others.** This covers Evidence's period and
+  scope, Chat's tabs, Habits' view, the mode icon picker, Settings' segmented choices, the share
+  screen's modes, the sync conflict's choices, and the custody and habit pages. A guard test keeps it
+  so.
+
+### Fixed
+
+- **Days like this under the reader (F1):** a past daily note with no writing of its own said nothing
+  was indexed yet. It now says nothing was recorded that day.
+- **A second copy of the app (F2):** after a widget or a notification opened the app, the launcher
+  icon stacked a second copy on its task. The icon now brings the task back as it was.
+- The ProGuard rules say `DailyHealthMetrics` is a kotlinx class. Its keep rule stays as a safety net
+  (F3).
 
 ## [13.6.0] — 2026-12-02
 
