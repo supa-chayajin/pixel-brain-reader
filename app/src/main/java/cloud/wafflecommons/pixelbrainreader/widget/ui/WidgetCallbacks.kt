@@ -6,10 +6,9 @@ import androidx.glance.GlanceId
 import androidx.glance.action.ActionParameters
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.updateAll
+import cloud.wafflecommons.pixelbrainreader.data.daily.DayToggles
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.gamification.Attribute
-import cloud.wafflecommons.pixelbrainreader.data.model.HabitLogEntry
-import cloud.wafflecommons.pixelbrainreader.data.model.HabitStatus
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEnergy
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEntryIds
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodQuickEnergy
@@ -52,6 +51,27 @@ private suspend fun runWidgetAction(context: Context, refreshLive: suspend () ->
         Log.e("WidgetCallback", "Widget action failed", e)
         return
     }
+    refreshAfter(context, refreshLive)
+}
+
+/**
+ * [runWidgetAction] for a [DayToggles] toggle (v14, WO2: the toggles the watch shares): an automatic
+ * habit changed nothing, so nothing is drawn again.
+ */
+private suspend fun runWidgetToggle(context: Context, refreshLive: suspend () -> Unit, toggle: suspend () -> DayToggles.Outcome) {
+    val outcome = try {
+        toggle()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.e("WidgetCallback", "Widget action failed", e)
+        return
+    }
+    if (outcome != DayToggles.Outcome.DONE) return
+    refreshAfter(context, refreshLive)
+}
+
+private suspend fun refreshAfter(context: Context, refreshLive: suspend () -> Unit) {
     runCatching { refreshLive() }
     runCatching { WidgetLiveData.entryPoint(context).widgetUpdateManager().scheduleSnapshotUpdate() }
 }
@@ -148,7 +168,12 @@ class MoodEnergySkipCallback : ActionCallback {
     }
 }
 
-/** Toggles a habit's completion for today. Awards HABIT_DONE XP only on a real not-done → done flip. */
+/**
+ * Toggles a habit's completion for today. Awards HABIT_DONE XP only on a real not-done → done flip
+ * (the live state is read first, so a stale baked parameter or a double tap can't double-grant).
+ * Automatic (Health Connect) habits are read-only: the widget row sends no toggle for them, and a
+ * stale or replayed intent stops in [DayToggles.toggleHabit], shared with the watch since v14 (WO2).
+ */
 class HabitToggleCallback : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         if (VaultWriteGate.refuses()) return // a read-only device: the widget shows, it doesn't log
@@ -156,35 +181,16 @@ class HabitToggleCallback : ActionCallback {
         val targetDone = parameters[WidgetKeys.HABIT_TARGET_DONE] ?: true
         val ep = WidgetLiveData.entryPoint(context)
         val today = LocalDate.now()
-        // Defensive: automatic (Health-Connect) habits are read-only. The widget row no longer
-        // sends a toggle for them, but a stale/replayed intent must not slip past this guard.
-        val config = runCatching {
-            ep.habitRepository().getHabitConfigs().find { it.id == habitId }
-        }.getOrNull()
-        val isAutomatic = config?.autoSource?.isNotBlank() == true
-        if (isAutomatic) return
-        val completedValue = (config?.targetValue ?: 1.0).coerceAtLeast(1.0)
-        runWidgetAction(context, refreshLive = { HabitsWidget().updateAll(context) }) {
-            // Read the live state so a stale baked parameter (or a double tap) can't double-grant XP.
-            val alreadyCompleted = ep.habitRepository().getLogsForYear(today.year)[habitId].orEmpty()
-                .any { it.date == today.toString() && it.status == HabitStatus.COMPLETED }
-            ep.habitRepository().logHabit(
-                today,
-                HabitLogEntry(
-                    habitId = habitId,
-                    date = today.toString(),
-                    value = if (targetDone) completedValue else 0.0,
-                    status = if (targetDone) HabitStatus.COMPLETED else HabitStatus.SKIPPED
-                )
-            )
-            if (targetDone && !alreadyCompleted) {
-                runCatching { ep.grantXpUseCase().execute(habitId, XpActionType.HABIT_DONE) }
-            }
+        runWidgetToggle(context, refreshLive = { HabitsWidget().updateAll(context) }) {
+            ep.dayToggles().toggleHabit(today, habitId, targetDone)
         }
     }
 }
 
-/** Toggles a daily-dashboard task's done state and awards TASK_COMPLETED XP on first completion. */
+/**
+ * Toggles a daily-dashboard task's done state and awards TASK_DONE XP on first completion
+ * ([DayToggles.toggleTask], shared with the watch since v14, WO2).
+ */
 class TaskToggleCallback : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         if (VaultWriteGate.refuses()) return // a read-only device: the widget shows, it doesn't log
@@ -192,13 +198,8 @@ class TaskToggleCallback : ActionCallback {
         val targetDone = parameters[WidgetKeys.TASK_TARGET_DONE] ?: true
         val ep = WidgetLiveData.entryPoint(context)
         val today = LocalDate.now()
-        runWidgetAction(context, refreshLive = { TodayWidget().updateAll(context) }) {
-            val alreadyDone = ep.dailyDashboardRepository().getLiveTasks(today).firstOrNull().orEmpty()
-                .find { it.id == taskId }?.isDone == true
-            ep.dailyDashboardRepository().toggleTask(taskId, targetDone)
-            if (targetDone && !alreadyDone) {
-                runCatching { ep.grantXpUseCase().execute(taskId, XpActionType.TASK_DONE) }
-            }
+        runWidgetToggle(context, refreshLive = { TodayWidget().updateAll(context) }) {
+            ep.dayToggles().toggleTask(today, taskId, targetDone)
         }
     }
 }
