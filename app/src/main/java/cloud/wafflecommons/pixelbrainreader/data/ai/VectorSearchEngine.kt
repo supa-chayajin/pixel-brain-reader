@@ -41,14 +41,18 @@ data class SearchHit(
  *
  * Model: `paraphrase-multilingual-MiniLM-L12-v2` exported to TFLite by
  * `scripts/convert_minilm.py`, with mean-pooling + L2-normalize baked
- * into the graph. Fixed input shape (1, 256) int32 for both
- * `input_ids` and `attention_mask`; output is a single (1, 384) FloatArray
- * of unit-length values (cosine similarity == dot product).
+ * into the graph. Two int32 inputs, `input_ids` and `attention_mask`;
+ * output is a single (1, 384) FloatArray of unit-length values (cosine
+ * similarity == dot product). The inputs' shape signature is read once
+ * when the interpreter starts ([EncoderInput], 13.7): a variable-length
+ * model (`[1, -1]`) gets each passage at its real token length, resized
+ * only when the length changes; a fixed-length model (the `[1, 256]`
+ * export) is padded to its length as before.
  *
  * Tokenizer: HuggingFace's unified `tokenizer.json` format, consumed via
  * DJL's [HuggingFaceTokenizer] (Rust-backed via the `tokenizer-native`
- * Android AAR). Configured to pad+truncate to 256 tokens at the source,
- * so the TFLite buffers are always full-shape.
+ * Android AAR). Configured to pad+truncate to 256 tokens at the source:
+ * the cap for both kinds of model.
  *
  * Replaced the prior MediaPipe TextEmbedder + USE-Lite (100-dim,
  * English-only word-averaging) path which gave near-uniform cosine
@@ -66,7 +70,7 @@ class VectorSearchEngine @Inject constructor(
     /** Wipes the days' vectors with the notes' on an embedder change (13.6, SB4); deletes only. */
     private val dayVectorReset: dagger.Lazy<cloud.wafflecommons.pixelbrainreader.data.days.DayVectorReset>
 ) {
-    private data class Engine(
+    private class Engine(
         val interpreter: Interpreter,
         val tokenizer: HuggingFaceTokenizer,
         // Resolved at init by reading the TFLite graph's input tensor names.
@@ -76,7 +80,12 @@ class VectorSearchEngine @Inject constructor(
         // Resolving by NAME makes the engine robust to converter reorderings.
         val inputIdsIndex: Int,
         val attentionMaskIndex: Int,
-    )
+        /** Variable or fixed length, read from the inputs' shape signatures at init (13.7, SB1). */
+        val shape: EncoderInput.Shape,
+    ) {
+        /** The sequence length the tensors are allocated for. Read and written under the inference lock only. */
+        var allocatedLength: Int = EncoderInput.UNALLOCATED
+    }
 
     /** Parsed vectors, valid while the embeddings table keeps the same [signature]. */
     private class ChunkIndex(val signature: EmbeddingTableSignature, val chunks: List<IndexedChunk>)
@@ -245,6 +254,22 @@ class VectorSearchEngine @Inject constructor(
                 )
             }
 
+            // Variable or fixed length (13.7, SB1): a `[1, -1]` model gets each passage at its own
+            // length, a `[1, n]` model is padded to n as before.
+            val idsSignature = interpreter.getInputTensor(idsIdx).shapeSignature()
+            val maskSignature = interpreter.getInputTensor(maskIdx).shapeSignature()
+            val shape = EncoderInput.shapeOf(idsSignature, maskSignature)
+            if (shape == null) {
+                Log.e(
+                    "RAG_DEBUG",
+                    "TFLite inputs aren't one row of tokens alike: input_ids=${idsSignature.toList()} " +
+                        "attention_mask=${maskSignature.toList()}. Re-run scripts/convert_minilm.py."
+                )
+                interpreter.close()
+                return null
+            }
+            Log.i("RAG_DEBUG", "Sentence encoder: ${EncoderInput.describe(shape, MAX_SEQ_LEN)}")
+
             val tokenizer = try {
                 HuggingFaceTokenizer.builder()
                     .optTokenizerPath(tokFile.toPath())
@@ -263,7 +288,7 @@ class VectorSearchEngine @Inject constructor(
                 return null
             }
 
-            engine = Engine(interpreter, tokenizer, inputIdsIndex = idsIdx, attentionMaskIndex = maskIdx)
+            engine = Engine(interpreter, tokenizer, inputIdsIndex = idsIdx, attentionMaskIndex = maskIdx, shape = shape)
             Log.d(
                 "Cortex",
                 "Sentence encoder ready (mmap=true, " +
@@ -356,22 +381,30 @@ class VectorSearchEngine @Inject constructor(
 
     /**
      * Synchronous embed. Caller must already be off the main thread.
-     * `tokenizer` is configured with [optPadToMaxLength] + truncation so
-     * the ids/mask arrays from DJL are always exactly [MAX_SEQ_LEN] long;
-     * we still guard with `minOf` in case a tokenizer revision drops that
-     * invariant. Output is a unit-length vector (the TFLite graph ends in
-     * `tf.math.l2_normalize`, so cosine == dot product on these).
+     * `tokenizer` is configured with [optPadToMaxLength] + truncation, so
+     * DJL's ids/mask arrays are [MAX_SEQ_LEN] long; [EncoderInput.feed]
+     * keeps the real tokens for a variable-length model and pads to the
+     * window for a fixed one. Output is a unit-length vector (the TFLite
+     * graph ends in `tf.math.l2_normalize`, so cosine == dot product on these).
+     *
+     * A variable-length model is resized, and its tensors allocated, only when
+     * the length differs from the last run's. A passage with no token, or a
+     * failed resize or allocation, throws like a passage the model rejects:
+     * the indexer leaves it out, a search returns nothing, and the next
+     * passage resizes again.
      */
     private fun embedInternal(eng: Engine, text: String): FloatArray = inferenceLock.withLock {
-        val inputIds = Array(1) { IntArray(MAX_SEQ_LEN) { 1 } }
-        val attentionMask = Array(1) { IntArray(MAX_SEQ_LEN) }
         val encoding = eng.tokenizer.encode(text)
-        val srcIds = encoding.ids
-        val srcMask = encoding.attentionMask
-        val len = minOf(srcIds.size, MAX_SEQ_LEN)
-        for (i in 0 until len) {
-            inputIds[0][i] = srcIds[i].toInt()
-            attentionMask[0][i] = srcMask[i].toInt()
+        val feed = EncoderInput.feed(encoding.ids, encoding.attentionMask, eng.shape, MAX_SEQ_LEN)
+        require(feed.length > 0) { "The passage has no token" }
+        if (EncoderInput.needsResize(eng.shape, eng.allocatedLength, feed.length)) {
+            // Half-resized until the allocation succeeds: a failure leaves the next passage to start over.
+            eng.allocatedLength = EncoderInput.UNALLOCATED
+            val dims = intArrayOf(1, feed.length)
+            eng.interpreter.resizeInput(eng.inputIdsIndex, dims, true)
+            eng.interpreter.resizeInput(eng.attentionMaskIndex, dims, true)
+            eng.interpreter.allocateTensors()
+            eng.allocatedLength = feed.length
         }
 
         // Build the inputs array indexed by the model's ACTUAL tensor order
@@ -380,8 +413,8 @@ class VectorSearchEngine @Inject constructor(
         // emitted inputs alphabetically, collapsing every embedding to nearly
         // the same vector and turning RAG retrieval into DB-insertion order.
         val inputs = arrayOfNulls<Any>(2)
-        inputs[eng.inputIdsIndex] = inputIds
-        inputs[eng.attentionMaskIndex] = attentionMask
+        inputs[eng.inputIdsIndex] = arrayOf(feed.ids)
+        inputs[eng.attentionMaskIndex] = arrayOf(feed.mask)
 
         val output = Array(1) { FloatArray(EMBED_DIM) }
         eng.interpreter.runForMultipleInputsOutputs(
@@ -577,7 +610,10 @@ class VectorSearchEngine @Inject constructor(
         private const val MODEL_FILE = "sentences_encoder.tflite"
         private const val TOKENIZER_FILE = "tokenizer.json"
 
-        /** Must match the `MAX_SEQ_LEN` constant in `scripts/convert_minilm.py`. */
+        /**
+         * The tokenizer's cap, `MAX_SEQ_LEN` in `scripts/convert_minilm.py`: a variable-length model
+         * reads at most this many tokens, and the fixed-length export was this long.
+         */
         private const val MAX_SEQ_LEN = 256
 
         /** MiniLM-L12 hidden size; output of the L2-normalized mean-pool. */
