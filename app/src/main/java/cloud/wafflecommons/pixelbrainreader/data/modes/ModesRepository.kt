@@ -241,11 +241,13 @@ class ModesRepository @Inject constructor(
     }
 
     private fun compute(cfg: ModesConfig, ov: ModeOverride?, safe: Boolean): Visibility {
-        val resolved = ModeResolver.resolve(cfg, ov, LocalDateTime.now(), ZoneId.systemDefault())
+        val now = LocalDateTime.now()
+        val resolved = ModeResolver.resolve(cfg, ov, now, ZoneId.systemDefault())
         return Visibility(
             resolved.mode, resolved.source, safe, cfg.workFolders, resolved.leave, cfg.appearance(),
             withChild = resolved.withChild,
-            childLabel = cfg.custody.label,
+            // The children home now by name, or who isn't (13.7: several children).
+            childLabel = cfg.custody.labelAt(now, cfg.endTime()),
             personalProjects = cfg.personalProjects,
             hiddenTabs = ModeTabs.hiddenIn(cfg, resolved.mode),
             hiddenWidgets = ModeWidgets.hiddenIn(cfg, resolved.mode)

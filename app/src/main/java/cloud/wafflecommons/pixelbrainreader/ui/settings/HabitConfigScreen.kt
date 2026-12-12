@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -64,6 +65,7 @@ import cloud.wafflecommons.pixelbrainreader.data.modes.CustodySchedule
 import cloud.wafflecommons.pixelbrainreader.domain.lifeos.HabitScheduler
 import cloud.wafflecommons.pixelbrainreader.ui.components.ConnectedButtonRow
 import cloud.wafflecommons.pixelbrainreader.ui.components.ReadOnlyNotice
+import cloud.wafflecommons.pixelbrainreader.ui.components.connectedChoice
 import cloud.wafflecommons.pixelbrainreader.ui.components.connectedShapes
 import cloud.wafflecommons.pixelbrainreader.ui.components.segmentShape
 import cloud.wafflecommons.pixelbrainreader.ui.theme.LocalNavRail
@@ -75,7 +77,9 @@ import java.util.UUID
  * Settings › Life OS › Habits: the habits as a segmented list, each opening its editor; + adds one.
  * 13.4 (S-k): the Settings frame, "New habit" for a new one, Archive (it keeps the logs) only on an
  * existing one, the custody Days as a connected group and the automatic sources by name. A
- * read-only device lists the habits and edits none (12.15, S2).
+ * read-only device lists the habits and edits none (12.15, S2). 13.7: each one-of-several group is
+ * read by TalkBack as radio buttons (`connectedChoice` + `selectableGroup`), and the Days follow
+ * every child of the custody calendar.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -170,7 +174,7 @@ fun HabitConfigScreen(
 
 /** A habit's line in the list: its own description, then its schedule and, for an automatic one, its source. */
 private fun habitLine(habit: HabitConfig, custody: CustodySchedule): String {
-    val schedule = HabitScheduler.describe(habit, custody.label.takeIf { custody.isActive })
+    val schedule = HabitScheduler.describe(habit, custody)
     val source = habit.autoSource?.takeIf { it.isNotBlank() }?.let { " · " + HabitSources.label(it) }.orEmpty()
     return listOfNotNull(habit.description.trim().takeIf { it.isNotEmpty() }, schedule + source).joinToString("\n")
 }
@@ -200,8 +204,10 @@ fun HabitEditorForm(
     var scheduleMode by remember { mutableStateOf(initialHabit.scheduleMode.uppercase().ifBlank { "WEEKLY" }) }
     var intervalCount by remember { mutableStateOf(if (initialHabit.intervalCount > 0) initialHabit.intervalCount.toString() else "2") }
     var intervalUnit by remember { mutableStateOf(initialHabit.intervalUnit.uppercase().ifBlank { "DAY" }) }
-    // "" any day, or HabitScheduler.WITH_CHILD / WITHOUT_CHILD (the Modes custody calendar).
-    var custodyChoice by remember { mutableStateOf(initialHabit.custody.trim().uppercase()) }
+    // "" any day, HabitScheduler.WITH_CHILD / WITHOUT_CHILD, or a child's own "CHILD:<id>" (the Modes
+    // custody calendar). Kept as saved until the owner picks another: a choice this version can't
+    // show (a child that is gone) reads as any day and shows so, but stays as it was.
+    var custodyChoice by remember { mutableStateOf(initialHabit.custody.trim()) }
     // A HabitSources key; null: ticked by hand. A key this version doesn't know is kept as it is.
     var autoSource by remember { mutableStateOf(initialHabit.autoSource?.takeIf { it.isNotBlank() }) }
     val haptic = LocalHapticFeedback.current
@@ -236,12 +242,12 @@ fun HabitEditorForm(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Type", style = MaterialTheme.typography.bodyLarge)
             Spacer(Modifier.width(16.dp))
-            ConnectedButtonRow {
+            ConnectedButtonRow(modifier = Modifier.selectableGroup()) {
                 ToggleButton(
                     checked = type == HabitType.BOOLEAN,
                     onCheckedChange = { type = HabitType.BOOLEAN },
                     shapes = connectedShapes(0, 2),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).connectedChoice(type == HabitType.BOOLEAN)
                 ) {
                     Text("Checklist")
                 }
@@ -249,7 +255,7 @@ fun HabitEditorForm(
                     checked = type == HabitType.MEASURABLE,
                     onCheckedChange = { type = HabitType.MEASURABLE },
                     shapes = connectedShapes(1, 2),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).connectedChoice(type == HabitType.MEASURABLE)
                 ) {
                     Text("Target")
                 }
@@ -279,7 +285,7 @@ fun HabitEditorForm(
         Text("Schedule", style = MaterialTheme.typography.titleMedium)
         val days = listOf("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
 
-        ConnectedButtonRow(modifier = Modifier.fillMaxWidth()) {
+        ConnectedButtonRow(modifier = Modifier.fillMaxWidth().selectableGroup()) {
             val modes = listOf("WEEKLY" to "Weekly", "BIWEEKLY" to "2 wk", "INTERVAL" to "Interval")
             modes.forEachIndexed { index, (mode, lbl) ->
                 ToggleButton(
@@ -289,7 +295,7 @@ fun HabitEditorForm(
                         scheduleMode = mode
                     },
                     shapes = connectedShapes(index, modes.size),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).connectedChoice(scheduleMode == mode)
                 ) {
                     Text(lbl)
                 }
@@ -315,14 +321,14 @@ fun HabitEditorForm(
                         modifier = Modifier.width(110.dp),
                         singleLine = true
                     )
-                    ConnectedButtonRow {
+                    ConnectedButtonRow(modifier = Modifier.selectableGroup()) {
                         val units = listOf("DAY" to "days", "WEEK" to "wk", "MONTH" to "months")
                         units.forEachIndexed { index, (u, lbl) ->
                             ToggleButton(
                                 checked = intervalUnit == u,
                                 onCheckedChange = { intervalUnit = u },
                                 shapes = connectedShapes(index, units.size),
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f).connectedChoice(intervalUnit == u)
                             ) {
                                 Text(lbl)
                             }
@@ -371,27 +377,33 @@ fun HabitEditorForm(
             }
         }
 
-        // The custody calendar's days, on top of the schedule (only while the calendar is on): a connected group.
+        // The custody calendar's days, on top of the schedule (only while the calendar is on): one
+        // choice in connected rows of three at most — any day, with a child, without any, then one
+        // per child when there are several (13.7). The one selectable group holds every row.
         if (custody.isActive) {
             Text("Days", style = MaterialTheme.typography.titleMedium)
-            val choices = listOf(
-                "" to "Any day",
-                HabitScheduler.WITH_CHILD to "With ${custody.label}",
-                HabitScheduler.WITHOUT_CHILD to "Without ${custody.label}"
-            )
-            ConnectedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                choices.forEachIndexed { index, (choice, lbl) ->
-                    ToggleButton(
-                        checked = custodyChoice == choice,
-                        onCheckedChange = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            custodyChoice = choice
-                        },
-                        shapes = connectedShapes(index, choices.size),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(lbl, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val choices = HabitScheduler.daysChoices(custody)
+            val shown = HabitScheduler.shownDaysChoice(custodyChoice, custody)
+            Column(
+                modifier = Modifier.fillMaxWidth().selectableGroup(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                choices.chunked(DAYS_CHOICES_PER_ROW).forEach { group ->
+                    ConnectedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        group.forEachIndexed { index, (choice, lbl) ->
+                            ToggleButton(
+                                checked = shown == choice,
+                                onCheckedChange = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    custodyChoice = choice
+                                },
+                                shapes = connectedShapes(index, group.size),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                                modifier = Modifier.weight(1f).connectedChoice(shown == choice)
+                            ) {
+                                Text(lbl, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
                     }
                 }
             }
@@ -480,3 +492,6 @@ fun HabitEditorForm(
         }
     }
 }
+
+/** A phone's width holds three of the Days' choices side by side. */
+private const val DAYS_CHOICES_PER_ROW = 3

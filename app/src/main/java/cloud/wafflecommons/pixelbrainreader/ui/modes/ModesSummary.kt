@@ -1,6 +1,8 @@
 package cloud.wafflecommons.pixelbrainreader.ui.modes
 
 import cloud.wafflecommons.pixelbrainreader.data.modes.ContextMode
+import cloud.wafflecommons.pixelbrainreader.data.modes.CustodyChild
+import cloud.wafflecommons.pixelbrainreader.data.modes.CustodySchedule
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModeAppearance
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesConfig
 import java.time.DayOfWeek
@@ -35,7 +37,7 @@ object ModesSummary {
     /**
      * "Off" without a schedule, else its days and hours and the mode the rest of the time:
      * "Mon–Fri, 09:00–18:00, then Off". With the custody calendar on and two different modes, both:
-     * "…, then Off with <child>, Personal without".
+     * "…, then Off with <child>, Personal without" ("with a child" when there are several).
      */
     fun schedule(config: ModesConfig, appearance: ModeAppearance): String {
         if (!config.scheduleEnabled) return "Off"
@@ -52,20 +54,41 @@ object ModesSummary {
     }
 
     /**
-     * "Off" while the custody calendar is off; else its rhythm and this week: "Every other Friday ·
-     * with <label> this week", or "· say how this week goes" until the rhythm is set.
+     * "Off" while the custody calendar is off; else, for one child, its rhythm and now: "Every other
+     * Friday · with <label> this week" ("· say how this week goes" until the rhythm is set), or
+     * "2-2-3 · without <label> today"; for several, "2 children · with <A> today".
      */
     fun custody(config: ModesConfig, today: LocalDate): String {
         val custody = config.custody
         if (!custody.enabled) return "Off"
-        val day = custody.handoverDayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
-        val week = when {
-            !custody.isActive -> "say how this week goes"
-            custody.withChildOn(today) -> "with ${custody.label} this week"
-            else -> "without ${custody.label} this week"
-        }
-        return "Every other $day · $week"
+        val children = custody.children
+        children.singleOrNull()?.let { return child(it, today) }
+        if (children.isEmpty()) return "Add a child"
+        val count = "${children.size} children"
+        val active = custody.activeChildren
+        if (active.isEmpty()) return "$count · no rhythm set yet"
+        val home = active.filter { it.homeOn(today) }
+        return if (home.isEmpty()) "$count · none home today" else "$count · with ${CustodySchedule.names(home.map { it.label })} today"
     }
+
+    /** One child's rhythm and now: every other week by the week, any other rhythm by the day. */
+    private fun child(child: CustodyChild, today: LocalDate): String {
+        if (!child.isSet || child.isEveryOtherWeek) {
+            val day = child.handoverDayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
+            val week = when {
+                !child.isSet -> "say how this week goes"
+                child.homeOn(today) -> "with ${child.label} this week"
+                else -> "without ${child.label} this week"
+            }
+            return "Every other $day · $week"
+        }
+        val rhythm = child.preset?.label ?: rhythmOf(child.cycleDays)
+        val now = if (child.homeOn(today)) "with ${child.label} today" else "without ${child.label} today"
+        return "$rhythm · $now"
+    }
+
+    /** A rhythm of the owner's own: "A 10-day rhythm". */
+    fun rhythmOf(cycleDays: Int): String = "A $cycleDays-day rhythm"
 
     /** "2 leaves · 3 key dates", one of the two alone, or "Nothing planned". */
     fun dates(config: ModesConfig): String {

@@ -90,7 +90,7 @@ data class ModesConfig(
     val toolkitName: String = "",
     /** Shared custody: who is home outside work hours, and which days habits can follow. */
     val custody: CustodySchedule = CustodySchedule(),
-    /** Outside work hours with the child home (custody on); [outsideHoursMode] is the mode without. */
+    /** Outside work hours with a child home (custody on); [outsideHoursMode] is the mode without. */
     val withChildMode: ContextMode = ContextMode.OFF,
     /** The personal projects Perso shows (project roots); empty = every one of them. */
     val personalProjects: List<String> = emptyList(),
@@ -114,7 +114,7 @@ data class ModeOverride(val mode: ContextMode, val untilMillis: Long)
 /** Why the mode is what it is (shown under the mode chip). */
 enum class ModeSource { MANUAL, LEAVE, SCHEDULE, DEFAULT }
 
-/** [withChild]: whether the child is home (the custody calendar), null when it is off. */
+/** [withChild]: whether a child is home (the custody calendar), null when it is off. */
 data class ResolvedMode(val mode: ContextMode, val source: ModeSource, val leave: LeavePeriod? = null, val withChild: Boolean? = null)
 
 /**
@@ -128,9 +128,9 @@ data class Visibility(
     val workFolders: List<String> = emptyList(),
     val leave: LeavePeriod? = null,
     val appearance: ModeAppearance = ModeAppearance(),
-    /** The child is home (custody calendar), or null when it is off. */
+    /** A child is home (custody calendar), or null when it is off. */
     val withChild: Boolean? = null,
-    /** How the screens call the child ("With <label>"). */
+    /** Who the mode's line names after "with" or "without": the children home now, else [CustodySchedule.withoutLabel]. */
     val childLabel: String = CustodySchedule.DEFAULT_NAME,
     /** The project roots Perso shows; empty = every personal project. */
     val personalProjects: List<String> = emptyList(),
@@ -179,9 +179,15 @@ data class Visibility(
 /**
  * The mode rules: a manual choice beats a leave, which beats the schedule. With the custody calendar
  * on, outside work hours (and on leave) the mode follows who is home: [ModesConfig.withChildMode]
- * with the child, [ModesConfig.outsideHoursMode] without.
+ * while at least one child is, [ModesConfig.outsideHoursMode] without any.
  */
 object ModeResolver {
+
+    /**
+     * How far ahead the custody handovers are looked for: a whole cycle of the longest rhythm
+     * (28 days, 13.7) and its first day again. The work hours always come within the first week.
+     */
+    private const val HANDOVER_LOOKAHEAD_DAYS = 28L
 
     fun resolve(config: ModesConfig, override: ModeOverride?, now: LocalDateTime, zone: ZoneId): ResolvedMode {
         val leave = activeLeave(config, now.toLocalDate())
@@ -199,7 +205,10 @@ object ModeResolver {
         return ResolvedMode(mode, ModeSource.SCHEDULE, withChild = withChild)
     }
 
-    /** Whether the child is home at [moment], or null when the calendar is off. The handover happens at the workday's end. */
+    /**
+     * Whether a child is home at [moment], or null when the calendar is off. A handover happens at
+     * the child's handover time, the workday's end unless the owner set one.
+     */
     fun childHome(config: ModesConfig, moment: LocalDateTime): Boolean? =
         config.custody.takeIf { it.isActive }?.withChildAt(moment, config.endTime())
 
@@ -220,19 +229,19 @@ object ModeResolver {
 
     /**
      * The next moment the schedule changes the mode, or null without a schedule. A custody handover
-     * (the workday's end on its day) is one too, work day or not.
+     * (a day a child's night changes, at that child's handover time) is one too, work day or not.
      */
     fun nextBoundary(config: ModesConfig, now: LocalDateTime): LocalDateTime? {
         if (!config.scheduleEnabled) return null
-        val handoverDay = config.custody.takeIf { it.isActive }?.handoverDayOfWeek
-        for (offset in 0..7L) {
+        val custody = config.custody.takeIf { it.isActive }
+        for (offset in 0..HANDOVER_LOOKAHEAD_DAYS) {
             val day = now.toLocalDate().plusDays(offset)
             val moments = buildList {
                 if (DayOfWeek.from(day).value in config.workDays) {
                     add(day.atTime(config.startTime()))
                     add(day.atTime(config.endTime()))
                 }
-                if (day.dayOfWeek == handoverDay) add(day.atTime(config.endTime()))
+                custody?.handoversOn(day, config.endTime())?.let { addAll(it) }
             }
             moments.filter { it.isAfter(now) }.minOrNull()?.let { return it }
         }
@@ -249,7 +258,7 @@ object ModeResolver {
     /**
      * The next moment the mode may change on its own (13.6, WM2: the widgets look at the mode
      * again then): the schedule's next boundary, a manual choice's end, the first midnight ahead at
-     * which a leave or a custody exception (whole days, both) starts or ends, and, without a
+     * which a leave or a child's custody exception (whole days, both) starts or ends, and, without a
      * schedule, the next handover during a leave (the mode then follows who is home). Only moments
      * after [now]: never a job pinned at once again. Null when nothing ahead changes it.
      */
@@ -259,16 +268,19 @@ object ModeResolver {
         val candidates = buildList {
             nextBoundary(config, now)?.let(::add)
             override?.let { LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(it.untilMillis), zone) }?.let(::add)
-            val ranges = config.leavePeriods.map { it.start to it.end } + custody?.exceptions.orEmpty().map { it.start to it.end }
+            val exceptions = custody?.activeChildren.orEmpty().flatMap { it.exceptions }
+            val ranges = config.leavePeriods.map { it.start to it.end } + exceptions.map { it.start to it.end }
             ranges.flatMap { (start, end) -> dayEdges(start, end) }
                 .filter { it.isAfter(today) }
                 .minOrNull()
                 ?.let { add(it.atStartOfDay()) }
             if (!config.scheduleEnabled && custody != null) {
-                (0..7L).map { today.plusDays(it) }
-                    .filter { it.dayOfWeek == custody.handoverDayOfWeek && activeLeave(config, it) != null }
-                    .map { it.atTime(config.endTime()) }
-                    .firstOrNull { it.isAfter(now) }
+                // Day by day: the first day of leave with a handover still ahead, its earliest one.
+                (0..HANDOVER_LOOKAHEAD_DAYS).asSequence()
+                    .map { today.plusDays(it) }
+                    .filter { activeLeave(config, it) != null }
+                    .mapNotNull { day -> custody.handoversOn(day, config.endTime()).filter { it.isAfter(now) }.minOrNull() }
+                    .firstOrNull()
                     ?.let(::add)
             }
         }

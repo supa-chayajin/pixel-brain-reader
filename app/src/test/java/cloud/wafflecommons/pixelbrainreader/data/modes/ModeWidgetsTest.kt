@@ -111,8 +111,7 @@ class ModeWidgetsTest {
     fun `a custody exception's first day and the day after it are changes`() {
         val config = weekdays.copy(
             withChildMode = ContextMode.OFF,
-            custody = CustodySchedule(
-                enabled = true,
+            custody = CustodySchedule.everyOtherWeek(
                 arrival = "2026-11-27",
                 exceptions = listOf(CustodyException("2026-12-05", "2026-12-05", withChild = true))
             )
@@ -140,7 +139,7 @@ class ModeWidgetsTest {
             outsideHoursMode = ContextMode.PERSONAL,
             withChildMode = ContextMode.OFF,
             leavePeriods = listOf(LeavePeriod("2026-11-25", "2026-12-10")),
-            custody = CustodySchedule(enabled = true, arrival = "2026-11-27")
+            custody = CustodySchedule.everyOtherWeek(arrival = "2026-11-27")
         )
         val handover = LocalDateTime.of(2026, 12, 4, 18, 0)
         assertEquals(handover, ModeResolver.nextChange(onLeave, null, now, zone))

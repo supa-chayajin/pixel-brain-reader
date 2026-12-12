@@ -17,9 +17,11 @@ import java.time.temporal.ChronoUnit
  *  - INTERVAL: due once [HabitConfig.intervalCount] [HabitConfig.intervalUnit]s have elapsed
  *              since the last completion (like chores), regardless of weekday.
  *
- * On top of any mode, [HabitConfig.custody] keeps a habit to the days the child wakes up at home
- * ([WITH_CHILD]) or not ([WITHOUT_CHILD]), from the Modes custody calendar. With the calendar off
- * the choice is ignored, so a habit never vanishes because of it.
+ * On top of any mode, [HabitConfig.custody] keeps a habit to the days a child wakes up at home
+ * ([WITH_CHILD]), the days no child does ([WITHOUT_CHILD]), or one child's days (`CHILD:<id>`,
+ * 13.7), from the Modes custody calendar. With the calendar off the choice is ignored, so a habit
+ * never vanishes because of it; an unknown choice, or a child that is gone, reads as any day (and a
+ * 13.6 device reads `CHILD:<id>` as any day too: it knows WITH and WITHOUT only).
  */
 object HabitScheduler {
 
@@ -30,6 +32,18 @@ object HabitScheduler {
 
     const val WITH_CHILD = "WITH"
     const val WITHOUT_CHILD = "WITHOUT"
+    /** A habit kept to one child: `CHILD:<id>`, the child's neutral id (13.7, A12). */
+    const val CHILD_PREFIX = "CHILD:"
+
+    /** The choice that keeps a habit to the child [id]. */
+    fun childChoice(id: String): String = CHILD_PREFIX + id.trim().lowercase()
+
+    /** The child a `CHILD:<id>` choice names (any case), lowercased; null for any other choice. */
+    fun childIdOf(choice: String): String? {
+        val trimmed = choice.trim()
+        if (!trimmed.startsWith(CHILD_PREFIX, ignoreCase = true)) return null
+        return trimmed.substring(CHILD_PREFIX.length).trim().lowercase().takeIf { it.isNotEmpty() }
+    }
 
     fun dayKey(dow: DayOfWeek): String = WEEK_DAYS[dow.value - 1]
 
@@ -61,13 +75,48 @@ object HabitScheduler {
         onSchedule(scheduleMode, frequency, intervalCount, intervalUnit, date, lastCompleted) &&
             matchesCustody(custodyChoice, custody, date)
 
-    /** The habit's custody "Days" choice on [date]; any day passes while the calendar is off. */
+    /**
+     * The habit's custody "Days" choice on [date]; any day passes while the calendar is off. Read
+     * in any case (a 13.6 editor upper-cased the choice it saved).
+     */
     fun matchesCustody(choice: String, custody: CustodySchedule?, date: LocalDate): Boolean {
         if (custody == null || !custody.isActive) return true
+        childIdOf(choice)?.let { id -> return custody.childHomeOn(id, date) ?: true }
         return when (choice.trim().uppercase()) {
             WITH_CHILD -> custody.withChildOn(date)
             WITHOUT_CHILD -> !custody.withChildOn(date)
             else -> true
+        }
+    }
+
+    /**
+     * The habit editor's "Days" choices, as (choice, label): with one child, "Any day", "With
+     * <name>", "Without <name>"; with several, "Any day", "With a child", "Without any child", then
+     * one "With <name>" per child. Only the children whose rhythm is set count.
+     */
+    fun daysChoices(custody: CustodySchedule): List<Pair<String, String>> {
+        val children = custody.activeChildren
+        val general = listOf(
+            "" to "Any day",
+            WITH_CHILD to "With ${custody.label}",
+            WITHOUT_CHILD to "Without ${custody.withoutLabel}"
+        )
+        return if (children.size <= 1) general else general + children.map { childChoice(it.id) to "With ${it.label}" }
+    }
+
+    /**
+     * Which of [daysChoices] a saved [choice] shows as: WITH and WITHOUT in any case; a child's own
+     * choice (with one child, "With <name>"); "Any day" for anything else, which is how it reads.
+     */
+    fun shownDaysChoice(choice: String, custody: CustodySchedule): String {
+        val children = custody.activeChildren
+        childIdOf(choice)?.let { id ->
+            val child = children.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: return ""
+            return if (children.size == 1) WITH_CHILD else childChoice(child.id)
+        }
+        return when (val upper = choice.trim().uppercase()) {
+            WITH_CHILD, WITHOUT_CHILD -> upper
+            else -> ""
         }
     }
 
@@ -102,11 +151,20 @@ object HabitScheduler {
         }
     }
 
-    /** Human-readable summary of a habit's schedule, for cards/editor previews; [childLabel] names the custody days. */
-    fun describe(habit: HabitConfig, childLabel: String? = null): String = describeSchedule(habit) + when (habit.custody.trim().uppercase()) {
-        WITH_CHILD -> childLabel?.let { " · with $it" }.orEmpty()
-        WITHOUT_CHILD -> childLabel?.let { " · without $it" }.orEmpty()
-        else -> ""
+    /**
+     * Human-readable summary of a habit's schedule, for cards/editor previews; with the custody
+     * calendar on, its "Days" too (" · with <name>", " · without any child"…).
+     */
+    fun describe(habit: HabitConfig, custody: CustodySchedule? = null): String = describeSchedule(habit) + daysSuffix(habit.custody, custody)
+
+    private fun daysSuffix(choice: String, custody: CustodySchedule?): String {
+        if (custody == null || !custody.isActive) return ""
+        childIdOf(choice)?.let { id -> return custody.child(id)?.takeIf { it.isSet }?.let { " · with ${it.label}" }.orEmpty() }
+        return when (choice.trim().uppercase()) {
+            WITH_CHILD -> " · with ${custody.label}"
+            WITHOUT_CHILD -> " · without ${custody.withoutLabel}"
+            else -> ""
+        }
     }
 
     private fun describeSchedule(habit: HabitConfig): String = when (habit.scheduleMode.uppercase()) {

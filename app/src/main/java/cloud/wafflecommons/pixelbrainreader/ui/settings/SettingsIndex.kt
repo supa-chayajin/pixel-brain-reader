@@ -218,7 +218,7 @@ object SettingsIndex {
             "What {personal} mode shows on the Projects tab, Daily and the widget", title = "{personal} projects"
         ),
         leadsTo(SettingsPage.MODES, "modes.schedule", SettingsPage.MODES_SCHEDULE, "{work} mode in work hours, another mode the rest of the time"),
-        leadsTo(SettingsPage.MODES, "modes.custody", SettingsPage.MODES_CUSTODY, "Every other week, from one handover to the next"),
+        leadsTo(SettingsPage.MODES, "modes.custody", SettingsPage.MODES_CUSTODY, "Each child's rhythm, handover time and exceptions"),
         leadsTo(SettingsPage.MODES, "modes.dates", SettingsPage.MODES_DATES, "Days off, and the countdowns Daily shows")
     )
 

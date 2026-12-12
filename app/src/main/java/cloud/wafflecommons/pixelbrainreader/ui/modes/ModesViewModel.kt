@@ -4,7 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.modes.ContextMode
+import cloud.wafflecommons.pixelbrainreader.data.modes.CustodyChild
 import cloud.wafflecommons.pixelbrainreader.data.modes.CustodyException
+import cloud.wafflecommons.pixelbrainreader.data.modes.CustodyPreset
 import cloud.wafflecommons.pixelbrainreader.data.modes.KeyDate
 import cloud.wafflecommons.pixelbrainreader.data.modes.LeavePeriod
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModeAppearance
@@ -110,22 +112,39 @@ class ModesViewModel @Inject constructor(
 
     fun setWithChildMode(mode: ContextMode) = update { it.copy(withChildMode = mode) }
 
-    fun setCustodyEnabled(enabled: Boolean) = update { it.copy(custody = it.custody.copy(enabled = enabled)) }
+    /** The custody calendar's switch; turned on with no child yet, the calendar gets its first one. */
+    fun setCustodyEnabled(enabled: Boolean) = update { it.copy(custody = it.custody.switchedTo(enabled)) }
 
-    fun setChildName(name: String) = update { it.copy(custody = it.custody.copy(name = name.trim().take(ModeAppearance.MAX_LABEL))) }
+    /** A child of the calendar (13.7), named by the owner; its rhythm is set on its card. */
+    fun addChild(name: String) = update { cfg -> cfg.copy(custody = cfg.custody.withNewChild(name.trim().take(ModeAppearance.MAX_LABEL))) }
 
-    /** This week the child [arrives] on the handover day, or leaves on it: sets the rhythm. */
-    fun setCustodyThisWeek(arrives: Boolean) = update { it.copy(custody = it.custody.withThisWeek(LocalDate.now(), arrives)) }
+    /** Removes the child [id] (the last one stays: the switch turns the calendar off). */
+    fun removeChild(id: String) = update { cfg -> cfg.copy(custody = cfg.custody.withoutChild(id)) }
 
-    fun setHandoverDay(day: DayOfWeek) = update { it.copy(custody = it.custody.withHandoverDay(day)) }
+    fun setChildName(id: String, name: String) = updateChild(id) { it.copy(name = name.trim().take(ModeAppearance.MAX_LABEL)) }
 
-    fun addCustodyException(exception: CustodyException) = update { cfg ->
-        cfg.copy(custody = cfg.custody.copy(exceptions = (cfg.custody.exceptions + exception).sortedBy { it.start }))
-    }
+    /** Every other week: this week the child [arrives] on its handover day, or leaves on it. Sets the rhythm. */
+    fun setChildThisWeek(id: String, arrives: Boolean) = updateChild(id) { it.withThisWeek(LocalDate.now(), arrives) }
 
-    fun removeCustodyException(exception: CustodyException) = update { cfg ->
-        cfg.copy(custody = cfg.custody.copy(exceptions = cfg.custody.exceptions - exception))
-    }
+    fun setChildHandoverDay(id: String, day: DayOfWeek) = updateChild(id) { it.withHandoverDay(day) }
+
+    /** A preset from this week, that week "on"; the owner can change any night afterwards. */
+    fun setChildPreset(id: String, preset: CustodyPreset) = updateChild(id) { it.withPreset(preset, LocalDate.now()) }
+
+    /** The cycle's length, 7 to 28 days. */
+    fun setChildCycleDays(id: String, days: Int) = updateChild(id) { it.withCycleDays(days) }
+
+    /** The night of cycle day [index] at home or away (the value the page showed, never a flip of the file's). */
+    fun setChildNight(id: String, index: Int, home: Boolean) = updateChild(id) { it.withNight(index, home) }
+
+    fun setChildStart(id: String, date: LocalDate) = updateChild(id) { it.withStart(date) }
+
+    /** "HH:mm", or blank for the workday's end. */
+    fun setChildHandoverTime(id: String, time: String) = updateChild(id) { it.withHandoverTime(time) }
+
+    fun addCustodyException(id: String, exception: CustodyException) = updateChild(id) { it.withException(exception) }
+
+    fun removeCustodyException(id: String, exception: CustodyException) = updateChild(id) { it.withoutException(exception) }
 
     fun togglePersonalProject(root: String) = update { cfg ->
         val roots = if (root in cfg.personalProjects) cfg.personalProjects - root else cfg.personalProjects + root
@@ -156,4 +175,8 @@ class ModesViewModel @Inject constructor(
         if (VaultWriteGate.refuses()) return
         viewModelScope.launch { modesRepository.updateConfig(transform) }
     }
+
+    /** A change of one child, by its id: applied to the file on disk, so a child read from it is the one changed. */
+    private fun updateChild(id: String, transform: (CustodyChild) -> CustodyChild) =
+        update { cfg -> cfg.copy(custody = cfg.custody.updateChild(id, transform)) }
 }
