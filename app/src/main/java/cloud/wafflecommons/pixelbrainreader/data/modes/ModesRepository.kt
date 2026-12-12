@@ -69,7 +69,8 @@ class ModesRepository @Inject constructor(
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; prettyPrint = true }
     private val writeMutex = Mutex()
 
-    private val _config = MutableStateFlow(ModesConfig())
+    // Off's defaults (13.7, OH) hold on a device without the file too.
+    private val _config = MutableStateFlow(ModeDefaults.applied(ModesConfig()))
     val config: StateFlow<ModesConfig> = _config.asStateFlow()
 
     /** Whether [config] holds what this process read from (or wrote to) the vault, not the defaults. */
@@ -250,7 +251,8 @@ class ModesRepository @Inject constructor(
             childLabel = cfg.custody.labelAt(now, cfg.endTime()),
             personalProjects = cfg.personalProjects,
             hiddenTabs = ModeTabs.hiddenIn(cfg, resolved.mode),
-            hiddenWidgets = ModeWidgets.hiddenIn(cfg, resolved.mode)
+            hiddenWidgets = ModeWidgets.hiddenIn(cfg, resolved.mode),
+            hiddenBlocks = ModeBlocks.hiddenIn(cfg, resolved.mode)
         )
     }
 
@@ -263,7 +265,7 @@ class ModesRepository @Inject constructor(
     private suspend fun readFromDisk(): ModesConfig? {
         val raw = fileRepository.readFile(PATH) ?: return null
         return try {
-            json.decodeFromString(ModesConfig.serializer(), raw)
+            ModeDefaults.applied(json.decodeFromString(ModesConfig.serializer(), raw))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

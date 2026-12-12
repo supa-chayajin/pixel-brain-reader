@@ -164,6 +164,9 @@ enum class SettingsPage(
  * Permissions row uses its `AppPermission.key` as its anchor.
  */
 object SettingsAnchors {
+    /** 13.7 (OH): Settings › Daily screen, each block's modes and Focus's. */
+    const val BLOCKS_SHOWS_IN = "blocks_shows_in"
+    const val FOCUS_SHOWS_IN = "focus_shows_in"
     const val CHECK_IN = "check_in"
     const val WATCH_MOOD = "watch_mood"
     const val VAULT_REMINDER = "vault_reminder"

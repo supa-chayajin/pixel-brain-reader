@@ -202,6 +202,12 @@ object SettingsIndex {
         on(SettingsPage.REMINDERS, "reminders.still_playing", "Still playing?", "The question three hours into a game session, and the modes it shows in", Icons.Rounded.SportsEsports, SettingsAnchors.STILL_PLAYING)
     )
 
+    /** Settings › Daily screen (13.7, OH): the modes each block and Focus show in. */
+    private val DAILY_SCREEN: List<SettingsEntry> = listOf(
+        on(SettingsPage.DAILY_LAYOUT, "daily_screen.shows_in", "Daily blocks per mode", "Which of {work}, {personal} and {off} each Daily block shows in", Icons.Rounded.Layers, SettingsAnchors.BLOCKS_SHOWS_IN),
+        on(SettingsPage.DAILY_LAYOUT, "daily_screen.focus", "Focus per mode", "Which of {work}, {personal} and {off} offer a focus session", Icons.Rounded.Timer, SettingsAnchors.FOCUS_SHOWS_IN)
+    )
+
     private val NAVIGATION: List<SettingsEntry> = listOf(
         on(SettingsPage.NAVIGATION, "navigation.order", "Tab order", "Drag the tabs into place; a phone's bar shows the first four", Icons.Rounded.SwapVert, SettingsAnchors.TAB_ORDER),
         on(SettingsPage.NAVIGATION, "navigation.shows_in", "Tabs per mode", "Which of {work}, {personal} and {off} each tab shows in", Icons.Rounded.Layers, SettingsAnchors.SHOWS_IN),
@@ -301,7 +307,7 @@ object SettingsIndex {
 
     /** §5.3's table, in its order: the home's rows, then each page's. */
     val ENTRIES: List<SettingsEntry> =
-        HOME + REMINDERS + NAVIGATION + MODES_HUB + MOODS + RPG + HEALTH + GAMES + NANO + KNOWLEDGE + PRIVATE_JOURNAL +
+        HOME + REMINDERS + NAVIGATION + DAILY_SCREEN + MODES_HUB + MOODS + RPG + HEALTH + GAMES + NANO + KNOWLEDGE + PRIVATE_JOURNAL +
             permissionEntries() + REPAIR + DEVICE_PAGE
 
     /** The home: each topic in order with its rows ([SettingsEntry.onHome] entries shown in [context]). */

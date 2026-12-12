@@ -28,6 +28,8 @@ class ReadOnlyScreensGuardTest {
         // 13.4: the Modes hub's short pages, Navigation (the tabs each mode shows), Repair (write back)
         "ui/modes/ModesPages.kt",
         "ui/settings/NavigationSettingsScreen.kt",
+        // 13.7 (OH): Daily screen's modes per block and for Focus (the order stays this device's)
+        "ui/settings/DailyLayoutScreen.kt",
         "ui/settings/RepairScreen.kt",
         // 13.6 (WM4): Changed files' Push now commits and pushes
         "ui/settings/ChangedFilesScreen.kt",

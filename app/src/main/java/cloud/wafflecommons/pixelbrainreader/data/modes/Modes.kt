@@ -97,7 +97,11 @@ data class ModesConfig(
     /** The tabs each mode hides (E1, 12.21): [ModeTabs] keys. */
     val hiddenTabs: Map<ContextMode, List<String>> = emptyMap(),
     /** The widgets each mode hides (13.6, WM2): [ModeWidgets] keys. */
-    val hiddenWidgets: Map<ContextMode, List<String>> = emptyMap()
+    val hiddenWidgets: Map<ContextMode, List<String>> = emptyMap(),
+    /** The Daily blocks and Focus each mode hides (13.7, OH): [ModeBlocks] keys. */
+    val hiddenBlocks: Map<ContextMode, List<String>> = emptyMap(),
+    /** The [ModeDefaults] this file has had: 0 = none yet, applied each time it is read until it is written. */
+    val modeDefaults: Int = 0
 ) {
     fun appearance(): ModeAppearance = ModeAppearance(modeStyles, toolkitName)
 
@@ -137,7 +141,9 @@ data class Visibility(
     /** The tabs this mode hides (E1): [ModeTabs] keys. */
     val hiddenTabs: Set<String> = emptySet(),
     /** The widgets this mode hides (13.6, WM2): [ModeWidgets] keys. */
-    val hiddenWidgets: Set<String> = emptySet()
+    val hiddenWidgets: Set<String> = emptySet(),
+    /** The Daily blocks and Focus this mode hides (13.7, OH): [ModeBlocks] keys. */
+    val hiddenBlocks: Set<String> = emptySet()
 ) {
     fun label(mode: ContextMode = this.mode): String = appearance.label(mode)
     /** The user's name for Work mode, for "hidden outside … mode" hints. */

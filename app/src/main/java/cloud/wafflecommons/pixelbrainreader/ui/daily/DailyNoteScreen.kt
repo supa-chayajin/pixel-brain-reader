@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.toArgb
 import cloud.wafflecommons.pixelbrainreader.data.local.entity.ScratchNoteEntity
 import cloud.wafflecommons.pixelbrainreader.data.sync.SyncState
 import cloud.wafflecommons.pixelbrainreader.data.model.DailySection
+import cloud.wafflecommons.pixelbrainreader.data.modes.ModeBlocks
 import cloud.wafflecommons.pixelbrainreader.data.watch.DailyFeeds
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -166,10 +167,12 @@ fun DailyNoteScreen(
     // starts showing, so a folded block never loads the model.
     val daysLikeState by daysLikeViewModel.days.collectAsStateWithLifecycle()
     val daysLikeToday by daysLikeViewModel.today.collectAsStateWithLifecycle()
-    val daysLikeOffered = !VaultWriteGate.readOnly && state.date == daysLikeToday
+    val visibility by modesViewModel.visibility.collectAsStateWithLifecycle()
+    // 13.7 (OH, the owner's A9): a block the mode hides shows neither on screen nor in "More today".
+    val modeShows = { section: DailySection -> section.key !in visibility.hiddenBlocks }
+    val daysLikeOffered = !VaultWriteGate.readOnly && state.date == daysLikeToday && modeShows(DailySection.DAYS_LIKE)
     val daysLikeShowing = daysLikeOffered && (DailySection.DAYS_LIKE in shownSections || moreExpanded)
     LaunchedEffect(daysLikeShowing) { daysLikeViewModel.setShown(daysLikeShowing) }
-    val visibility by modesViewModel.visibility.collectAsStateWithLifecycle()
     // Rows built under another screen-share safe than the current one never show, not even a frame.
     val daysLike = daysLikeState?.takeIf { it.today == state.date && it.moodHidden == visibility.hideHealth }
     val countdowns by modesViewModel.countdowns.collectAsStateWithLifecycle()
@@ -336,7 +339,9 @@ fun DailyNoteScreen(
             )
         },
         floatingActionButton = {
-            val fabItems = listOf(
+            // 13.7 (OH): Focus in the modes that show it, and while a session runs (to stop it).
+            val focusOffered = ModeBlocks.FOCUS !in visibility.hiddenBlocks || focusSession != null
+            val fabItems = listOfNotNull(
                 FabActionItem(icon = Icons.Rounded.Mic, label = "Voice note") {
                     fabExpanded = false
                     dictation.start()
@@ -357,9 +362,13 @@ fun DailyNoteScreen(
                     fabExpanded = false
                     showQuickCaptureSheet = true
                 },
-                FabActionItem(icon = Icons.Rounded.Timer, label = "Focus") {
-                    fabExpanded = false
-                    showFocusDialog = true
+                if (focusOffered) {
+                    FabActionItem(icon = Icons.Rounded.Timer, label = "Focus") {
+                        fabExpanded = false
+                        showFocusDialog = true
+                    }
+                } else {
+                    null
                 }
             )
 
@@ -775,8 +784,8 @@ fun DailyNoteScreen(
                             }
                         }
                     }
-                    val shownGroup = sectionOrder.filter { it in shownSections }
-                    val foldGroup = sectionOrder.filter { it !in shownSections }
+                    val shownGroup = sectionOrder.filter { it in shownSections && modeShows(it) }
+                    val foldGroup = sectionOrder.filter { it !in shownSections && modeShows(it) }
                     renderGroup(shownGroup)
                     // Days like this computes only once the fold opens: until then the fold names it.
                     if (foldGroup.any { hasContent(it) || (it == DailySection.DAYS_LIKE && daysLikeOffered) }) {
