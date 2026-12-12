@@ -25,6 +25,8 @@ watch's Mood tile.
   - Shown from 08:00 and taken away at 22:00. Each check-in posts it again, quietly, wherever the
     check-in came from.
   - Off by default: Settings › Reminders › Watch mood card holds both times and Shows in.
+  - Swiped away, it stays away until a check-in made elsewhere, the next morning or a settings
+    change. A face waiting on it is logged first. It comes and goes as the mode changes.
   - The phone shows the same card. Nothing is posted on a read-only device.
 - **New game (NG):** the Games tab's + asks a title, a kind (Other by default) and Backlog, Next or
   Playing. It writes the page from the kind's template (in `99_System/Templates`, else Other's, else
@@ -42,8 +44,9 @@ watch's Mood tile.
   - A child is home when any child's rhythm says so. The modes switch at each child's handover time.
   - A habit can follow one child only. Children have neutral ids, so a habit kept to a child says
     nothing about who it is.
-  - A 13.6 device still reads an every-other-week calendar from the first child. Any other rhythm
-    reads there as not set yet, never in the wrong weeks.
+  - A 13.6 device reads the first child only: an every-other-week rhythm as before, with the
+    handover at the workday's end. Any other rhythm reads there as not set yet, never in the wrong
+    weeks.
 - **Shows in for each Daily block and for Focus (OH):** in Settings › Daily screen.
   - A block hidden in the current mode leaves Daily, wherever it sits.
   - Focus hidden in the current mode leaves the + menu, and the tile says "Not in <mode>". A running
