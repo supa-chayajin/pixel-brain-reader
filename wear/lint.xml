@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<lint>
+    <!-- Dependency-update advisories: the watch's stack is pinned on purpose (the owner's Q20: Wear
+         Compose 1.7.2 on Compose 1.10.6, the newest that fits AGP 9.2.1). Bumps are decisions. -->
+    <issue id="GradleDependency" severity="informational" />
+    <issue id="NewerVersionAvailable" severity="informational" />
+    <issue id="AndroidGradlePluginVersion" severity="informational" />
+    <issue id="SimilarGradleDependency" severity="informational" />
+
+    <!-- targetSdk 36 with compileSdk 37, as the phone (the owner's Q27). -->
+    <issue id="OldTargetApi" severity="informational" />
+</lint>

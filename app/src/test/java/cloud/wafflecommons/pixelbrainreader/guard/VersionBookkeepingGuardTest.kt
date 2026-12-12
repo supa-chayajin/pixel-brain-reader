@@ -7,7 +7,8 @@ import java.io.File
 
 /**
  * Settled decision #10: every version ships its CHANGELOG section. A bump without its section (or a
- * section added under an older version) fails the build instead of reaching a release.
+ * section added under an older version) fails the build instead of reaching a release. The watch app
+ * (v14, `:wear`) carries the phone's version: a bump that forgets it fails too.
  */
 class VersionBookkeepingGuardTest {
 
@@ -17,6 +18,13 @@ class VersionBookkeepingGuardTest {
 
     private val buildFile = firstExisting("build.gradle.kts", "app/build.gradle.kts")
     private val changelog = firstExisting("../CHANGELOG.md", "CHANGELOG.md")
+    private val wearBuildFile = firstExisting("../wear/build.gradle.kts", "wear/build.gradle.kts")
+
+    private fun versionCodeOf(file: File): String =
+        Regex("""versionCode\s*=\s*(\d+)""").find(file.readText())?.groupValues?.get(1) ?: error("no versionCode in ${file.path}")
+
+    private fun versionNameOf(file: File): String? =
+        Regex("""versionName\s*=\s*"([^"]+)"""").find(file.readText())?.groupValues?.get(1)
 
     private val versionName: String =
         Regex("""versionName\s*=\s*"([^"]+)"""").find(buildFile.readText())?.groupValues?.get(1)
@@ -33,5 +41,11 @@ class VersionBookkeepingGuardTest {
     @Test
     fun `the newest CHANGELOG section is the app's version`() {
         assertEquals(versionName, sections.firstOrNull())
+    }
+
+    @Test
+    fun `the watch app carries the phone's version`() {
+        assertEquals(versionName, versionNameOf(wearBuildFile))
+        assertEquals(versionCodeOf(buildFile), versionCodeOf(wearBuildFile))
     }
 }

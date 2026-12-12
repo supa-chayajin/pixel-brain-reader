@@ -21,3 +21,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "Pixel Brain Reader"
 include(":app")
+// The watch companion (v14, WO1).
+include(":wear")
