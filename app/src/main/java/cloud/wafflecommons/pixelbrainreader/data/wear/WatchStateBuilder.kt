@@ -1,0 +1,319 @@
+package cloud.wafflecommons.pixelbrainreader.data.wear
+
+import cloud.wafflecommons.pixelbrainreader.bridge.BridgeText
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchActions
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchCheckIn
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchFocus
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchGame
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchHabit
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchHabits
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchLimits
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchMeeting
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchModeKeys
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchModeStyle
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchModes
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchMood
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchMoodToday
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchNextAction
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchQuadrant
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchSessions
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchState
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchTask
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchTasks
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchVitals
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchWord
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchWork
+import cloud.wafflecommons.pixelbrainreader.data.focus.FocusSession
+import cloud.wafflecommons.pixelbrainreader.data.games.GameSessionGuard
+import cloud.wafflecommons.pixelbrainreader.data.games.RunningGame
+import cloud.wafflecommons.pixelbrainreader.data.games.SessionCheck
+import cloud.wafflecommons.pixelbrainreader.data.health.DailyHealthMetrics
+import cloud.wafflecommons.pixelbrainreader.data.local.entity.DailyTaskEntity
+import cloud.wafflecommons.pixelbrainreader.data.local.entity.TimelineEntryEntity
+import cloud.wafflecommons.pixelbrainreader.data.meetings.MeetingPrep
+import cloud.wafflecommons.pixelbrainreader.data.model.HabitConfig
+import cloud.wafflecommons.pixelbrainreader.data.model.HabitLogEntry
+import cloud.wafflecommons.pixelbrainreader.data.model.HabitStatus
+import cloud.wafflecommons.pixelbrainreader.data.model.HabitType
+import cloud.wafflecommons.pixelbrainreader.data.modes.ContextMode
+import cloud.wafflecommons.pixelbrainreader.data.modes.CustodySchedule
+import cloud.wafflecommons.pixelbrainreader.data.modes.ModeBlocks
+import cloud.wafflecommons.pixelbrainreader.data.modes.Visibility
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodFeelings
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodMeter
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodQuadrant
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodRows
+import cloud.wafflecommons.pixelbrainreader.data.repository.MoodEntry
+import cloud.wafflecommons.pixelbrainreader.domain.lifeos.HabitScheduler
+import java.time.LocalDate
+import java.time.ZoneId
+
+/** The three modes under the bridge's keys ([WatchModeKeys]). */
+object WearModes {
+    fun keyOf(mode: ContextMode): String = when (mode) {
+        ContextMode.WORK -> WatchModeKeys.WORK
+        ContextMode.PERSONAL -> WatchModeKeys.PERSONAL
+        ContextMode.OFF -> WatchModeKeys.OFF
+    }
+
+    fun modeOf(key: String?): ContextMode? = when (key) {
+        WatchModeKeys.WORK -> ContextMode.WORK
+        WatchModeKeys.PERSONAL -> ContextMode.PERSONAL
+        WatchModeKeys.OFF -> ContextMode.OFF
+        else -> null
+    }
+}
+
+/** One of today's scheduled habits, as the Habits widget lists it. */
+data class WatchHabitRow(val id: String, val title: String, val done: Boolean, val automatic: Boolean)
+
+/** What the mood part is made of: the device's faces and words, the tag book and its uses, today's check-ins. */
+data class WatchMoodInputs(
+    val faces: List<String> = emptyList(),
+    val words: List<String> = emptyList(),
+    /** The tag book's tags, in its order. */
+    val tags: List<String> = emptyList(),
+    /** Each tag's check-ins ever (`MoodTagUsage.byTag`). */
+    val tagUses: Map<String, Int> = emptyMap(),
+    val today: List<MoodEntry> = emptyList()
+)
+
+/** The sessions: the running focus and game ones, the game's title, "Still playing?", the game a start begins. */
+data class WatchSessionInputs(
+    val focus: FocusSession? = null,
+    val game: RunningGame? = null,
+    val gameTitle: String? = null,
+    val check: SessionCheck? = null,
+    val nextGame: String? = null
+)
+
+/** The Work glances' sources: today's timeline and the top project's next action (its name and line). */
+data class WatchWorkInputs(
+    val timeline: List<TimelineEntryEntity> = emptyList(),
+    val project: String? = null,
+    val nextAction: String? = null
+)
+
+/** The vitals' sources: today's metrics as the vault holds them, a sleep habit's minutes, last night's verdict. */
+data class WatchHealthInputs(
+    val metrics: DailyHealthMetrics? = null,
+    val sleepFromHabit: Long? = null,
+    val recovery: String? = null
+)
+
+/** What the phone knows at one moment ([WatchStateSource]); [WatchStateBuilder] turns it into the watch's state. */
+data class WatchStateInputs(
+    val day: LocalDate,
+    val now: Long,
+    val zone: ZoneId,
+    val readOnly: Boolean,
+    val visibility: Visibility,
+    /** When the mode changes next on its own (`ModesRepository.nextChangeMillis`); null when nothing is due. */
+    val modeUntil: Long? = null,
+    /** Today's board, in its order (open ones first, by time). */
+    val tasks: List<DailyTaskEntity> = emptyList(),
+    /** Today's scheduled habits, in the owner's order ([WatchStateBuilder.habitRows]). */
+    val habits: List<WatchHabitRow> = emptyList(),
+    val mood: WatchMoodInputs = WatchMoodInputs(),
+    val sessions: WatchSessionInputs = WatchSessionInputs(),
+    /** Read only while the Work glances can show; null otherwise, or when it couldn't be read. */
+    val work: WatchWorkInputs? = null,
+    /** Read only while health can show; null otherwise, or when it couldn't be read. */
+    val health: WatchHealthInputs? = null
+)
+
+/**
+ * The watch's state (v14, WO2), pure: what the phone reads, cut to what the watch shows, under
+ * RFC-010 §4's privacy rules. Never the private journal, People, a note's content, a check-in's
+ * note or the child's name; the Work glances in Work mode only (never under screen-share safe); the
+ * vitals and today's check-ins never under screen-share safe. Each list capped ([WatchLimits]), each
+ * text on one line.
+ */
+object WatchStateBuilder {
+
+    /** The state, stamped 0: the publisher stamps the moment it sends it. */
+    fun build(inputs: WatchStateInputs): WatchState {
+        val visibility = inputs.visibility
+        return WatchState(
+            publishedAt = 0L,
+            day = inputs.day.toString(),
+            readOnly = inputs.readOnly,
+            mode = modes(visibility, inputs.modeUntil),
+            tasks = tasks(inputs.tasks),
+            habits = habits(inputs.habits),
+            mood = mood(inputs.mood, hideToday = visibility.hideHealth),
+            sessions = sessions(inputs.sessions, visibility),
+            work = if (visibility.workContextHidden) null else work(inputs.work ?: WatchWorkInputs(), inputs.day, inputs.zone, inputs.now),
+            vitals = if (visibility.hideHealth) null else vitals(inputs.health ?: WatchHealthInputs())
+        )
+    }
+
+    /**
+     * Today's scheduled habits as the Habits widget reads them: not archived, in the owner's order,
+     * scheduled on [day] ([HabitScheduler], the last completion from this year's and last year's logs),
+     * done by [completion] (`HabitRepository.calculateCompletion`), automatic when Health Connect fills it.
+     */
+    fun habitRows(
+        configs: List<HabitConfig>,
+        logs: Map<String, List<HabitLogEntry>>,
+        previousYear: Map<String, List<HabitLogEntry>>,
+        custody: CustodySchedule?,
+        day: LocalDate,
+        completion: (value: Double, target: Double, type: HabitType) -> Boolean
+    ): List<WatchHabitRow> {
+        val dayKey = day.toString()
+        return configs.filter { !it.archived }.sortedBy { it.sortOrder }.mapNotNull { habit ->
+            val ownLogs = logs[habit.id].orEmpty()
+            val lastCompleted = (ownLogs + previousYear[habit.id].orEmpty()).asSequence()
+                .filter { it.status == HabitStatus.COMPLETED }
+                .mapNotNull { dateOf(it.date) }
+                .maxOrNull()
+            if (!HabitScheduler.isScheduledOn(habit, day, lastCompleted, custody)) return@mapNotNull null
+            val todayLog = ownLogs.find { it.date == dayKey }
+            WatchHabitRow(
+                id = habit.id,
+                title = habit.title,
+                done = todayLog != null && completion(todayLog.value, habit.targetValue, habit.type),
+                automatic = !habit.autoSource.isNullOrBlank()
+            )
+        }
+    }
+
+    /**
+     * Today's sleep from a habit named "sleep" or "sommeil" (its value in hours), as the Health widget
+     * reads it before the metrics; null without one.
+     */
+    fun sleepFromHabit(logs: Map<String, List<HabitLogEntry>>, day: LocalDate): Long? {
+        val dayKey = day.toString()
+        return logs.filterKeys { it.equals("sleep", ignoreCase = true) || it.equals("sommeil", ignoreCase = true) }
+            .values.flatten()
+            .find { it.date == dayKey && it.value > 0 }
+            ?.let { (it.value * MINUTES_PER_HOUR).toLong() }
+    }
+
+    /** The [WatchLimits.TAGS] most used tags, most used first, a tie A to Z, as 13.7's watch card offered them. */
+    fun topTags(tags: List<String>, uses: Map<String, Int>): List<String> =
+        tags.distinct()
+            .sortedWith(compareByDescending<String> { uses[it] ?: 0 }.thenBy { it.lowercase() })
+            .take(WatchLimits.TAGS)
+
+    private fun modes(visibility: Visibility, until: Long?) = WatchModes(
+        current = WearModes.keyOf(visibility.mode),
+        styles = WatchModeKeys.CYCLE.mapNotNull { key ->
+            val mode = WearModes.modeOf(key) ?: return@mapNotNull null
+            WatchModeStyle(key, BridgeText.line(visibility.appearance.label(mode)), visibility.appearance.iconKey(mode))
+        },
+        screenShareSafe = visibility.screenShareSafe,
+        until = until
+    )
+
+    private fun tasks(tasks: List<DailyTaskEntity>): WatchTasks {
+        val items = tasks.filter { isRef(it.id) }
+            // Stable: the board's order (by time, then priority) within the open ones and the done ones.
+            .sortedBy { it.isDone }
+            .take(WatchLimits.TASKS)
+            .map { task ->
+                WatchTask(
+                    id = task.id,
+                    label = BridgeText.line(task.label),
+                    time = task.scheduledTime?.let { BridgeText.line(it, TIME_LENGTH) }?.takeIf { it.isNotEmpty() },
+                    done = task.isDone
+                )
+            }
+        return WatchTasks(open = tasks.count { !it.isDone }, done = tasks.count { it.isDone }, items = items)
+    }
+
+    private fun habits(rows: List<WatchHabitRow>) = WatchHabits(
+        done = rows.count { it.done },
+        total = rows.size,
+        items = rows.filter { isRef(it.id) }.take(WatchLimits.HABITS).map {
+            WatchHabit(it.id, BridgeText.line(it.title), done = it.done, automatic = it.automatic)
+        }
+    )
+
+    private fun mood(inputs: WatchMoodInputs, hideToday: Boolean) = WatchMood(
+        faces = inputs.faces,
+        words = inputs.words.map { BridgeText.line(it) },
+        tags = topTags(inputs.tags, inputs.tagUses).map { BridgeText.line(it) },
+        meter = MoodQuadrant.entries.map { quadrant ->
+            WatchQuadrant(
+                key = quadrant.key,
+                label = MoodFeelings.label(quadrant),
+                words = MoodFeelings.of(quadrant).map { WatchWord(it.key, it.label) }
+            )
+        },
+        today = if (hideToday) null else today(inputs.today, inputs.faces)
+    )
+
+    /** How many check-ins today and the latest (by time, then its place in the day): never its note, tags or words. */
+    private fun today(entries: List<MoodEntry>, faces: List<String>): WatchMoodToday {
+        val last = entries.maxWithOrNull(compareBy<MoodEntry>({ MoodRows.normalizedTime(it.time) }, { it.position }))
+        return WatchMoodToday(
+            count = entries.size,
+            last = last?.let { entry ->
+                WatchCheckIn(
+                    time = MoodRows.normalizedTime(entry.time),
+                    score = entry.score,
+                    face = faces.getOrNull(entry.score - 1).orEmpty(),
+                    quadrant = MoodMeter.quadrantOf(entry)?.key
+                )
+            }
+        )
+    }
+
+    private fun sessions(inputs: WatchSessionInputs, visibility: Visibility) = WatchSessions(
+        focus = inputs.focus?.let { WatchFocus(it.startMillis, it.minutes) },
+        game = inputs.game?.let { game ->
+            // "Still playing?" asked about this session (as the Now playing widget reads it).
+            val askedAt = inputs.check?.takeIf { it.sessionStart == game.startMillis }?.askedAt
+            WatchGame(
+                startedAt = game.startMillis,
+                title = BridgeText.line(inputs.gameTitle ?: titleOf(game.page)),
+                askedAt = askedAt,
+                answerBy = askedAt?.plus(GameSessionGuard.ANSWER_MS)
+            )
+        },
+        focusMinutes = FocusSession.DURATIONS,
+        focusOffered = ModeBlocks.FOCUS !in visibility.hiddenBlocks,
+        nextGame = inputs.nextGame?.let { BridgeText.line(it) }?.takeIf { it.isNotEmpty() }
+    )
+
+    /** Today's meetings (calendar entries) still to come, the next first, and the top project's next action. */
+    private fun work(inputs: WatchWorkInputs, day: LocalDate, zone: ZoneId, now: Long): WatchWork {
+        val meetings = inputs.timeline.asSequence()
+            .filter { it.googleEventId != null && it.date == day }
+            .map { it to day.atTime(it.time).atZone(zone).toInstant().toEpochMilli() }
+            .filter { (_, startsAt) -> startsAt > now }
+            .sortedBy { (_, startsAt) -> startsAt }
+            .take(WatchLimits.MEETINGS)
+            .map { (entry, startsAt) -> WatchMeeting(startsAt, BridgeText.line(MeetingPrep.topic(entry.content))) }
+            .toList()
+        val project = inputs.project?.let { BridgeText.line(it) }.orEmpty()
+        val action = inputs.nextAction?.let { BridgeText.line(it) }.orEmpty()
+        val next = if (project.isNotEmpty() && action.isNotEmpty()) WatchNextAction(project, action) else null
+        return WatchWork(meetings = meetings, next = next)
+    }
+
+    private fun vitals(inputs: WatchHealthInputs): WatchVitals {
+        val sleep = inputs.sleepFromHabit?.takeIf { it > 0 } ?: inputs.metrics?.sleepDurationMinutes?.takeIf { it > 0 }
+        return WatchVitals(
+            sleepMinutes = sleep?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt(),
+            steps = inputs.metrics?.steps?.coerceIn(0L, Int.MAX_VALUE.toLong())?.toInt(),
+            recovery = inputs.recovery?.let { BridgeText.line(it) }?.takeIf { it.isNotEmpty() }
+        )
+    }
+
+    /** A game page's file name, when its title can't be read: "Games/A game/A game.md" → "A game". */
+    private fun titleOf(page: String): String = page.substringAfterLast('/').removeSuffix(".md")
+
+    private fun isRef(id: String): Boolean = id.isNotBlank() && id.length <= WatchActions.MAX_REF
+
+    private fun dateOf(text: String): LocalDate? = try {
+        LocalDate.parse(text)
+    } catch (e: java.time.format.DateTimeParseException) {
+        null
+    }
+
+    private const val MINUTES_PER_HOUR = 60
+    private const val TIME_LENGTH = 8
+}

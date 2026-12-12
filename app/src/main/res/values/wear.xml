@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v14 (WO2): what this app offers the paired watch's Data Layer, found by name (BridgeCapabilities).
+     Read by Play services, never by the code: kept through resource shrinking by res/raw/pbr_phone_keep.xml. -->
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Read by Play services alone, so lint sees no use of it. -->
+    <string-array name="android_wear_capabilities" translatable="false" tools:ignore="UnusedResources">
+        <item>pbr_phone</item>
+    </string-array>
+</resources>

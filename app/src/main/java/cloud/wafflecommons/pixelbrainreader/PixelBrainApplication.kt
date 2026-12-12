@@ -53,6 +53,7 @@ class PixelBrainApplication : Application(), Configuration.Provider {
     @Inject lateinit var gameSessionController: dagger.Lazy<cloud.wafflecommons.pixelbrainreader.data.games.GameSessionController>
     @Inject lateinit var vaultPasswordBinding: dagger.Lazy<cloud.wafflecommons.pixelbrainreader.data.privatevault.VaultPasswordBinding>
     @Inject lateinit var privateVaultRekey: dagger.Lazy<cloud.wafflecommons.pixelbrainreader.data.privatevault.PrivateVaultRekey>
+    @Inject lateinit var watchStatePublisher: dagger.Lazy<cloud.wafflecommons.pixelbrainreader.data.wear.WatchStatePublisher>
 
     /** Application-scoped coroutine scope — survives Activity recreation. */
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + cloud.wafflecommons.pixelbrainreader.di.AppScopeErrors.handler)
@@ -104,6 +105,9 @@ class PixelBrainApplication : Application(), Configuration.Provider {
         // 13.7: the watch mood card follows every new check-in, and comes back after a restart.
         if (!VaultWriteGate.readOnly) appScope.launch { safely("Watch mood card") { watchMoodCard.get().start(appScope) } }
         if (!VaultWriteGate.readOnly) appScope.launch { safely("Objectives slot scheduling") { objectiveRepository.get().scheduleSlot() } }
+        // v14 (WO2): the watch companion's state, sent when it changes while a watch is nearby. A
+        // read-only device sends it too (marked read-only): it shows, and refuses every action.
+        appScope.launch { safely("Watch state") { watchStatePublisher.get().start(appScope) } }
     }
 
     /**

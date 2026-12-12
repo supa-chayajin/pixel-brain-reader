@@ -244,6 +244,18 @@ class GameSessionControllerTest {
     }
 
     @Test
+    fun `an exact start (the watch's tap) begins there, to the second, never later than now`() = runTest {
+        val tapped = saturdayEvening - 95 * 60_000L - 7_000L
+        controller.start(page, saturdayEvening, zone, exactStart = tapped)
+        val running = controller.current()!!
+        assertEquals(tapped, running.startMillis)
+        assertEquals(SessionCheck(tapped, tapped + 3 * hour), SessionCheck.decode(check.value))
+
+        controller.start(page, saturdayEvening, zone, exactStart = saturdayEvening + hour)
+        assertEquals(saturdayEvening, controller.current()!!.startMillis)
+    }
+
+    @Test
     fun `the question comes at 3 hours, and no answer ends the session at the question`() = runTest {
         controller.start(page, saturdayEvening, zone)
         controller.check(saturdayEvening + 3 * hour, zone)

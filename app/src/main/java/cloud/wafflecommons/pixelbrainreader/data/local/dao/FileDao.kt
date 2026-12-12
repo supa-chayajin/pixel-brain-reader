@@ -137,6 +137,17 @@ abstract class FileDao {
 
     @Query("SELECT COUNT(*) > 0 FROM files WHERE path = :path")
     abstract fun existsBlocking(path: String): Boolean
+
+    /**
+     * Changes as the files from [fromPath] to before [toPath] do (v14, WO2: the watch's Work glance follows
+     * the projects' notes): their count and modification times, from the small `files` rows over a key
+     * range. Never the notes' text, which Room would read again at every save anywhere in the vault.
+     */
+    @Query(
+        "SELECT COUNT(*) || ':' || COALESCE(MAX(localModifiedTimestamp), 0) || ':' || " +
+            "COALESCE(SUM(localModifiedTimestamp), 0) FROM files WHERE path >= :fromPath AND path < :toPath"
+    )
+    abstract fun signatureBetweenFlow(fromPath: String, toPath: String): Flow<String>
 }
 
 data class FileShaTuple(

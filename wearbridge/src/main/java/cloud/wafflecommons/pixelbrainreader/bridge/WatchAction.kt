@@ -12,6 +12,11 @@ import kotlinx.serialization.Serializable
  * Every action carries its own [id] and the moment it was tapped ([at]): the watch can queue its
  * actions while the phone is away and send them in order (W10, WO8), and the phone applies each one
  * once, however often it arrives, and answers it with a [WatchAck].
+ *
+ * An action may name an earlier one: [MoodDetails] its [LogMood], a stop or a keep its start
+ * ([StopFocus.startId], [StopGame.startId], [KeepPlaying.startId]). Naming one the phone hasn't
+ * applied yet is answered failed (it comes again after it); the watch drops an action whose named
+ * one was answered rejected, read-only or unreadable, which nothing can complete.
  */
 @Serializable
 sealed interface WatchAction {
@@ -209,7 +214,11 @@ data class WatchAck(
     val status: AckStatus = AckStatus.FAILED
 )
 
-/** The watch says hello (when it starts, or when it wants the state again): the phone answers with the state at once. */
+/**
+ * The watch says hello: the phone answers with the state at once, which it builds afresh. The phone
+ * never sends an unchanged state again, so the watch says hello when its app starts, when the phone
+ * comes back and when it holds no state; never at every tile request.
+ */
 @Serializable
 data class WatchHello(
     /** The watch app's version code, for the phone to know what the watch understands (0 when unknown). */

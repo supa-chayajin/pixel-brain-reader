@@ -111,14 +111,16 @@ class GameSessionController @Inject constructor(
         zone: ZoneId = ZoneId.systemDefault(),
         startedMinutesAgo: Int = 0,
         /** A start that only stands while nothing runs (the widget's Start, which may be stale): never a switch. */
-        onlyWhenIdle: Boolean = false
+        onlyWhenIdle: Boolean = false,
+        /** An exact start, never later than [now], instead of [startedMinutesAgo] (v14: the watch's tap). */
+        exactStart: Long? = null
     ): GameNightOutcome? {
         if (VaultWriteGate.refuses()) return null
         return withContext(NonCancellable) {
             lock.withLock {
                 if (onlyWhenIdle && current() != null) return@withLock null
                 val earlier = startedMinutesAgo.coerceIn(0, MAX_EARLIER_MINUTES)
-                val startAt = now - earlier * 60_000L
+                val startAt = exactStart?.coerceAtMost(now) ?: (now - earlier * 60_000L)
                 // A switch starts where the previous session ends: nothing to move back.
                 val switched = current() != null
                 if (switched && stopLocked(now, zone, endAt = startAt, fromCheck = false) == StopOutcome.Kept) {
@@ -126,7 +128,13 @@ class GameSessionController @Inject constructor(
                 }
                 val session = RunningGame(startAt, page.path)
                 val hasMap = page.maps.isNotEmpty()
-                val tap = if (earlier == 0 && !switched) now else null
+                // The tap "Started earlier" counts from: the watch's own, else now for a start at once.
+                val tap = when {
+                    switched -> null
+                    exactStart != null -> startAt
+                    earlier == 0 -> now
+                    else -> null
+                }
                 preferences.setGameSession(session.encode())
                 preferences.setGameSessionTap(tap)
                 val notice = RunningNotice(earlier = EarlierStart.actionsAt(session, tap, now), tapMillis = tap)

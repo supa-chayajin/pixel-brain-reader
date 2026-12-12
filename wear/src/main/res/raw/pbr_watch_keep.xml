@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v14 (WO2): keeps the Data Layer capability through R8's resource shrinking. A tools:keep on
+     res/values/wear.xml's root is lost in the resource merge (only its items are carried), and
+     Play services finds the array by name, which the shrinker can't see. A keep file in res/raw
+     is read whole by the shrinker, and itself dropped from a release build. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@array/android_wear_capabilities" />

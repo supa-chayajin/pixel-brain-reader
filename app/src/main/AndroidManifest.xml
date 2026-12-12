@@ -370,6 +370,22 @@
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
         </service>
+
+        <!-- v14 (WO2): the watch companion's messages, on /pbr/ only. Exported for Play services, which
+             binds it and checks the call itself (WearableListenerService refuses any other caller), and
+             delivers only what the watch app sends: same application id, same signing key. -->
+        <service
+            android:name=".data.wear.WatchBridgeService"
+            android:exported="true"
+            tools:ignore="ExportedService">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
+                <data
+                    android:host="*"
+                    android:pathPrefix="/pbr/"
+                    android:scheme="wear" />
+            </intent-filter>
+        </service>
     </application>
 
 </manifest>

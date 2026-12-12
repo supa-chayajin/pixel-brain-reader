@@ -153,6 +153,23 @@ class ModesRepository @Inject constructor(
     }
 
     /**
+     * The next moment the mode changes on its own ([ModeResolver.nextChange]), epoch milliseconds, as
+     * the widgets' next look takes it (v14, WO2: the watch's state follows it while the app is in
+     * the background, where [visibility] doesn't tick). Null when none is planned or it can't be read.
+     */
+    suspend fun nextChangeMillis(): Long? = try {
+        val zone = ZoneId.systemDefault()
+        val prefs = devicePrefs.first()
+        val cfg = withContext(Dispatchers.IO) { readFromDisk() } ?: _config.value
+        ModeResolver.nextChange(cfg, overrideOf(prefs), LocalDateTime.now(), zone)?.atZone(zone)?.toInstant()?.toEpochMilli()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "The next mode change not read: ${e.javaClass.simpleName}")
+        null
+    }
+
+    /**
      * For workers and widgets: the configuration on disk. A process a worker or widget started
      * still holds the defaults in [config] (settled decision 8).
      */
@@ -218,10 +235,27 @@ class ModesRepository @Inject constructor(
     /** A manual mode, until the next schedule change or midnight. */
     suspend fun setManualMode(mode: ContextMode) {
         val now = LocalDateTime.now()
-        val until = ModeResolver.overrideUntil(_config.value, now).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        writeManualMode(mode, ModeResolver.overrideUntil(currentConfig(), now))
+    }
+
+    /**
+     * A manual mode chosen at [at] (v14, WO2: the watch's tap, which may arrive late), until the next
+     * schedule change or the midnight after [at], as a choice made then would; false, and nothing
+     * written, when that choice would already have ended by [now]. The config is read from disk: a
+     * process the watch's message started still holds the defaults (settled decision #8).
+     */
+    suspend fun setManualModeChosenAt(mode: ContextMode, at: LocalDateTime, now: LocalDateTime = LocalDateTime.now()): Boolean {
+        val until = ModeResolver.overrideUntil(currentConfig(), at)
+        if (!until.isAfter(now)) return false
+        writeManualMode(mode, until)
+        return true
+    }
+
+    private suspend fun writeManualMode(mode: ContextMode, until: LocalDateTime) {
+        val untilMillis = until.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         context.modesStore.edit {
             it[KEY_MANUAL_MODE] = mode.name
-            it[KEY_MANUAL_UNTIL] = until
+            it[KEY_MANUAL_UNTIL] = untilMillis
         }
         scheduleWidgetModeRender(ExistingWorkPolicy.REPLACE)
     }
