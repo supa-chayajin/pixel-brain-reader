@@ -23,7 +23,8 @@ enum class Halves { SAME, OPPOSITE, ONE_HALF }
  * [n]: days on the measured side (the paired days of a part, the days with a tag, this week's
  * days); [nOther]: days on the other side, null for a paired one. [halves]: null where it isn't
  * checked (the week) or there are too few days. [exactP]: the week's exact check, null elsewhere.
- * [difference] is null under the minimum of days; [low] and [high] are its 95 % interval.
+ * [difference] is null under the minimum of days; [low] and [high] are its 95 % interval. [little]:
+ * under it a clear difference reads "a little" (v14, MM6: energy has its own, its steps being 1).
  */
 data class Comparison(
     val n: Int,
@@ -32,7 +33,8 @@ data class Comparison(
     val low: Double?,
     val high: Double?,
     val halves: Halves? = null,
-    val exactP: Double? = null
+    val exactP: Double? = null,
+    val little: Double = MoodPatterns.A_LITTLE
 ) {
     val verdict: Verdict get() = MoodPatterns.verdictOf(this)
 }
@@ -86,7 +88,9 @@ data class MoodPatternsResult(
     val tags: TagPatterns,
     val months: MonthPattern,
     val week: WeekPattern,
-    val streak: Int
+    val streak: Int,
+    /** The Mood Meter's patterns (v14, MM6). */
+    val meter: MoodMeterPatternsResult = MoodMeterPatternsResult.EMPTY
 )
 
 /**
@@ -143,7 +147,8 @@ object MoodPatterns {
             tags = tags(days, book, from, to),
             months = MoodPatterns.months(days, from, to),
             week = week(days, today, from, to),
-            streak = streak(days.filterValues { it.count > 0 }.keys, today)
+            streak = streak(days.filterValues { it.count > 0 }.keys, today),
+            meter = MoodMeterPatterns.of(days, book, today, from, to)
         )
     }
 
@@ -179,19 +184,7 @@ object MoodPatterns {
         val window = daysIn(days, from, to)
         val half = halfOf(from, to)
         val namesByDay = window.map { day -> day to day.checkIns.flatMapTo(HashSet<String>()) { point -> point.tags.map(book::resolve) } }
-        val candidates = LinkedHashMap<String, MoodTagCategory>()
-        val waiting = HashSet<String>()
-        namesByDay.flatMapTo(LinkedHashSet<String>()) { it.second }.forEach { name ->
-            val tag = book.tagFor(name)
-            if (tag == null) {
-                waiting += name
-                return@forEach
-            }
-            // People are never compared nor listed (MD11); a tag without a set category waits.
-            val category = MoodTagCategory.of(tag.category)
-            if (category == null) waiting += tag.name
-            else if (category != MoodTagCategory.PEOPLE) candidates[tag.name] = category
-        }
+        val (candidates, waiting) = comparableTags(namesByDay.flatMapTo(LinkedHashSet<String>()) { it.second }, book)
         val compared = mutableListOf<TagPattern>()
         val fewWith = mutableListOf<TagPattern>()
         val fewWithout = mutableListOf<TagPattern>()
@@ -228,6 +221,30 @@ object MoodPatterns {
             fewWithout = fewWithout.sortedWith(compareByDescending<TagPattern> { it.comparison.nOther ?: 0 }.then(byName)),
             notCompared = waiting.sortedWith(compareBy<String> { it.lowercase() }.thenBy { it })
         )
+    }
+
+    /** [names] split: the tags with an explicit Activities or Places category, and the names that wait. */
+    internal data class ComparableTags(val candidates: Map<String, MoodTagCategory>, val waiting: Set<String>)
+
+    /**
+     * The tags [names] answer to that can be compared: a current tag with an explicit Activities or
+     * Places category. People are never compared nor listed (MD11); an old name no tag answers to and
+     * a tag without a set category wait. Shared by the tags and the Mood Meter's tags by quadrant.
+     */
+    internal fun comparableTags(names: Set<String>, book: MoodTagBook): ComparableTags {
+        val candidates = LinkedHashMap<String, MoodTagCategory>()
+        val waiting = HashSet<String>()
+        names.forEach { name ->
+            val tag = book.tagFor(name)
+            if (tag == null) {
+                waiting += name
+                return@forEach
+            }
+            val category = MoodTagCategory.of(tag.category)
+            if (category == null) waiting += tag.name
+            else if (category != MoodTagCategory.PEOPLE) candidates[tag.name] = category
+        }
+        return ComparableTags(candidates, waiting)
     }
 
     // --- Month by month ---
@@ -431,7 +448,7 @@ object MoodPatterns {
         Step.NOT_ENOUGH -> Verdict.NOT_ENOUGH
         Step.CLEAR -> {
             val difference = comparison.difference ?: 0.0
-            val little = abs(difference) < A_LITTLE
+            val little = abs(difference) < comparison.little
             when {
                 difference > 0 -> if (little) Verdict.A_LITTLE_HIGHER else Verdict.HIGHER
                 else -> if (little) Verdict.A_LITTLE_LOWER else Verdict.LOWER
@@ -459,18 +476,21 @@ object MoodPatterns {
         }
     }
 
-    private fun isClear(comparison: Comparison): Boolean = stepOf(comparison) == Step.CLEAR
+    internal fun isClear(comparison: Comparison): Boolean = stepOf(comparison) == Step.CLEAR
+
+    /** Clear by its interval, held back only because one half of the window has no day on a side. */
+    internal fun isOneHalfOnly(comparison: Comparison): Boolean = stepOf(comparison) == Step.ONE_HALF
 
     // --- Helpers ---
 
     /** The window's days with a check-in, in date order. */
-    private fun daysIn(days: Map<LocalDate, MoodDay>, from: LocalDate, to: LocalDate): List<MoodDay> =
+    internal fun daysIn(days: Map<LocalDate, MoodDay>, from: LocalDate, to: LocalDate): List<MoodDay> =
         days.values.filter { it.count > 0 && !it.date.isBefore(from) && !it.date.isAfter(to) }.sortedBy { it.date }
 
     /** The window's middle day: the first half is [from, half], the second [half + 1, to]. */
-    private fun halfOf(from: LocalDate, to: LocalDate): LocalDate = from.plusDays(ChronoUnit.DAYS.between(from, to) / 2)
+    internal fun halfOf(from: LocalDate, to: LocalDate): LocalDate = from.plusDays(ChronoUnit.DAYS.between(from, to) / 2)
 
-    private fun partOf(minute: Int): DayPart {
+    internal fun partOf(minute: Int): DayPart {
         val hour = (minute / 60).coerceIn(0, 23)
         return DayPart.entries.first { hour >= it.fromHour && hour < it.toHour }
     }
@@ -478,7 +498,7 @@ object MoodPatterns {
     private fun averageOn(days: Map<LocalDate, MoodDay>, date: LocalDate): Double? = days[date]?.takeIf { it.count > 0 }?.average
 
     /** A part's comparison from its paired days: 14 at least, the halves from each half's mean. */
-    private fun paired(pairs: List<Pair<LocalDate, Double>>, half: LocalDate, seed: Long): Comparison {
+    internal fun paired(pairs: List<Pair<LocalDate, Double>>, half: LocalDate, seed: Long): Comparison {
         if (pairs.size < MIN_DAYS) return Comparison(pairs.size, null, null, null, null)
         val values = pairs.map { it.second }
         val difference = values.average()

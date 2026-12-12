@@ -5,11 +5,23 @@ import java.time.LocalDate
 import java.time.LocalTime
 import kotlin.math.abs
 
-/** One check-in as the patterns read it: minute of the day, score, tags through the mapping. */
-data class CheckInPoint(val minute: Int, val score: Int, val tags: Set<String>)
+/**
+ * One check-in as the patterns read it: minute of the day, score, tags through the mapping; v14
+ * (MM6): its energy (null when skipped or unknown) and its words (the keys this version knows).
+ */
+data class CheckInPoint(
+    val minute: Int,
+    val score: Int,
+    val tags: Set<String>,
+    val energy: MoodEnergy? = null,
+    val words: Set<String> = emptySet()
+)
 
-/** One day's check-ins. Its average is the mean of its check-ins ("each day first", MD16). */
-data class MoodDay(val date: LocalDate, val checkIns: List<CheckInPoint>) {
+/**
+ * One day's check-ins. Its average is the mean of its check-ins ("each day first", MD16). [quadrant]:
+ * the quadrant the day shows (v14, MM6: [MoodMix.dominant], as Daily's halo), null without one.
+ */
+data class MoodDay(val date: LocalDate, val checkIns: List<CheckInPoint>, val quadrant: MoodQuadrant? = null) {
     val average: Double get() = checkIns.map { it.score }.average()
     val count: Int get() = checkIns.size
 
@@ -29,11 +41,19 @@ object MoodDays {
     /** Rows by day (a row whose date doesn't parse is skipped); tags resolved through [book]. Days in date order. */
     fun of(rows: List<MoodEntity>, book: MoodTagBook = MoodTagBook()): Map<LocalDate, MoodDay> =
         byDate(rows).mapValues { (date, dayRows) ->
+            val entries = dayRows.map(MoodRows::toEntry)
             MoodDay(
                 date,
-                dayRows.map { row ->
-                    CheckInPoint(minuteOf(row.time), row.score, MoodRows.tagsOf(row).mapTo(LinkedHashSet(), book::resolve))
-                }
+                dayRows.zip(entries) { row, entry ->
+                    CheckInPoint(
+                        minuteOf(row.time),
+                        row.score,
+                        MoodRows.tagsOf(row).mapTo(LinkedHashSet(), book::resolve),
+                        energy = MoodEnergy.fromKey(entry.energy),
+                        words = entry.feelings.mapNotNullTo(LinkedHashSet()) { MoodFeelings.byKey(it)?.key }
+                    )
+                },
+                quadrant = MoodMix.dominant(entries)
             )
         }
 
