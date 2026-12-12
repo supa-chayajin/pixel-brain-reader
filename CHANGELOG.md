@@ -10,6 +10,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Planned: v14, the Wear OS companion (RFC-010 in the vault), with the Mood Meter behind the watch's
 Mood tile. The int8 encoder waits, without a date.
 
+### Fixed
+
+- **Changed files on a read-only device:** its line no longer names *Push now*, which a read-only
+  device doesn't have, and the empty list no longer says the device saved anything.
+
 ## [13.7.0] — 2026-12-12
 
 The last release before v14 and the Wear OS companion, from the owner's answers of 12 December

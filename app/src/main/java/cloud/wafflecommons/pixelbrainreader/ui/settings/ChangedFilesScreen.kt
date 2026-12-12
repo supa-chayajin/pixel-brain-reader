@@ -59,7 +59,8 @@ import java.util.Locale
  * doesn't hold yet, newest first, with when it was saved; a tap opens its diff (an encrypted note
  * only says it changed; work outside Work mode, and what screen-share safe hides, show their path
  * only). Push now commits and pushes, never pulls: a refused push says to sync first, a change the
- * confidentiality guard holds points to its page. A read-only device sees the list without Push now.
+ * confidentiality guard holds points to its page. A read-only device sees the list without Push now,
+ * and its lines never name it ([changedFilesSummaryLine], [changedFilesEmptyLine]).
  */
 @Composable
 fun ChangedFilesScreen(
@@ -78,7 +79,7 @@ fun ChangedFilesScreen(
             SettingsRow(
                 // A copy that couldn't be read says so, and keeps Push now: its commit and push don't need the list.
                 title = if (state.unreadable) "Couldn't read the changes" else waitingTitle(files?.size),
-                description = "Saved on this phone, not on GitHub yet. Push now sends them and never brings GitHub's changes in.",
+                description = changedFilesSummaryLine(readOnly),
                 icon = Icons.Rounded.CloudUpload,
                 shape = segmentShape(0, 1),
                 below = if (readOnly || (files.isNullOrEmpty() && !state.unreadable)) {
@@ -127,7 +128,7 @@ fun ChangedFilesScreen(
                 SettingsNote("This phone's copy of the vault couldn't be read.", shape = segmentShape(0, 1))
             }
             files.isEmpty() -> item(key = "empty") {
-                SettingsNote("Nothing waiting: GitHub has everything this phone saved.", shape = segmentShape(0, 1))
+                SettingsNote(changedFilesEmptyLine(readOnly), shape = segmentShape(0, 1))
             }
             else -> itemsIndexed(files, key = { _, file -> file.path }) { index, file ->
                 FileRow(file = file, visibility = visibility, index = index, count = files.size, onOpen = { viewModel.open(file) })
@@ -139,6 +140,19 @@ fun ChangedFilesScreen(
         DiffSheet(file = file, diff = state.diff, visibility = visibility, onDismiss = viewModel::close)
     }
 }
+
+/**
+ * The summary's line. A read-only device never changes the vault and has no Push now, so its line
+ * says what it does instead: each sync brings GitHub's changes in.
+ */
+internal fun changedFilesSummaryLine(readOnly: Boolean): String =
+    if (readOnly) "A read-only device never changes the vault: nothing waits here, and each sync brings GitHub's changes in."
+    else "Saved on this phone, not on GitHub yet. Push now sends them and never brings GitHub's changes in."
+
+/** The empty list's line; a read-only device saved nothing, so it never says it did. */
+internal fun changedFilesEmptyLine(readOnly: Boolean): String =
+    if (readOnly) "Nothing waiting: this device holds nothing GitHub doesn't have."
+    else "Nothing waiting: GitHub has everything this phone saved."
 
 private fun waitingTitle(count: Int?): String = when (count) {
     null -> "Reading the changes…"
