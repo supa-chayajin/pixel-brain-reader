@@ -28,7 +28,8 @@ enum class Queued {
 /**
  * The watch's side of the bridge (v14, WO3): queues each action in the [outbox] and sends them to the
  * phone app when it is near; settles the outbox on each answer; keeps the phone's last state in
- * [states] and asks the tiles to update ([onStateChanged]) when what it shows changed.
+ * [states] and hands the change to [onStateChanged] (the tile and the complications update) when what
+ * it shows changed.
  *
  * One action is in flight at a time, the first queued: the next goes once the phone has answered it,
  * so the phone applies the taps in the order they were made, a failure's resend included (its router
@@ -37,8 +38,9 @@ enum class Queued {
  * time up to [MAX_RETRY_MS], until the outbox is empty.
  *
  * It says hello (the phone then sends its state, built afresh, which reads a lot on the phone) when
- * the app starts, when the phone comes back and when the watch holds no state; never at every tile
- * request, which only reads the stored state. Pure of Android, for the tests.
+ * the app starts, when the phone comes back, and when a tile or a complication asks while the watch
+ * holds no state, at most once in [HELLO_GAP_MS] (the face asks for several at once). Pure of
+ * Android, for the tests.
  */
 class PhoneLink(
     private val transport: PhoneTransport,
@@ -48,7 +50,7 @@ class PhoneLink(
     private val clock: () -> Long,
     private val scope: CoroutineScope,
     private val sleep: suspend (Long) -> Unit = { delay(it) },
-    private val onStateChanged: () -> Unit
+    private val onStateChanged: (StateChange) -> Unit
 ) {
 
     private val flushLock = Mutex()
@@ -65,6 +67,10 @@ class PhoneLink(
     /** A hello went out since the process started: an app start says hello once. */
     @Volatile
     private var greeted = false
+
+    /** When a hello was last tried (the clock's moment); null before any. */
+    @Volatile
+    private var lastHello: Long? = null
 
     /**
      * Queues [action], kept until the phone answers it, then sends what can go. [Queued.REFUSED] when
@@ -111,7 +117,7 @@ class PhoneLink(
                 }
                 moved = after != before
             }
-            BridgePaths.STATE -> BridgeCodec.decodeState(bytes)?.let { state -> if (states.save(state)) onStateChanged() }
+            BridgePaths.STATE -> BridgeCodec.decodeState(bytes)?.let { state -> states.save(state)?.let(onStateChanged) }
         }
         flush(fresh = moved)
     }
@@ -128,9 +134,14 @@ class PhoneLink(
         flush(resend = true, fresh = true)
     }
 
-    /** A tile asks for its layout: what is queued goes; hello only while the watch holds no state. */
-    suspend fun onTileRequest() {
-        if (states.current() == null) sayHello()
+    /**
+     * A tile or a complication asks for its data: what is queued goes (after the process ended, the
+     * face asking may be the only thing that wakes the link); hello only while the watch holds no
+     * state, at most once in [HELLO_GAP_MS].
+     */
+    suspend fun onGlanceRequest() {
+        val last = lastHello
+        if (states.current() == null && (last == null || clock() - last >= HELLO_GAP_MS)) sayHello()
         flush()
     }
 
@@ -176,6 +187,7 @@ class PhoneLink(
     }
 
     private suspend fun sayHello() {
+        lastHello = clock()
         val phone = transport.nearbyPhone() ?: return
         if (transport.send(phone, BridgePaths.HELLO, BridgeCodec.encode(WatchHello(versionCode)))) greeted = true
     }
@@ -189,5 +201,8 @@ class PhoneLink(
 
         /** The longest a retry waits, the phone away. */
         const val MAX_RETRY_MS = 5 * 60_000L
+
+        /** The least time between two hellos a tile or a complication asks for. */
+        const val HELLO_GAP_MS = 30_000L
     }
 }

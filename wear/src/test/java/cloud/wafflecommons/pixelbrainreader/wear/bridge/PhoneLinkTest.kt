@@ -270,18 +270,24 @@ class PhoneLinkTest {
     }
 
     @Test
-    fun `hello once at the app start, again when the phone comes back, at a tile request only without a state`() = runBlocking {
+    fun `hello once at the app start, again when the phone comes back, at a glance request only without a state`() = runBlocking {
         val link = link()
 
         link.onAppStart()
         link.onAppStart()
         assertEquals(1, transport.hellos())
 
-        link.onTileRequest()
+        // A tile or the face's complications ask often, several at once: hello at most once in the gap.
+        link.onGlanceRequest()
+        assertEquals(1, transport.hellos())
+        now += PhoneLink.HELLO_GAP_MS
+        link.onGlanceRequest()
+        link.onGlanceRequest()
         assertEquals(2, transport.hellos())
 
         link.onMessage(BridgePaths.STATE, BridgeCodec.encode(WatchState(publishedAt = now, day = "2026-12-12")))
-        link.onTileRequest()
+        now += PhoneLink.HELLO_GAP_MS
+        link.onGlanceRequest()
         assertEquals(2, transport.hellos())
 
         link.onPhoneReachable()

@@ -3,4 +3,9 @@
     <string name="app_name">Cortex</string>
     <string name="tile_mood_label">Mood</string>
     <string name="tile_mood_description">Log a check-in with a face, then its energy, words and tags.</string>
+    <string name="complication_mood_label">Mood</string>
+    <string name="complication_tasks_label">Tasks</string>
+    <string name="complication_habits_label">Habits</string>
+    <string name="complication_vitals_label">Sleep</string>
+    <string name="complication_meeting_label">Next meeting</string>
 </resources>

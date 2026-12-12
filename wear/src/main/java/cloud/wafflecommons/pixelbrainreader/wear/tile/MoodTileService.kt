@@ -48,7 +48,7 @@ class MoodTileService : Material3TileService() {
 
     override suspend fun MaterialScope.tileResponse(requestParams: RequestBuilders.TileRequest): TileBuilders.Tile {
         val graph = (application as WearApp).graph
-        graph.scope.launch { graph.link.onTileRequest() }
+        graph.scope.launch { graph.link.onGlanceRequest() }
         val now = ZonedDateTime.now()
         val look = MoodTileLook.of(graph.states.current(), now.toLocalDate())
         val untilMidnight = Duration.between(now, now.toLocalDate().plusDays(1).atStartOfDay(now.zone)).toMillis()

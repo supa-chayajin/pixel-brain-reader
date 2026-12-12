@@ -11,9 +11,13 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 
+/** What a new state changed: the state kept [before] it (null: none yet) and the one kept now. */
+data class StateChange(val before: WatchState?, val after: WatchState)
+
 /**
  * The last state the phone sent (v14, WO3), kept on the watch as the message it came in, so the
- * tiles and the app show it with the phone away. The app follows [states]; a tile reads [current].
+ * tiles, the complications and the app show it with the phone away. The app follows [states]; a tile
+ * or a complication reads [current].
  */
 class StateStore(private val file: File) {
 
@@ -39,15 +43,16 @@ class StateStore(private val file: File) {
 
     /**
      * Keeps [received], the state the phone just sent (the last one received wins: one phone sends
-     * them in order). True when what it shows changed, its moment aside: the tiles are asked to
-     * update only then.
+     * them in order). The change when what it shows changed, its moment aside (null otherwise): the
+     * tile and the complications are asked to update only then, each complication only when its own
+     * content changed.
      */
-    suspend fun save(received: WatchState): Boolean = lock.withLock {
+    suspend fun save(received: WatchState): StateChange? = lock.withLock {
         loadLocked()
         val before = state.value
         withContext(Dispatchers.IO) { AtomicFiles.write(file, BridgeCodec.encode(received)) }
         state.value = received
-        before?.copy(publishedAt = 0L) != received.copy(publishedAt = 0L)
+        if (before?.copy(publishedAt = 0L) == received.copy(publishedAt = 0L)) null else StateChange(before, received)
     }
 
     private suspend fun loadLocked() {

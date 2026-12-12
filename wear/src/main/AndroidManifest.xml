@@ -77,5 +77,110 @@
                 android:name="androidx.wear.tiles.PREVIEW"
                 android:resource="@drawable/tile_mood_preview" />
         </service>
+
+        <!-- The complications (WO4; RFC-010 §3): only the system's complication host may bind them.
+             No periodic update (0): the app asks for one when a new state changes what one shows,
+             and each answer is a timeline that moves on at the watch's midnight and at a meeting's
+             start by itself, with the phone away and without waking the watch.
+             Today's last check-in; a tap opens the Mood screen. -->
+        <service
+            android:name=".complication.MoodComplicationService"
+            android:exported="true"
+            android:icon="@drawable/ic_complication_mood"
+            android:label="@string/complication_mood_label"
+            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+            <intent-filter>
+                <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
+            </intent-filter>
+            <meta-data
+                android:name="android.support.wearable.complications.SUPPORTED_TYPES"
+                android:value="SHORT_TEXT,LONG_TEXT" />
+            <meta-data
+                android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS"
+                android:value="0" />
+        </service>
+
+        <!-- Today's tasks, done of all. -->
+        <service
+            android:name=".complication.TasksComplicationService"
+            android:exported="true"
+            android:icon="@drawable/ic_complication_tasks"
+            android:label="@string/complication_tasks_label"
+            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+            <intent-filter>
+                <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
+            </intent-filter>
+            <meta-data
+                android:name="android.support.wearable.complications.SUPPORTED_TYPES"
+                android:value="RANGED_VALUE,SHORT_TEXT,LONG_TEXT" />
+            <meta-data
+                android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS"
+                android:value="0" />
+        </service>
+
+        <!-- Today's habits, done of all. -->
+        <service
+            android:name=".complication.HabitsComplicationService"
+            android:exported="true"
+            android:icon="@drawable/ic_complication_habits"
+            android:label="@string/complication_habits_label"
+            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+            <intent-filter>
+                <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
+            </intent-filter>
+            <meta-data
+                android:name="android.support.wearable.complications.SUPPORTED_TYPES"
+                android:value="RANGED_VALUE,SHORT_TEXT,LONG_TEXT" />
+            <meta-data
+                android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS"
+                android:value="0" />
+        </service>
+
+        <!-- Last night's sleep, toward 8 hours. -->
+        <service
+            android:name=".complication.VitalsComplicationService"
+            android:exported="true"
+            android:icon="@drawable/ic_complication_vitals"
+            android:label="@string/complication_vitals_label"
+            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+            <intent-filter>
+                <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
+            </intent-filter>
+            <meta-data
+                android:name="android.support.wearable.complications.SUPPORTED_TYPES"
+                android:value="RANGED_VALUE,GOAL_PROGRESS,SHORT_TEXT,LONG_TEXT" />
+            <meta-data
+                android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS"
+                android:value="0" />
+        </service>
+
+        <!-- The next meeting, in Work mode only. -->
+        <service
+            android:name=".complication.MeetingComplicationService"
+            android:exported="true"
+            android:icon="@drawable/ic_complication_meeting"
+            android:label="@string/complication_meeting_label"
+            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+            <intent-filter>
+                <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
+            </intent-filter>
+            <meta-data
+                android:name="android.support.wearable.complications.SUPPORTED_TYPES"
+                android:value="SHORT_TEXT,LONG_TEXT" />
+            <meta-data
+                android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS"
+                android:value="0" />
+        </service>
+
+        <!-- The watch's clock or zone changed: the complications and the tile count the day afresh.
+             Not exported: Android still delivers both of its own broadcasts to it. -->
+        <receiver
+            android:name=".complication.ClockChangeReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>
