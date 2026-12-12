@@ -10,6 +10,10 @@ import cloud.wafflecommons.pixelbrainreader.data.local.dao.ScratchDao
 import cloud.wafflecommons.pixelbrainreader.data.local.security.CryptoManager
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodDays
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEnergy
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodMix
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodQuadrant
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodRows
 import cloud.wafflecommons.pixelbrainreader.data.privatevault.PrivateVaultSession
 import cloud.wafflecommons.pixelbrainreader.data.repository.HealthMetricsRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.MoodRepository
@@ -168,6 +172,9 @@ class DayFactsReader @Inject constructor(
                 moodAverage = mood?.average,
                 moodTags = mood?.tags.orEmpty(),
                 moodNotes = mood?.notes.orEmpty(),
+                moodQuadrant = mood?.quadrant,
+                moodEnergies = mood?.energies.orEmpty(),
+                moodWords = mood?.words.orEmpty(),
                 sleepMinutes = health?.first,
                 steps = health?.second,
                 games = games[day].orEmpty()
@@ -175,19 +182,32 @@ class DayFactsReader @Inject constructor(
         }
     }
 
-    private class DayMood(val average: Double, val tags: List<String>, val notes: List<String>)
+    private class DayMood(
+        val average: Double,
+        val tags: List<String>,
+        val notes: List<String>,
+        // v14 (MM5): the day on the Mood Meter (MoodMix: the day's quadrant, the energies low to high, the words).
+        val quadrant: MoodQuadrant?,
+        val energies: List<MoodEnergy>,
+        val words: List<String>
+    )
 
     private suspend fun moods(first: LocalDate, last: LocalDate): Map<LocalDate, DayMood> = guarded(emptyMap()) {
         moodTagRepository.ensureLoaded()
         val book = moodTagRepository.book()
         val rows = moodRepository.getMoodsBetween(first, last).first()
-        val notesByDay = rows.groupBy { it.date }
+        val rowsByDay = rows.groupBy { it.date }
         MoodDays.of(rows, book).mapValues { (day, moodDay) ->
+            val dayRows = rowsByDay[day.toString()].orEmpty()
+            val entries = dayRows.map(MoodRows::toEntry)
             DayMood(
                 average = moodDay.average,
                 // The People tags stay out of a day (the owner's answer of 2026-12-02, as MD11).
                 tags = DayTags.withoutPeople(moodDay.checkIns.flatMap { it.tags }.distinct(), book),
-                notes = notesByDay[day.toString()].orEmpty().mapNotNull { it.note?.trim()?.takeIf(String::isNotEmpty) }
+                notes = dayRows.mapNotNull { it.note?.trim()?.takeIf(String::isNotEmpty) },
+                quadrant = MoodMix.dominant(entries),
+                energies = MoodMix.of(entries).energyRanked.map { it.first },
+                words = MoodMix.topWords(entries, DayDocument.MAX_WORDS)
             )
         }
     }

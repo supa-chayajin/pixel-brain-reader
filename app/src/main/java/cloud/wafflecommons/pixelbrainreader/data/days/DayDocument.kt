@@ -2,6 +2,9 @@ package cloud.wafflecommons.pixelbrainreader.data.days
 
 import cloud.wafflecommons.pixelbrainreader.data.ai.VectorSearchEngine
 import cloud.wafflecommons.pixelbrainreader.data.local.entity.TimelineEntryEntity
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEnergy
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodFeelings
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodQuadrant
 import cloud.wafflecommons.pixelbrainreader.data.utils.DailyMarkdownParser
 import java.security.MessageDigest
 import java.time.LocalDate
@@ -26,8 +29,8 @@ data class DayGame(val title: String, val minutes: Int)
 
 /**
  * What a day held (Days like this, 13.6, SB4): its note, its mood (the day's average, the tags as
- * the tag book names them, the check-ins' notes), its measured sleep and steps (null: not measured)
- * and the games played. Private notes are never part of it: they join only the private variant's
+ * the tag book names them, the check-ins' notes; v14, MM5: the day's quadrant, the energies named and
+ * the words named most, as keys), its measured sleep and steps (null: not measured) and the games played. Private notes are never part of it: they join only the private variant's
  * passages, while the owner lets them reach the AI.
  */
 data class DayFacts(
@@ -36,19 +39,38 @@ data class DayFacts(
     val moodAverage: Double? = null,
     val moodTags: List<String> = emptyList(),
     val moodNotes: List<String> = emptyList(),
+    val moodQuadrant: MoodQuadrant? = null,
+    val moodEnergies: List<MoodEnergy> = emptyList(),
+    val moodWords: List<String> = emptyList(),
     val sleepMinutes: Long? = null,
     val steps: Long? = null,
     val games: List<DayGame> = emptyList()
 ) {
     /** The daily note this day opens. */
     val path: String get() = DayDocument.notePath(day)
+
+    /**
+     * The day with its mood and health left out (screen-share safe): every mood field, the Mood Meter's
+     * included (v14, MM5), and the measures. One place, so a mood field added later can't slip through.
+     */
+    fun withoutMoodAndHealth(): DayFacts = copy(
+        moodAverage = null,
+        moodTags = emptyList(),
+        moodNotes = emptyList(),
+        moodQuadrant = null,
+        moodEnergies = emptyList(),
+        moodWords = emptyList(),
+        sleepMinutes = null,
+        steps = null
+    )
 }
 
 /**
  * The text a day is embedded from (Days like this, 13.6, SB4), French like every text the model
  * reads. Pure.
  *
- * The first passage is the day's facts (mood as a word, tags, a sleep band, a steps band, the games);
+ * The first passage is the day's facts (mood as a word, its quadrant, energies and words in French,
+ * tags, a sleep band, a steps band, the games);
  * the day's writing follows in slices. No date or weekday is written: days are alike by what
  * happened in them, not by when. The day's vector is the mean of its passages' vectors
  * ([DayRanking.meanVector]); its signature changes whenever one of its passages does, so a day whose
@@ -60,14 +82,18 @@ object DayDocument {
      * Bumped when the document's shape changes: every day is embedded again (the notes never are).
      * v2 (13.6): the People tags left out of the mood's tags ([DayTags]), the calendar rows burned
      * before Google's markers left out of the moments ([isPreMarkerCalendarRow]).
+     * v3 (14.0, MM5): the Mood Meter in the facts, the day's quadrant, the energies and the words.
      */
-    const val VERSION = "days-v2"
+    const val VERSION = "days-v3"
 
     /** A passage's length: under the model's 256 tokens, like a note's chunk. */
     const val SLICE_CHARS = 450
 
     /** A day's passages at most, its facts included: four passages cost the model under half a second. */
     const val MAX_PASSAGES = 4
+
+    /** The words the facts name at most (v14, MM5), the day's most named first: the facts stay one passage. */
+    const val MAX_WORDS = 6
 
     /** The private notes' passages a day adds at most (the private variant). */
     const val MAX_PRIVATE_PASSAGES = 2
@@ -134,6 +160,10 @@ object DayDocument {
     fun header(facts: DayFacts): String {
         val parts = mutableListOf<String>()
         facts.moodAverage?.let { parts += "Humeur de la journée : ${moodWord(it)}." }
+        // v14 (MM5): the Mood Meter, in the owner's French names (Q18).
+        facts.moodQuadrant?.let { parts += "Quadrant : ${MoodFeelings.noun(it)}." }
+        if (facts.moodEnergies.isNotEmpty()) parts += "Énergie : ${facts.moodEnergies.distinct().joinToString(", ") { MoodFeelings.level(it) }}."
+        MoodFeelings.nouns(facts.moodWords).distinct().take(MAX_WORDS).takeIf { it.isNotEmpty() }?.let { parts += "Ressentis : ${it.joinToString(", ")}." }
         if (facts.moodTags.isNotEmpty()) parts += "Tags : ${facts.moodTags.joinToString(", ")}."
         facts.sleepMinutes?.let { parts += "Sommeil : ${sleepWords(it)}." }
         facts.steps?.let { parts += "Activité : ${stepsWords(it)}." }
@@ -232,8 +262,10 @@ object DayDocument {
 
     /** A day's steps as a band. */
     fun stepsWords(steps: Long): String = when {
-        steps < 3_000 -> "journée très calme"
-        steps < 7_500 -> "journée calme"
+        // "peu active", never "calme": the Calm quadrant is "Calme" (v14, MM5), and a shared word would pull
+        // a quiet day towards a calm one in the day vectors.
+        steps < 3_000 -> "journée très peu active"
+        steps < 7_500 -> "journée peu active"
         steps < 12_000 -> "journée active"
         else -> "journée très active"
     }

@@ -12,7 +12,8 @@ data class MoodFeeling(val key: String, val label: String, val noun: String, val
 /**
  * The Mood Meter's vocabulary (v14, MM2; the owner's Q3, Q4 and Q12 of 12 December 2026): six words a
  * quadrant, built in (editing them is for a later release), offered after the face and the energy by
- * the quadrant they point to ([offered]). Also the English names of the energies and the quadrants.
+ * the quadrant they point to ([offered]). Also the English names of the energies and the quadrants,
+ * and their French ones for the AI and the vault's French notes (v14, MM5, the owner's Q18).
  */
 object MoodFeelings {
 
@@ -78,5 +79,26 @@ object MoodFeelings {
         MoodQuadrant.CALM -> "Calm"
         MoodQuadrant.TENSE -> "Tense"
         MoodQuadrant.DRAINED -> "Drained"
+    }
+
+    /**
+     * The quadrant's French name (MM5, the owner's Q18), capitalised as a heading or a label writes it:
+     * nouns, so they agree with nothing, and none repeats one of the 24 words.
+     */
+    fun noun(quadrant: MoodQuadrant): String = when (quadrant) {
+        MoodQuadrant.CHARGED -> "Élan"
+        MoodQuadrant.CALM -> "Calme"
+        MoodQuadrant.TENSE -> "Tension"
+        MoodQuadrant.DRAINED -> "Fatigue"
+    }
+
+    /** The energy in French (Q18): "énergie basse", "énergie moyenne", "énergie haute". */
+    fun noun(energy: MoodEnergy): String = "énergie ${level(energy)}"
+
+    /** The energy's level alone in French, agreeing with "énergie" (Q18): "basse", "moyenne", "haute". */
+    fun level(energy: MoodEnergy): String = when (energy) {
+        MoodEnergy.LOW -> "basse"
+        MoodEnergy.MEDIUM -> "moyenne"
+        MoodEnergy.HIGH -> "haute"
     }
 }

@@ -65,4 +65,17 @@ class MoodFeelingsTest {
         assertEquals(listOf("Low", "Medium", "High"), MoodEnergy.entries.map { MoodFeelings.label(it) })
         assertEquals(listOf("Charged", "Calm", "Tense", "Drained"), MoodQuadrant.entries.map { MoodFeelings.label(it) })
     }
+
+    @Test
+    fun `the quadrants and energies have the owner's French names (Q18)`() {
+        assertEquals(listOf("Élan", "Calme", "Tension", "Fatigue"), MoodQuadrant.entries.map { MoodFeelings.noun(it) })
+        assertEquals(listOf("énergie basse", "énergie moyenne", "énergie haute"), MoodEnergy.entries.map { MoodFeelings.noun(it) })
+        assertEquals(listOf("basse", "moyenne", "haute"), MoodEnergy.entries.map { MoodFeelings.level(it) })
+    }
+
+    @Test
+    fun `no quadrant's French name repeats one of the 24 words`() {
+        val words = MoodFeelings.ALL.map { it.noun.lowercase() }.toSet()
+        MoodQuadrant.entries.forEach { assertTrue(MoodFeelings.noun(it), MoodFeelings.noun(it).lowercase() !in words) }
+    }
 }

@@ -1,5 +1,7 @@
 package cloud.wafflecommons.pixelbrainreader.data.review
 
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodMix
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodQuadrant
 import cloud.wafflecommons.pixelbrainreader.data.work.CoachSeeds
 import cloud.wafflecommons.pixelbrainreader.data.work.LogEntry
 import cloud.wafflecommons.pixelbrainreader.data.work.LogKind
@@ -31,6 +33,15 @@ class WeeklyCoachTest {
         assertTrue(brief.contains("\n- Habitude « Course » : 2 jours sur 3 prévus."))
         assertTrue(brief.contains("\n- Prévu la semaine dernière : Finir la refonte"))
         assertTrue(brief.endsWith("\n\n" + WeeklyCoach.QUESTION))
+        // No check-in on the Mood Meter: no quadrants line.
+        assertFalse(brief.contains("Quadrants"))
+    }
+
+    @Test
+    fun `the week's check-ins on the Mood Meter reach the coach in French (MM5, Q18)`() {
+        val mix = MoodMix.Mix(mapOf(MoodQuadrant.DRAINED to 3, MoodQuadrant.CALM to 1), emptyMap(), 5)
+        val brief = WeeklyCoach.brief(week, WeeklyFacts(mood = MoodWeek(2.6, 4, null, mix)))
+        assertTrue(brief, brief.contains("\n- Humeur moyenne : 2,6/5 sur 4 jours.\n- Quadrants : Fatigue 3, Calme 1 (sur 5 humeurs notées)."))
     }
 
     @Test

@@ -2,6 +2,8 @@ package cloud.wafflecommons.pixelbrainreader.data.days
 
 import cloud.wafflecommons.pixelbrainreader.data.local.entity.DailyTaskEntity
 import cloud.wafflecommons.pixelbrainreader.data.local.entity.TimelineEntryEntity
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEnergy
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodQuadrant
 import cloud.wafflecommons.pixelbrainreader.data.utils.DailyMarkdownParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -99,6 +101,38 @@ class DayDocumentTest {
     }
 
     @Test
+    fun `the facts name the day on the Mood Meter in the owner's French words (MM5, Q18)`() {
+        val facts = DayFacts(
+            day = day,
+            moodAverage = 3.8,
+            moodQuadrant = MoodQuadrant.CALM,
+            moodEnergies = listOf(MoodEnergy.LOW, MoodEnergy.MEDIUM),
+            // An unknown word is left out; the nouns agree with nothing.
+            moodWords = listOf("relaxed", "serene", "grateful"),
+            moodTags = listOf("hiking")
+        )
+        assertEquals(
+            "Humeur de la journée : bonne. Quadrant : Calme. Énergie : basse, moyenne. " +
+                "Ressentis : détente, gratitude. Tags : hiking.",
+            DayDocument.header(facts)
+        )
+        // The Mood Meter in the facts embeds every day again, once.
+        assertEquals("days-v3", DayDocument.VERSION)
+    }
+
+    @Test
+    fun `the facts name six words at most, and a day off the Meter reads as before`() {
+        val many = listOf("excited", "motivated", "proud", "happy", "focused", "inspired", "relaxed", "content")
+        val header = DayDocument.header(DayFacts(day = day, moodAverage = 4.6, moodQuadrant = MoodQuadrant.CHARGED, moodWords = many))
+        assertTrue(header, header.contains("Ressentis : enthousiasme, motivation, fierté, bonheur, concentration, inspiration."))
+        assertFalse(header.contains("détente"))
+        assertEquals(
+            "Humeur de la journée : bonne.",
+            DayDocument.header(DayFacts(day = day, moodAverage = 3.8))
+        )
+    }
+
+    @Test
     fun `mood words and bands follow the faces' thresholds`() {
         assertEquals("très mauvaise", DayDocument.moodWord(1.5))
         assertEquals("mauvaise", DayDocument.moodWord(2.0))
@@ -107,8 +141,8 @@ class DayDocumentTest {
         assertEquals("excellente", DayDocument.moodWord(4.5))
         assertEquals("nuit courte", DayDocument.sleepWords(5 * 60))
         assertEquals("longue nuit", DayDocument.sleepWords(8 * 60))
-        assertEquals("journée très calme", DayDocument.stepsWords(2_000))
-        assertEquals("journée calme", DayDocument.stepsWords(5_000))
+        assertEquals("journée très peu active", DayDocument.stepsWords(2_000))
+        assertEquals("journée peu active", DayDocument.stepsWords(5_000))
         assertEquals("journée active", DayDocument.stepsWords(9_000))
     }
 

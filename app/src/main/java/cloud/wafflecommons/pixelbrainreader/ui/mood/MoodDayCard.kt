@@ -2,6 +2,7 @@
 
 package cloud.wafflecommons.pixelbrainreader.ui.mood
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -46,6 +47,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEmojiSet
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodMeter
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodQuadrant
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodScoreWords
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodTagBook
 import cloud.wafflecommons.pixelbrainreader.data.repository.MoodEntry
@@ -154,9 +157,11 @@ private fun FacesRow(set: MoodEmojiSet, words: MoodScoreWords, onPick: (Int) -> 
 }
 
 /**
- * One check-in (MD7): the time, the face on its mood colour and the score's word; what · who ·
- * where; the note. On a writing device a tap fixes it and a sideways swipe deletes it (MD4), with
- * Delete as TalkBack's action (a swipe is no TalkBack gesture).
+ * One check-in (MD7): the time, the face on its mood colour and the score's word; its quadrant and
+ * energy, then its words (v14, MM5); what · who · where; the note. A check-in with a quadrant draws
+ * its row on that quadrant's tone, everything on it in the tone's content colour (the owner's Q10);
+ * one without keeps the plain row. On a writing device a tap fixes it and a sideways swipe deletes
+ * it (MD4), with Delete as TalkBack's action (a swipe is no TalkBack gesture).
  */
 @Composable
 internal fun CheckInRow(
@@ -173,12 +178,18 @@ internal fun CheckInRow(
 ) {
     val shape = segmentShape(index, count)
     val tags = MoodTagLook.byCategory(entry.activities, book)
-    val description = buildString {
-        append(entry.time).append(", ").append(words.of(entry.score)).append(", ").append(entry.score).append(" out of 5")
-        if (tags.isNotEmpty()) append(", ").append(tags.joinToString(", "))
-        entry.note?.takeIf { it.isNotBlank() }?.let { append(", note: ").append(it) }
-    }
-    DeleteSwipe(enabled = !readOnly, shape = shape, onDelete = onDelete, modifier = modifier) {
+    val meterLine = MoodMeterLook.line(entry)
+    val feelings = MoodMeterLook.words(entry)
+    val description = MoodMeterLook.rowDescription(entry, words.of(entry.score), tags)
+    // The quadrant's tone (Q10): its container under the row, its content colour for all written on it.
+    // A plain row keeps surfaceContainerHigh and onSurface (Surface's own pick for it). A fix that moves
+    // the quadrant fades the row to its new tone, as the sheet's wash does.
+    val scheme = MaterialTheme.colorScheme
+    val tone = MoodMeter.quadrantOf(entry)?.let { MoodQuadrantTones.of(it, scheme) }
+    val container by animateColorAsState(tone?.container ?: scheme.surfaceContainerHigh, label = "checkInTone")
+    // A Tense row is on errorContainer, the swipe's own colour: its swipe takes the stronger error colour.
+    val strongSwipe = MoodMeter.quadrantOf(entry) == MoodQuadrant.TENSE
+    DeleteSwipe(enabled = !readOnly, shape = shape, onDelete = onDelete, modifier = modifier, strong = strongSwipe) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -189,7 +200,8 @@ internal fun CheckInRow(
                     if (!readOnly) customActions = listOf(CustomAccessibilityAction("Delete") { onDelete(); true })
                 },
             shape = shape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh
+            color = container,
+            contentColor = tone?.content ?: scheme.onSurface
         ) {
             Column(
                 modifier = Modifier
@@ -202,9 +214,16 @@ internal fun CheckInRow(
                     MoodFace(entry.score, set, 32.dp)
                     Text(words.of(entry.score), style = MaterialTheme.typography.titleSmall)
                 }
+                if (meterLine != null || feelings.isNotEmpty()) {
+                    // The Mood Meter's part (MM5): "Calm · Low energy", then the words, close together.
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        meterLine?.let { Text(it, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold) }
+                        if (feelings.isNotEmpty()) Text(feelings.joinToString(", "), style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
                 if (tags.isNotEmpty()) MoodTagLine(names = tags, book = book)
                 entry.note?.takeIf { it.isNotBlank() }?.let { note ->
-                    Text(note, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(note, style = MaterialTheme.typography.bodyMedium, color = tone?.content ?: scheme.onSurfaceVariant)
                 }
             }
         }
@@ -213,7 +232,15 @@ internal fun CheckInRow(
 
 /** The swipe to delete (MD4), InboxScreen's TriageSwipe pattern: the row springs back while the list catches up. */
 @Composable
-private fun DeleteSwipe(enabled: Boolean, shape: Shape, onDelete: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+private fun DeleteSwipe(
+    enabled: Boolean,
+    shape: Shape,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
+    /** error / onError instead of errorContainer, for a row already drawn on errorContainer (Tense). */
+    strong: Boolean = false,
+    content: @Composable () -> Unit
+) {
     val state = rememberSwipeToDismissBoxState()
     val scope = rememberCoroutineScope()
     val currentOnDelete by rememberUpdatedState(onDelete)
@@ -239,13 +266,14 @@ private fun DeleteSwipe(enabled: Boolean, shape: Shape, onDelete: () -> Unit, mo
                     modifier = Modifier
                         .fillMaxSize()
                         .clip(shape)
-                        .background(MaterialTheme.colorScheme.errorContainer)
+                        .background(if (strong) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.errorContainer)
                         .padding(horizontal = 24.dp),
                     contentAlignment = if (direction == SwipeToDismissBoxValue.EndToStart) Alignment.CenterEnd else Alignment.CenterStart
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Rounded.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer)
-                        Text("Delete", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onErrorContainer)
+                        val onSwipe = if (strong) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onErrorContainer
+                        Icon(Icons.Rounded.Delete, contentDescription = null, tint = onSwipe)
+                        Text("Delete", style = MaterialTheme.typography.labelLarge, color = onSwipe)
                     }
                 }
             }

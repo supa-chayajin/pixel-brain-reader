@@ -1,5 +1,6 @@
 package cloud.wafflecommons.pixelbrainreader.data.review
 
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodFeelings
 import cloud.wafflecommons.pixelbrainreader.data.work.CoachSeeds
 import cloud.wafflecommons.pixelbrainreader.data.work.LogKind
 
@@ -21,6 +22,13 @@ object WeeklyCoach {
                     "Humeur moyenne : ${f.decimal(mood.average)}/5 sur ${f.count(mood.days, "jour", "jours")}" +
                         (mood.previousAverage?.let { ", contre ${f.decimal(it)} la semaine précédente" } ?: "") + "."
                 )
+                // v14 (MM5): the check-ins on the Mood Meter, in the owner's French names (Q18), most first.
+                mood.mix.takeIf { it.placed > 0 }?.let { mix ->
+                    add(
+                        "Quadrants : " + mix.ranked.joinToString(", ") { (quadrant, n) -> "${MoodFeelings.noun(quadrant)} $n" } +
+                            " (sur ${f.count(mix.checkIns, "humeur notée", "humeurs notées")})."
+                    )
+                }
             }
             facts.health?.let { health ->
                 health.sleepMinutesAverage?.let { add("Sommeil moyen : ${f.duration(it)} sur ${f.count(health.nights, "nuit", "nuits")}.") }

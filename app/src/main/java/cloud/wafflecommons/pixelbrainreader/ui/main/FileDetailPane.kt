@@ -386,6 +386,8 @@ fun FileDetailPane(
                             // Only a daily note has a mood header (MD15): a worklog named by its date doesn't.
                             val noteDay = remember(filePath) { ReaderMoodHeader.dayOf(filePath) }
                             val moodState by moodViewModel.uiState.collectAsStateWithLifecycle()
+                            // AppClock's day: the header says "Today's" only on today's note (v14, MM5).
+                            val today by moodViewModel.today.collectAsStateWithLifecycle()
                             // The note's day, loaded when the note opens and again if the shared model moved
                             // away from it (its midnight rule moves a "today" it holds to the new day).
                             LaunchedEffect(noteDay, moodState.selectedDate) {
@@ -498,13 +500,20 @@ fun FileDetailPane(
                                             // The day's top tags through the mapping: old names count as their tag.
                                             val topDailyTags = remember(moodData, moodBook) { moodBook.topOf(moodData.entries) }
                                             val lastUpdate = remember(moodData) { moodData.entries.firstOrNull()?.time }
+                                            // The day's quadrant and its top words (v14, MM5, Q19); the header never shows under screen-share safe.
+                                            val dayLook = remember(moodData) {
+                                                cloud.wafflecommons.pixelbrainreader.ui.mood.MoodMeterLook.day(moodData.entries)
+                                            }
 
                                             DailyNoteHeader(
                                                 emoji = moodData.summary.mainEmoji,
                                                 lastUpdate = lastUpdate,
                                                 topDailyTags = topDailyTags,
                                                 modifier = Modifier.padding(top = 16.dp),
-                                                tagBook = moodBook
+                                                tagBook = moodBook,
+                                                quadrant = dayLook.quadrant,
+                                                topWords = dayLook.topWords,
+                                                isToday = noteDay == today
                                             )
                                             HorizontalDivider(
                                                 modifier = Modifier.padding(vertical = 8.dp),

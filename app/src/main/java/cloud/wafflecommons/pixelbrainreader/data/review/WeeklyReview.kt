@@ -11,6 +11,9 @@ import cloud.wafflecommons.pixelbrainreader.data.local.entity.MoodEntity
 import cloud.wafflecommons.pixelbrainreader.data.model.HabitConfig
 import cloud.wafflecommons.pixelbrainreader.data.model.HabitLogEntry
 import cloud.wafflecommons.pixelbrainreader.data.model.HabitStatus
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodFeelings
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodMix
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodRows
 import cloud.wafflecommons.pixelbrainreader.data.remote.FileHistory
 import cloud.wafflecommons.pixelbrainreader.data.vault.MirrorNotes
 import cloud.wafflecommons.pixelbrainreader.data.vault.VaultSchema
@@ -75,7 +78,8 @@ data class ReviewWeek(val weekBasedYear: Int, val week: Int) {
 /** A habit's week: the days it was done, out of the days it was planned (null: an interval habit). */
 data class HabitWeek(val title: String, val done: Int, val planned: Int?)
 
-data class MoodWeek(val average: Double, val days: Int, val previousAverage: Double?)
+/** The week's mood: each day's average first, and (v14, MM5) its check-ins on the Mood Meter. */
+data class MoodWeek(val average: Double, val days: Int, val previousAverage: Double?, val mix: MoodMix.Mix = MoodMix.Mix.EMPTY)
 
 /** One day's measured health; zero means not measured. */
 data class DayHealth(val sleepMinutes: Long, val steps: Long)
@@ -150,7 +154,7 @@ object WeeklyActivity {
     /** Each day's average first, so a day logged five times weighs as much as a day logged once. */
     fun mood(week: List<MoodEntity>, previous: List<MoodEntity>): MoodWeek? {
         val average = dailyAverage(week) ?: return null
-        return MoodWeek(average, week.map { it.date }.distinct().size, dailyAverage(previous))
+        return MoodWeek(average, week.map { it.date }.distinct().size, dailyAverage(previous), MoodMix.of(week.map(MoodRows::toEntry)))
     }
 
     private fun dailyAverage(entries: List<MoodEntity>): Double? =
@@ -306,10 +310,17 @@ object WeeklyReviewFormat {
                 "${habit.done} fois"
             }
         })
-        section("🙂 Humeur", listOfNotNull(facts.mood?.let { mood ->
-            "- Moyenne : ${decimal(mood.average)}/5 sur ${count(mood.days, "jour", "jours")}" +
-                (mood.previousAverage?.let { " (semaine précédente : ${decimal(it)})" } ?: "")
-        }))
+        section("🙂 Humeur", listOfNotNull(
+            facts.mood?.let { mood ->
+                "- Moyenne : ${decimal(mood.average)}/5 sur ${count(mood.days, "jour", "jours")}" +
+                    (mood.previousAverage?.let { " (semaine précédente : ${decimal(it)})" } ?: "")
+            },
+            // v14 (MM5): the quadrant mix, the owner's French names (Q18), most first.
+            facts.mood?.mix?.takeIf { it.placed > 0 }?.let { mix ->
+                "- Quadrants : " + mix.ranked.joinToString(" · ") { (quadrant, n) -> "${MoodFeelings.noun(quadrant)} $n" } +
+                    " (sur ${count(mix.checkIns, "humeur notée", "humeurs notées")})"
+            }
+        ))
         section("🛌 Sommeil et pas", facts.health?.let { health ->
             listOfNotNull(
                 health.sleepMinutesAverage?.let { "- Sommeil moyen : ${duration(it)} (${count(health.nights, "nuit", "nuits")})" },

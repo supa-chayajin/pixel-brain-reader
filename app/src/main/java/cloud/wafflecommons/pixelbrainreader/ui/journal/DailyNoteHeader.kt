@@ -3,6 +3,7 @@
 package cloud.wafflecommons.pixelbrainreader.ui.journal
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,9 +26,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cloud.wafflecommons.pixelbrainreader.data.health.DailyHealthMetrics
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodQuadrant
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodTagBook
 import cloud.wafflecommons.pixelbrainreader.data.repository.WeatherData
 import cloud.wafflecommons.pixelbrainreader.ui.daily.DailyMoodPoint
+import cloud.wafflecommons.pixelbrainreader.ui.mood.MoodMeterLook
+import cloud.wafflecommons.pixelbrainreader.ui.mood.MoodQuadrantTones
 import cloud.wafflecommons.pixelbrainreader.ui.mood.MoodTagLine
 import cloud.wafflecommons.pixelbrainreader.ui.mood.NoCheckInMark
 import androidx.compose.ui.text.intl.Locale as ComposeLocale
@@ -36,7 +40,9 @@ import androidx.compose.ui.text.intl.Locale as ComposeLocale
  * The day's summary card: Daily's vitals block, and the reader's header above a daily note. 13.5
  * (MD15, MD18): a day without a check-in shows the one "no check-in" mark instead of a neutral
  * face; screen-share safe shows a hidden mark instead (never read as "no check-in"); the day's top
- * tags wear the tag look of the Mood tab; on Daily a tap on the face opens the Mood tab.
+ * tags wear the tag look of the Mood tab; on Daily a tap on the face opens the Mood tab. v14 (MM5,
+ * the owner's Q19): the halo takes the tone of the day's quadrant, the accent when no check-in has
+ * one, and the day's top words join its top tags; both hide with the mood.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -58,7 +64,13 @@ fun DailyNoteHeader(
     /** Daily: a tap on the face opens the Mood tab (MD15). Null: not tappable (the reader). */
     onOpenMood: (() -> Unit)? = null,
     /** Screen-share safe hides the mood: a neutral hidden mark, never the "no check-in" one. */
-    moodHidden: Boolean = false
+    moodHidden: Boolean = false,
+    /** The day's quadrant (v14, MM5, Q19): the halo takes its tone. Null: the accent, as before v14. */
+    quadrant: MoodQuadrant? = null,
+    /** The day's top words as English labels (Q19), shown with the top tags; never while [moodHidden]. */
+    topWords: List<String> = emptyList(),
+    /** False on a past daily note in the reader: the heading then says "Top …", not "Today's top …". */
+    isToday: Boolean = true
 ) {
 
     ElevatedCard(
@@ -81,8 +93,15 @@ fun DailyNoteHeader(
                 // Left: the day's mood on a turning sunny shape (13.2, Material 3 Expressive). On Daily a
                 // tap opens the Mood tab (MD15).
                 val openMood = onOpenMood
+                val scheme = MaterialTheme.colorScheme
+                // The day's quadrant tone (Q19), the accent when no check-in has a quadrant; a check-in that
+                // moves the day's quadrant fades the halo to its new tone. Hidden: neutral at once, never a fade.
+                val dayTone by animateColorAsState(
+                    quadrant?.let { MoodQuadrantTones.of(it, scheme).container } ?: scheme.primaryContainer,
+                    label = "dayQuadrant"
+                )
                 cloud.wafflecommons.pixelbrainreader.ui.components.ExpressiveHalo(
-                    color = if (moodHidden) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.primaryContainer,
+                    color = if (moodHidden) scheme.surfaceContainerHighest else dayTone,
                     size = 92.dp,
                     shape = androidx.compose.material3.MaterialShapes.Sunny,
                     modifier = Modifier
@@ -134,12 +153,22 @@ fun DailyNoteHeader(
                         }
                     }
                     
-                    if (topDailyTags.isNotEmpty()) {
+                    // The day's top words join its top tags (v14, MM5, Q19); they hide with the mood.
+                    val shownWords = topWords.takeUnless { moodHidden }.orEmpty()
+                    val tagsHeading = MoodMeterLook.topHeading(hasTags = topDailyTags.isNotEmpty(), hasWords = shownWords.isNotEmpty(), isToday = isToday)
+                    if (tagsHeading != null) {
                         Spacer(modifier = Modifier.height(12.dp))
-                        Text("Today's top tags", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        Text(tagsHeading, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                         Spacer(modifier = Modifier.height(4.dp))
-                        // The Mood tab's tag look (MD15): each tag's icon in its category's colour, its current name.
-                        MoodTagLine(names = topDailyTags, book = tagBook, modifier = Modifier.fillMaxWidth())
+                        if (topDailyTags.isNotEmpty()) {
+                            // The Mood tab's tag look (MD15): each tag's icon in its category's colour, its current name.
+                            MoodTagLine(names = topDailyTags, book = tagBook, modifier = Modifier.fillMaxWidth())
+                        }
+                        if (shownWords.isNotEmpty()) {
+                            if (topDailyTags.isNotEmpty()) Spacer(modifier = Modifier.height(4.dp))
+                            // In the tags' label style, listed as the Mood tab's rows list a check-in's words.
+                            Text(shownWords.joinToString(", "), style = MaterialTheme.typography.labelLarge)
+                        }
                     }
                 }
             }

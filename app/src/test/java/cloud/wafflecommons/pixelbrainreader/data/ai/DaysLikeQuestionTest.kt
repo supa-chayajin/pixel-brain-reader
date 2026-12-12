@@ -3,6 +3,8 @@ package cloud.wafflecommons.pixelbrainreader.data.ai
 import cloud.wafflecommons.pixelbrainreader.data.days.DayFacts
 import cloud.wafflecommons.pixelbrainreader.data.days.DayGame
 import cloud.wafflecommons.pixelbrainreader.data.days.DayNote
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEnergy
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodQuadrant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -85,6 +87,17 @@ class DaysLikeQuestionTest {
         assertFalse(context.contains("Activité"))
         assertFalse(context.contains("garden"))
         assertTrue(context.contains("Moments : Jardin et soupe"))
+    }
+
+    @Test
+    fun `the Mood Meter reaches the context, and screen-share safe keeps it out too (MM5)`() {
+        val onMeter = today.copy(moodQuadrant = MoodQuadrant.CALM, moodEnergies = listOf(MoodEnergy.LOW), moodWords = listOf("grateful"))
+        val shown = DaysLikeQuestion.context(onMeter, listOf(past), hideHealth = false)
+        assertTrue(shown, shown.contains("Quadrant : Calme. Énergie : basse. Ressentis : gratitude."))
+
+        val hidden = DaysLikeQuestion.context(onMeter, listOf(past), hideHealth = true)
+        for (word in listOf("Quadrant", "Calme", "Énergie", "Ressentis", "gratitude")) assertFalse(word, hidden.contains(word))
+        assertTrue(hidden.contains("Moments : Jardin"))
     }
 
     @Test

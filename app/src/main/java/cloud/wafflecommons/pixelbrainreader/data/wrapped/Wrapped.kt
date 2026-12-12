@@ -6,7 +6,10 @@ import cloud.wafflecommons.pixelbrainreader.data.model.HabitConfig
 import cloud.wafflecommons.pixelbrainreader.data.model.HabitLogEntry
 import cloud.wafflecommons.pixelbrainreader.data.model.HabitStatus
 import cloud.wafflecommons.pixelbrainreader.data.modes.CustodySchedule
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodMix
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodQuadrant
 import cloud.wafflecommons.pixelbrainreader.data.remote.FileHistory
+import cloud.wafflecommons.pixelbrainreader.data.repository.MoodEntry
 import cloud.wafflecommons.pixelbrainreader.data.review.WeeklyActivity
 import cloud.wafflecommons.pixelbrainreader.data.vault.NoteLocation
 import cloud.wafflecommons.pixelbrainreader.data.vault.VaultSchema
@@ -27,6 +30,16 @@ object Wrapped {
     /** A name and how many: a folder's notes, a tag's uses, a game's minutes. */
     data class Count(val name: String, val count: Int)
 
+    /**
+     * A quadrant's part of the check-ins placed on the Mood Meter (v14, MM5): [count] of them, and
+     * [percent], the whole percent rounded down ([percentDown]), so no share reads as more than it is:
+     * 199 of 200 reads 99, and only all of them read 100.
+     */
+    data class QuadrantShare(val quadrant: MoodQuadrant, val count: Int, val percent: Int) {
+        /** Some check-ins that round down to 0: the card says under 1 % rather than 0. */
+        val belowOnePercent: Boolean get() = count > 0 && percent == 0
+    }
+
     sealed interface Card {
         data class Opening(val year: Int, val from: LocalDate, val to: LocalDate) : Card {
             val days: Int get() = ChronoUnit.DAYS.between(from, to).toInt() + 1
@@ -38,6 +51,18 @@ object Wrapped {
         data class Tags(val top: List<Count>) : Card
 
         data class Mood(val average: Double, val days: Int, val bestMonth: YearMonth?, val bestMonthAverage: Double?) : Card
+
+        /**
+         * The period's check-ins on the Mood Meter (v14, MM5): [shares] holds the quadrants at least one
+         * falls in, most first, a tie in the Meter's order; [top] is the first, the card's headline. Out
+         * of [checkIns] check-ins, [placed] have a quadrant.
+         */
+        data class MoodQuadrants(val top: MoodQuadrant, val shares: List<QuadrantShare>, val placed: Int, val checkIns: Int) : Card {
+            /** The quadrants holding the most check-ins, in [shares]' order: [top] alone when it leads, more on a tie. */
+            val leaders: List<MoodQuadrant>
+                get() = shares.firstOrNull()?.let { lead -> shares.takeWhile { it.count == lead.count }.map { it.quadrant } }
+                    ?: listOf(top)
+        }
 
         data class Habits(val checkIns: Int, val habitsKept: Int, val bestStreak: Count?) : Card
 
@@ -68,6 +93,8 @@ object Wrapped {
         /** Each counted note's tags, read from its text. */
         val tags: Map<String, List<String>>,
         val moodByDay: Map<LocalDate, Double>,
+        /** The check-ins [moodByDay] averages, each as the screens read it: the Mood Meter card counts their quadrants (v14, MM5). */
+        val moodCheckIns: List<MoodEntry>,
         val habits: List<HabitConfig>,
         val habitLogs: Map<String, List<HabitLogEntry>>,
         val custody: CustodySchedule?,
@@ -85,6 +112,7 @@ object Wrapped {
             notes.takeIf { it.created + it.edited + it.workNotes > 0 },
             tags(facts),
             mood(facts.moodByDay),
+            moodQuadrants(facts.moodCheckIns),
             habits(facts),
             body(facts.healthDays),
             games(facts.gameSessions),
@@ -141,6 +169,26 @@ object Wrapped {
             .maxWithOrNull(compareBy<Map.Entry<YearMonth, Double>> { it.value }.thenBy { it.key })
         return Card.Mood(byDay.values.average(), byDay.size, best?.key, best?.value)
     }
+
+    /**
+     * The Mood Meter card (v14, MM5): [checkIns] counted by the quadrant each shows, through [MoodMix].
+     * A check-in without a quadrant counts in the total only. Left out while none has one, as is every
+     * check-in from before 14.0 (none has an energy).
+     */
+    fun moodQuadrants(checkIns: List<MoodEntry>): Card.MoodQuadrants? {
+        val mix = MoodMix.of(checkIns)
+        val ranked = mix.ranked
+        if (mix.placed == 0 || ranked.isEmpty()) return null
+        return Card.MoodQuadrants(
+            top = ranked.first().first,
+            shares = ranked.map { (quadrant, count) -> QuadrantShare(quadrant, count, percentDown(count, mix.placed)) },
+            placed = mix.placed,
+            checkIns = mix.checkIns
+        )
+    }
+
+    /** [part] of [whole] as a whole percent rounded down, so never more than it is; 0 of nothing is 0. */
+    fun percentDown(part: Int, whole: Int): Int = if (whole <= 0) 0 else (part.toLong() * 100 / whole).toInt()
 
     fun habits(facts: Facts): Card.Habits? {
         val from = facts.from.toString()

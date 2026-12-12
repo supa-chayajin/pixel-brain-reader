@@ -57,11 +57,7 @@ object DaysLikeQuestion {
 
     /** One day's facts and writing; the mood, its notes and the health figures left out when [hideHealth]. */
     fun describe(facts: DayFacts, hideHealth: Boolean): String {
-        val shown = if (hideHealth) {
-            facts.copy(moodAverage = null, moodTags = emptyList(), moodNotes = emptyList(), sleepMinutes = null, steps = null)
-        } else {
-            facts
-        }
+        val shown = if (hideHealth) facts.withoutMoodAndHealth() else facts
         return listOf(DayDocument.header(shown), DayDocument.body(shown))
             .filter { it.isNotBlank() }
             .joinToString("\n")

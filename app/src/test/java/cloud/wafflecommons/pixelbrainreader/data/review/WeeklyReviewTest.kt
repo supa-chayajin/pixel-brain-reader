@@ -9,6 +9,8 @@ import cloud.wafflecommons.pixelbrainreader.data.local.entity.MoodEntity
 import cloud.wafflecommons.pixelbrainreader.data.model.HabitConfig
 import cloud.wafflecommons.pixelbrainreader.data.model.HabitLogEntry
 import cloud.wafflecommons.pixelbrainreader.data.model.HabitStatus
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodMix
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodQuadrant
 import cloud.wafflecommons.pixelbrainreader.data.remote.FileHistory
 import cloud.wafflecommons.pixelbrainreader.data.work.LogEntry
 import cloud.wafflecommons.pixelbrainreader.data.work.LogKind
@@ -227,8 +229,40 @@ class WeeklyReviewTest {
     fun `mood averages each day first, then compares with the week before`() {
         fun mood(date: String, score: Int, at: Long) = MoodEntity(at, date, "09:00", score, "", "", null)
         val week = listOf(mood("2026-11-09", 3, 1), mood("2026-11-09", 5, 2), mood("2026-11-10", 2, 3))
-        assertEquals(MoodWeek(3.0, 2, 4.0), WeeklyActivity.mood(week, listOf(mood("2026-11-03", 4, 4))))
+        // Three check-ins, none on the Mood Meter (no energy, no pick).
+        assertEquals(
+            MoodWeek(3.0, 2, 4.0, MoodMix.Mix(emptyMap(), emptyMap(), 3)),
+            WeeklyActivity.mood(week, listOf(mood("2026-11-03", 4, 4)))
+        )
         assertNull(WeeklyActivity.mood(emptyList(), emptyList()))
+    }
+
+    @Test
+    fun `the week's check-ins on the Mood Meter read in French, most first (MM5, Q18)`() {
+        fun mood(date: String, score: Int, at: Long, energy: String = "") =
+            MoodEntity(at, date, "09:00", score, "", "", null, energy = energy)
+        val week = listOf(
+            mood("2026-11-09", 4, 1, energy = "low"), // Calme
+            mood("2026-11-09", 5, 2, energy = "low"), // Calme
+            mood("2026-11-10", 5, 3, energy = "high"), // Élan
+            mood("2026-11-11", 2, 4, energy = "high"), // Tension
+            mood("2026-11-12", 3, 5) // not on the Meter
+        )
+        val moodWeek = WeeklyActivity.mood(week, emptyList())!!
+        assertEquals(mapOf(MoodQuadrant.CALM to 2, MoodQuadrant.CHARGED to 1, MoodQuadrant.TENSE to 1), moodWeek.mix.quadrants)
+
+        val note = WeeklyReviewFormat.render(w46, WeeklyFacts(mood = moodWeek))
+        // A tie keeps the Meter's order: Élan before Tension.
+        assertTrue(note, note.contains("- Quadrants : Calme 2 · Élan 1 · Tension 1 (sur 5 humeurs notées)\n"))
+        val one = WeeklyReviewFormat.render(w46, WeeklyFacts(mood = MoodWeek(4.0, 1, null, MoodMix.Mix(mapOf(MoodQuadrant.CALM to 1), emptyMap(), 1))))
+        assertTrue(one, one.contains("- Quadrants : Calme 1 (sur 1 humeur notée)\n"))
+    }
+
+    @Test
+    fun `a week with no check-in on the Mood Meter has no quadrants line`() {
+        val note = WeeklyReviewFormat.render(w46, WeeklyFacts(mood = MoodWeek(3.5, 4, null, MoodMix.Mix(emptyMap(), emptyMap(), 6))))
+        assertTrue(note.contains("- Moyenne : 3,5/5 sur 4 jours\n"))
+        assertFalse(note.contains("Quadrants"))
     }
 
     @Test

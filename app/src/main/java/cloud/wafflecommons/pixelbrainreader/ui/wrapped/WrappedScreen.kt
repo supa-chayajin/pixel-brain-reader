@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,6 +24,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mood
 import androidx.compose.material.icons.rounded.SportsEsports
@@ -47,6 +49,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -60,9 +63,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import cloud.wafflecommons.pixelbrainreader.data.local.preferences.GamificationPreferences
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEmojiSet
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodFeelings
 import cloud.wafflecommons.pixelbrainreader.data.system.AppClock
 import cloud.wafflecommons.pixelbrainreader.data.wrapped.Wrapped
 import cloud.wafflecommons.pixelbrainreader.data.wrapped.WrappedRepository
+import cloud.wafflecommons.pixelbrainreader.ui.components.SegmentedGroup
+import cloud.wafflecommons.pixelbrainreader.ui.mood.MoodPalette
+import cloud.wafflecommons.pixelbrainreader.ui.mood.MoodQuadrantTones
 import cloud.wafflecommons.pixelbrainreader.ui.theme.NavBarClearance
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -103,12 +110,32 @@ class WrappedViewModel @Inject constructor(
 
 /**
  * What Wrapped shows (13.5, MD18 and the owner's answer 5): screen-share safe leaves out the health
- * cards, the mood and the sleep and steps, as Life Stats hides them. Filtered live, so turning it on
- * while the page is open applies at once. Pure.
+ * cards, the mood, its Mood Meter mix (v14, MM5) and the sleep and steps, as Life Stats hides them.
+ * Filtered live, so turning it on while the page is open applies at once. Pure.
  */
 internal object WrappedVisibility {
     fun shown(cards: List<Wrapped.Card>, hideHealth: Boolean): List<Wrapped.Card> =
-        if (hideHealth) cards.filterNot { it is Wrapped.Card.Mood || it is Wrapped.Card.Body } else cards
+        if (hideHealth) {
+            cards.filterNot { it is Wrapped.Card.Mood || it is Wrapped.Card.MoodQuadrants || it is Wrapped.Card.Body }
+        } else {
+            cards
+        }
+}
+
+/** The cards' words that follow a rule, kept apart to be tested. */
+internal object WrappedLines {
+    /**
+     * The Mood Meter card's headline (v14, MM5): "Mostly Calm" only when Calm leads; a tie of two names
+     * both, a tie of more says so.
+     */
+    fun moodMeterHeadline(card: Wrapped.Card.MoodQuadrants): String {
+        val leaders = card.leaders
+        return when (leaders.size) {
+            1 -> "Mostly ${MoodFeelings.label(leaders.single())}"
+            2 -> "${MoodFeelings.label(leaders[0])} and ${MoodFeelings.label(leaders[1])}"
+            else -> "An even mix"
+        }
+    }
 }
 
 /**
@@ -190,8 +217,11 @@ private fun PageDots(count: Int, current: Int) {
     }
 }
 
-/** A card's container and content colors, its shape and icon. */
-private data class Look(val container: Color, val content: Color, val shape: Shape, val icon: ImageVector)
+/**
+ * A card's container and content colors, its shape and icon. [badge] colors the emblem in place of the
+ * content's light tint: the Mood Meter card's, in its top quadrant's tone (v14, MM5).
+ */
+private data class Look(val container: Color, val content: Color, val shape: Shape, val icon: ImageVector, val badge: MoodPalette.Tone? = null)
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -207,6 +237,15 @@ private fun lookOf(card: Wrapped.Card, index: Int): Look {
         is Wrapped.Card.Notes -> Look(container, content, MaterialShapes.Cookie9Sided.toShape(), Icons.Rounded.Description)
         is Wrapped.Card.Tags -> Look(container, content, MaterialShapes.Clover4Leaf.toShape(), Icons.Rounded.Tag)
         is Wrapped.Card.Mood -> Look(container, content, MaterialShapes.Flower.toShape(), Icons.Rounded.Mood)
+        // A neutral card: the quadrants' tones are the scheme's containers, so a coloured card would hide the one it shares.
+        is Wrapped.Card.MoodQuadrants -> Look(
+            scheme.surfaceContainerHigh,
+            scheme.onSurface,
+            MaterialShapes.PuffyDiamond.toShape(),
+            Icons.Rounded.GridView,
+            // The leader's tone; a tie has no leader, so the card's own badge.
+            badge = card.leaders.singleOrNull()?.let { MoodQuadrantTones.of(it, scheme) }
+        )
         is Wrapped.Card.Habits -> Look(container, content, MaterialShapes.Cookie12Sided.toShape(), Icons.Rounded.TaskAlt)
         is Wrapped.Card.Body -> Look(container, content, MaterialShapes.Pill.toShape(), Icons.Rounded.Bedtime)
         is Wrapped.Card.Games -> Look(container, content, MaterialShapes.Gem.toShape(), Icons.Rounded.SportsEsports)
@@ -223,7 +262,12 @@ private fun WrappedCard(card: Wrapped.Card, faces: MoodEmojiSet, index: Int, mod
             modifier = Modifier.verticalScroll(rememberScrollState()).padding(28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Surface(shape = look.shape, color = look.content.copy(alpha = 0.12f), modifier = Modifier.size(72.dp)) {
+            Surface(
+                shape = look.shape,
+                color = look.badge?.container ?: look.content.copy(alpha = 0.12f),
+                contentColor = look.badge?.content ?: look.content,
+                modifier = Modifier.size(72.dp)
+            ) {
                 Box(contentAlignment = Alignment.Center) { Icon(look.icon, contentDescription = null, modifier = Modifier.size(34.dp)) }
             }
             Spacer(Modifier.height(8.dp))
@@ -232,6 +276,7 @@ private fun WrappedCard(card: Wrapped.Card, faces: MoodEmojiSet, index: Int, mod
                 is Wrapped.Card.Notes -> Notes(card)
                 is Wrapped.Card.Tags -> Tags(card)
                 is Wrapped.Card.Mood -> Mood(card, faces)
+                is Wrapped.Card.MoodQuadrants -> MoodQuadrants(card)
                 is Wrapped.Card.Habits -> Habits(card)
                 is Wrapped.Card.Body -> Body(card)
                 is Wrapped.Card.Games -> Games(card)
@@ -299,6 +344,59 @@ private fun Mood(card: Wrapped.Card.Mood, faces: MoodEmojiSet) {
     if (card.bestMonth != null && card.bestMonthAverage != null) {
         val month = card.bestMonth.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
         Line("Your best month: $month, at %.1f".format(Locale.ENGLISH, card.bestMonthAverage))
+    }
+}
+
+/**
+ * The year on the Mood Meter (v14, MM5): the most common quadrant, how many check-ins have one, then
+ * each quadrant's share in its tone (the owner's Q10 and Q15, from the dynamic scheme).
+ */
+@Composable
+private fun MoodQuadrants(card: Wrapped.Card.MoodQuadrants) {
+    val scheme = MaterialTheme.colorScheme
+    Kicker("Mood Meter")
+    Big(WrappedLines.moodMeterHeadline(card))
+    Line("${grouped(card.placed)} of ${grouped(card.checkIns)} ${if (card.checkIns == 1) "check-in" else "check-ins"} on the Meter")
+    // The mix at a glance, each quadrant as wide as its check-ins. Decorative: the rows below say it in words.
+    Row(
+        modifier = Modifier.fillMaxWidth().height(12.dp).clip(CircleShape),
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        card.shares.filter { it.count > 0 }.forEach { share ->
+            Box(
+                Modifier
+                    .weight(share.count.toFloat())
+                    .fillMaxHeight()
+                    .background(MoodQuadrantTones.of(share.quadrant, scheme).container)
+            )
+        }
+    }
+    SegmentedGroup(Modifier.fillMaxWidth()) {
+        card.shares.forEach { share -> QuadrantShareRow(share, MoodQuadrantTones.of(share.quadrant, scheme)) }
+    }
+}
+
+/** One quadrant's row: its name and check-ins, its share as a whole percent rounded down, in its [tone]; read as one by TalkBack. */
+@Composable
+private fun QuadrantShareRow(share: Wrapped.QuadrantShare, tone: MoodPalette.Tone) {
+    Surface(color = tone.container, contentColor = tone.content, shape = MaterialTheme.shapes.extraSmall, modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .semantics(mergeDescendants = true) {}
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(MoodFeelings.label(share.quadrant), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(if (share.count == 1) "1 check-in" else "${grouped(share.count)} check-ins", style = MaterialTheme.typography.bodyMedium)
+            }
+            Text(
+                if (share.belowOnePercent) "<1%" else "${share.percent}%",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+        }
     }
 }
 

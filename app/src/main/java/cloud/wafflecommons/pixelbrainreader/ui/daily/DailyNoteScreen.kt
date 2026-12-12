@@ -583,6 +583,10 @@ fun DailyNoteScreen(
                                     // The day's top tags through the mapping (MD13, MD15): old names count as their tag.
                                     val book by moodLook.book.collectAsStateWithLifecycle()
                                     val topTags = remember(moodData, book) { book.topOf(moodData?.entries.orEmpty()) }
+                                    // The day's quadrant and its top words (v14, MM5, the owner's Q19).
+                                    val dayLook = remember(moodData) {
+                                        cloud.wafflecommons.pixelbrainreader.ui.mood.MoodMeterLook.day(moodData?.entries.orEmpty())
+                                    }
                                     DailyNoteHeader(
                                         emoji = if (hideHealth) null else moodData?.summary?.mainEmoji,
                                         lastUpdate = if (hideHealth) null else lastUpdate,
@@ -596,7 +600,10 @@ fun DailyNoteScreen(
                                         tagBook = book,
                                         // The face opens the Mood tab (MD15); a hidden mood shows the hidden mark (MD18).
                                         onOpenMood = cloud.wafflecommons.pixelbrainreader.ui.mood.LocalOpenMoodTab.current,
-                                        moodHidden = hideHealth
+                                        moodHidden = hideHealth,
+                                        // The halo's quadrant tone and the top words hide with the face (Q19).
+                                        quadrant = if (hideHealth) null else dayLook.quadrant,
+                                        topWords = if (hideHealth) emptyList() else dayLook.topWords
                                     )
                                 }
                             }

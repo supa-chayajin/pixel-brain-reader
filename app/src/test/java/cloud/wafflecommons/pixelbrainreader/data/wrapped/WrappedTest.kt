@@ -5,8 +5,13 @@ import cloud.wafflecommons.pixelbrainreader.data.health.HealthInsights
 import cloud.wafflecommons.pixelbrainreader.data.model.HabitConfig
 import cloud.wafflecommons.pixelbrainreader.data.model.HabitLogEntry
 import cloud.wafflecommons.pixelbrainreader.data.model.HabitStatus
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodQuadrant
 import cloud.wafflecommons.pixelbrainreader.data.remote.FileHistory
+import cloud.wafflecommons.pixelbrainreader.data.repository.MoodEntry
+import cloud.wafflecommons.pixelbrainreader.ui.wrapped.WrappedLines
+import cloud.wafflecommons.pixelbrainreader.ui.wrapped.WrappedVisibility
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -27,13 +32,18 @@ class WrappedTest {
         hiddenWork: (String) -> Boolean = { false },
         tags: Map<String, List<String>> = emptyMap(),
         moods: Map<LocalDate, Double> = emptyMap(),
+        checkIns: List<MoodEntry> = emptyList(),
         habits: List<HabitConfig> = emptyList(),
         logs: Map<String, List<HabitLogEntry>> = emptyMap(),
         health: List<HealthInsights.Day> = emptyList(),
         games: List<GameSessionRecord> = emptyList(),
         level: Int = 0,
         xp: Int = 0
-    ) = Wrapped.Facts(from, today, history, zone, hiddenWork, tags, moods, habits, logs, null, health, games, level, xp, "")
+    ) = Wrapped.Facts(from, today, history, zone, hiddenWork, tags, moods, checkIns, habits, logs, null, health, games, level, xp, "")
+
+    /** A check-in as the screens read it: a face, with the Mood Meter's energy and pick as written. */
+    private fun checkIn(score: Int, energy: String? = null, quadrant: String? = null) =
+        MoodEntry(time = "12:00", score = score, label = "", activities = emptyList(), energy = energy, quadrant = quadrant)
 
     private val history = FileHistory(
         firstSeen = mapOf(
@@ -100,6 +110,120 @@ class WrappedTest {
         assertEquals(YearMonth.of(2026, 3), card.bestMonth)
         assertEquals(4.0, card.bestMonthAverage!!, 1e-9)
         assertNull(Wrapped.mood(emptyMap()))
+    }
+
+    @Test
+    fun `the Mood Meter card is left out while no check-in has a quadrant`() {
+        assertNull(Wrapped.moodQuadrants(emptyList()))
+        // No energy (every check-in before 14.0), or in between without a pick: no quadrant.
+        val unplaced = listOf(checkIn(5), checkIn(1), checkIn(3, energy = "medium"), checkIn(4, energy = "medium"))
+        assertNull(Wrapped.moodQuadrants(unplaced))
+        val cards = Wrapped.cards(facts(moods = mapOf(LocalDate.of(2026, 3, 1) to 3.25), checkIns = unplaced))
+        assertTrue(cards.any { it is Wrapped.Card.Mood })
+        assertTrue(cards.none { it is Wrapped.Card.MoodQuadrants })
+    }
+
+    @Test
+    fun `the Mood Meter card counts the quadrants most first, a check-in without one in the total only`() {
+        val card = Wrapped.moodQuadrants(
+            listOf(
+                checkIn(4, energy = "low"), // calm
+                checkIn(5, energy = "low"), // calm
+                checkIn(5, energy = "high"), // charged
+                checkIn(3, energy = "high", quadrant = "tense"), // picked between charged and tense
+                checkIn(3), // no energy: no quadrant
+                checkIn(2, energy = "medium") // in between, nothing picked: no quadrant
+            )
+        )!!
+        assertEquals(MoodQuadrant.CALM, card.top)
+        assertEquals(
+            listOf(
+                Wrapped.QuadrantShare(MoodQuadrant.CALM, 2, 50),
+                Wrapped.QuadrantShare(MoodQuadrant.CHARGED, 1, 25),
+                Wrapped.QuadrantShare(MoodQuadrant.TENSE, 1, 25)
+            ),
+            card.shares
+        )
+        assertEquals(4, card.placed)
+        assertEquals(6, card.checkIns)
+    }
+
+    @Test
+    fun `a tie lists the card with the first quadrant in the Meter's order, and its headline names both`() {
+        val card = Wrapped.moodQuadrants(
+            listOf(
+                checkIn(1, energy = "low"), // drained
+                checkIn(2, energy = "low"), // drained
+                checkIn(2, energy = "high"), // tense
+                checkIn(1, energy = "high") // tense
+            )
+        )!!
+        assertEquals(MoodQuadrant.TENSE, card.top)
+        assertEquals(listOf(MoodQuadrant.TENSE, MoodQuadrant.DRAINED), card.shares.map { it.quadrant })
+        assertEquals(listOf(50, 50), card.shares.map { it.percent })
+        // No "Mostly" without a lead (the review): a tie of two names both.
+        assertEquals(listOf(MoodQuadrant.TENSE, MoodQuadrant.DRAINED), card.leaders)
+        assertEquals("Tense and Drained", WrappedLines.moodMeterHeadline(card))
+    }
+
+    @Test
+    fun `the headline says Mostly only for a quadrant that leads, and an even mix for a wider tie`() {
+        val lead = Wrapped.moodQuadrants(listOf(checkIn(5, energy = "low"), checkIn(4, energy = "low"), checkIn(1, energy = "high")))!!
+        assertEquals(listOf(MoodQuadrant.CALM), lead.leaders)
+        assertEquals("Mostly Calm", WrappedLines.moodMeterHeadline(lead))
+
+        val three = Wrapped.moodQuadrants(listOf(checkIn(5, energy = "high"), checkIn(5, energy = "low"), checkIn(1, energy = "high")))!!
+        assertEquals(listOf(MoodQuadrant.CHARGED, MoodQuadrant.CALM, MoodQuadrant.TENSE), three.leaders)
+        assertEquals("An even mix", WrappedLines.moodMeterHeadline(three))
+    }
+
+    @Test
+    fun `shares are whole percents rounded down, so none reads as more than it is`() {
+        val card = Wrapped.moodQuadrants(List(199) { checkIn(5, energy = "low") } + checkIn(1, energy = "high"))!!
+        val calm = card.shares.single { it.quadrant == MoodQuadrant.CALM }
+        val tense = card.shares.single { it.quadrant == MoodQuadrant.TENSE }
+        // 99.5 %: never 100 while a check-in is elsewhere.
+        assertEquals(199, calm.count)
+        assertEquals(99, calm.percent)
+        assertFalse(calm.belowOnePercent)
+        // 0.5 %: under 1 %, never shown as none.
+        assertEquals(1, tense.count)
+        assertEquals(0, tense.percent)
+        assertTrue(tense.belowOnePercent)
+        assertEquals(200, card.placed)
+        assertEquals(33, Wrapped.percentDown(1, 3))
+        assertEquals(66, Wrapped.percentDown(2, 3))
+        assertEquals(100, Wrapped.percentDown(3, 3))
+        assertEquals(0, Wrapped.percentDown(0, 7))
+        assertEquals(0, Wrapped.percentDown(4, 0))
+    }
+
+    @Test
+    fun `the Mood Meter card comes right after the mood card`() {
+        val checkIns = listOf(checkIn(4, energy = "low"), checkIn(2, energy = "high"), checkIn(3))
+        val cards = Wrapped.cards(facts(moods = mapOf(LocalDate.of(2026, 11, 1) to 3.0), checkIns = checkIns))
+        assertEquals(
+            listOf(
+                Wrapped.Card.Opening(2026, from, today),
+                Wrapped.Card.Mood(3.0, 1, null, null),
+                Wrapped.Card.MoodQuadrants(
+                    top = MoodQuadrant.CALM,
+                    shares = listOf(Wrapped.QuadrantShare(MoodQuadrant.CALM, 1, 50), Wrapped.QuadrantShare(MoodQuadrant.TENSE, 1, 50)),
+                    placed = 2,
+                    checkIns = 3
+                ),
+                Wrapped.Card.Closing
+            ),
+            cards
+        )
+    }
+
+    @Test
+    fun `screen-share safe leaves the Mood Meter card out, as it does the mood card`() {
+        val cards = Wrapped.cards(facts(moods = mapOf(LocalDate.of(2026, 11, 1) to 4.0), checkIns = listOf(checkIn(5, energy = "high"))))
+        assertTrue(cards.any { it is Wrapped.Card.MoodQuadrants })
+        assertEquals(listOf(Wrapped.Card.Opening(2026, from, today), Wrapped.Card.Closing), WrappedVisibility.shown(cards, hideHealth = true))
+        assertEquals(cards, WrappedVisibility.shown(cards, hideHealth = false))
     }
 
     private fun log(habit: String, date: LocalDate, status: HabitStatus = HabitStatus.COMPLETED) =

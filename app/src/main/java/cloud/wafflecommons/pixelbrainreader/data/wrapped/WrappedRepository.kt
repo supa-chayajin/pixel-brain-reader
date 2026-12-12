@@ -6,6 +6,7 @@ import cloud.wafflecommons.pixelbrainreader.data.gamification.GamificationReposi
 import cloud.wafflecommons.pixelbrainreader.data.health.HealthInsightsRepository
 import cloud.wafflecommons.pixelbrainreader.data.local.dao.FileContentDao
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodRows
 import cloud.wafflecommons.pixelbrainreader.data.remote.FileHistory
 import cloud.wafflecommons.pixelbrainreader.data.remote.GitFileAges
 import cloud.wafflecommons.pixelbrainreader.data.repository.HabitRepository
@@ -46,12 +47,13 @@ class WrappedRepository @Inject constructor(
         val tags = fact("tags") {
             counted.associateWith { path -> fileContentDao.getContent(path)?.let { FrontmatterLines.getList(it, "tags") }.orEmpty() }
         }.orEmpty()
-        val moods = fact("mood") {
+        // The check-ins on a day that reads, once for both mood cards (v14, MM5): the mood card averages
+        // them by day, the Mood Meter card counts their quadrants, so the two speak of the same check-ins.
+        val checkIns = fact("mood") {
             moodRepository.getMoodsBetween(from, today).first()
-                .groupBy { it.date }
-                .mapNotNull { (date, entries) -> runCatching { LocalDate.parse(date) }.getOrNull()?.let { it to entries.map { e -> e.score.toDouble() }.average() } }
-                .toMap()
+                .mapNotNull { row -> runCatching { LocalDate.parse(row.date) }.getOrNull()?.let { day -> day to row } }
         }.orEmpty()
+        val moods = checkIns.groupBy({ it.first }, { it.second.score.toDouble() }).mapValues { (_, scores) -> scores.average() }
         val habits = fact("habits") { habitRepository.getHabitConfigs() }.orEmpty()
         val habitLogs = fact("habit logs") { habitRepository.getLogsBetweenFlow(from, today).first() }.orEmpty()
         // Yesterday's day and the night that ended this morning: today's steps aren't in yet.
@@ -73,6 +75,7 @@ class WrappedRepository @Inject constructor(
                 hiddenWork = { path -> visibility?.let { it.hideWork && it.isWorkPath(path) } ?: false },
                 tags = tags,
                 moodByDay = moods,
+                moodCheckIns = checkIns.map { MoodRows.toEntry(it.second) },
                 habits = habits,
                 habitLogs = habitLogs,
                 custody = custody,
