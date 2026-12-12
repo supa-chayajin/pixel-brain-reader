@@ -122,6 +122,13 @@ class MainActivity : FragmentActivity() {
             finish()
             return
         }
+        // 13.7, F2: the launcher's icon, tapped while a task a deep link started (a widget, a
+        // notification) is open, stacked a second copy on it: the launch already brought the task
+        // forward as it was, so this copy goes at once.
+        if (!isTaskRoot && intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER)) {
+            finish()
+            return
+        }
 
         enableEdgeToEdge()
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
