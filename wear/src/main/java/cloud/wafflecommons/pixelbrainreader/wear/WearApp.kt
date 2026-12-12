@@ -25,7 +25,7 @@ class WearApp : Application() {
  */
 class WearGraph(private val app: Application) {
 
-    /** Work that outlives a screen (a check-in queued as the screen closes): logged, never fatal. */
+    /** Work that outlives a screen (a check-in queued as the screen closes, the outbox's retry): logged, never fatal. */
     val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, e -> Log.w(TAG, "Bridge work failed: ${e.javaClass.simpleName}") }
     )
@@ -40,6 +40,7 @@ class WearGraph(private val app: Application) {
         states = states,
         versionCode = versionCode(),
         clock = System::currentTimeMillis,
+        scope = scope,
         onStateChanged = { TileService.getUpdater(app).requestUpdate(MoodTileService::class.java) }
     )
 

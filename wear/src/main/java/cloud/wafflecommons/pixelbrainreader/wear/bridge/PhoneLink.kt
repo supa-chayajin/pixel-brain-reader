@@ -5,13 +5,36 @@ import cloud.wafflecommons.pixelbrainreader.bridge.BridgePaths
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchAction
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchActions
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchHello
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+/** What [PhoneLink.enqueue] did with an action. */
+enum class Queued {
+    /** In the watch's outbox: it goes as soon as it can, until the phone answers it. */
+    KEPT,
+
+    /** Not queued: the phone would refuse its shape. */
+    REFUSED,
+
+    /** Not queued: the watch couldn't write its outbox (its storage full, say). */
+    NOT_KEPT
+}
+
 /**
- * The watch's side of the bridge (v14, WO3): queues each action in the [outbox] and sends what can go,
- * in order, to the phone app when it is near; settles the outbox on each answer; keeps the phone's
- * last state in [states] and asks the tiles to update ([onStateChanged]) when what it shows changed.
+ * The watch's side of the bridge (v14, WO3): queues each action in the [outbox] and sends them to the
+ * phone app when it is near; settles the outbox on each answer; keeps the phone's last state in
+ * [states] and asks the tiles to update ([onStateChanged]) when what it shows changed.
+ *
+ * One action is in flight at a time, the first queued: the next goes once the phone has answered it,
+ * so the phone applies the taps in the order they were made, a failure's resend included (its router
+ * takes them in order, W10). Every message from the phone sends what can go, and while anything is
+ * queued the link tries again on its own, in [scope]: [FIRST_RETRY_MS] after, then twice as long each
+ * time up to [MAX_RETRY_MS], until the outbox is empty.
  *
  * It says hello (the phone then sends its state, built afresh, which reads a lot on the phone) when
  * the app starts, when the phone comes back and when the watch holds no state; never at every tile
@@ -23,6 +46,8 @@ class PhoneLink(
     private val states: StateStore,
     private val versionCode: Long,
     private val clock: () -> Long,
+    private val scope: CoroutineScope,
+    private val sleep: suspend (Long) -> Unit = { delay(it) },
     private val onStateChanged: () -> Unit
 ) {
 
@@ -31,74 +56,123 @@ class PhoneLink(
     /** When each queued action was last sent (under [flushLock]): one sent moments ago waits for its answer. */
     private val sentAt = HashMap<String, Long>()
 
+    /** The retry waiting to run (under [flushLock]): one at a time. */
+    private var retry: Job? = null
+
+    /** How long the next retry waits (under [flushLock]). */
+    private var retryWait = FIRST_RETRY_MS
+
     /** A hello went out since the process started: an app start says hello once. */
     @Volatile
     private var greeted = false
 
-    /** Queues [action], kept until the phone answers it, then sends what can go. False when the phone would refuse its shape. */
-    suspend fun enqueue(action: WatchAction): Boolean {
-        if (!WatchActions.isWellFormed(action)) return false
-        outbox.update { Outbox.enqueue(it, action, clock()) }
-        flush()
-        return true
+    /**
+     * Queues [action], kept until the phone answers it, then sends what can go. [Queued.REFUSED] when
+     * the phone would refuse its shape, [Queued.NOT_KEPT] when the outbox couldn't be written: either
+     * way nothing will go, and the screen says so.
+     */
+    suspend fun enqueue(action: WatchAction): Queued {
+        if (!WatchActions.isWellFormed(action)) return Queued.REFUSED
+        try {
+            outbox.update { Outbox.enqueue(it, action, clock()) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return Queued.NOT_KEPT
+        }
+        flush(fresh = true)
+        return Queued.KEPT
     }
 
     /**
-     * Sends the queued actions that can go ([Outbox.sendable]), in order, to the nearby phone; stops at
-     * the first that doesn't leave. One sent less than [RESEND_AFTER_MS] ago waits for its answer,
-     * unless [resend] (the phone just came back: what was in flight may have been lost with it).
+     * Sends the first queued action that can go ([Outbox.sendable]) to the nearby phone, unless it is
+     * in flight: sent less than [RESEND_AFTER_MS] ago and not answered yet, or answered failed (which
+     * waits the same). Nothing behind it goes before its answer. [resend]: the phone just came back,
+     * so what was in flight may have been lost with it. [fresh]: something moved (a tap, an answer,
+     * the phone back, the app opened), so the retry starts again from [FIRST_RETRY_MS].
      */
-    suspend fun flush(resend: Boolean = false) {
-        flushLock.withLock {
-            val sendable = Outbox.sendable(outbox.read())
-            val queued = sendable.mapTo(HashSet()) { it.id }
-            sentAt.keys.retainAll(queued)
-            val now = clock()
-            val due = sendable.filter { action -> resend || sentAt[action.id]?.let { now - it >= RESEND_AFTER_MS } ?: true }
-            if (due.isEmpty()) return
-            val phone = transport.nearbyPhone() ?: return
-            for (action in due) {
-                if (!transport.send(phone, BridgePaths.ACTION, BridgeCodec.encode(action))) return
-                sentAt[action.id] = now
-            }
-        }
+    suspend fun flush(resend: Boolean = false, fresh: Boolean = false) {
+        flushLock.withLock { flushLocked(resend, fresh) }
     }
 
-    /** A message from the phone: an answer settles the outbox (and sends what waited for it), a state is kept. */
+    /**
+     * A message from the phone: an answer settles the outbox, a state is kept. Any message, one that
+     * can't be read included, says the phone is there: what waits goes (an answer lost on the way, or
+     * the phone back over Bluetooth while the capability never left).
+     */
     suspend fun onMessage(path: String, bytes: ByteArray) {
+        var moved = false
         when (path) {
-            BridgePaths.ACK -> {
-                val ack = BridgeCodec.decodeAck(bytes) ?: return
+            BridgePaths.ACK -> BridgeCodec.decodeAck(bytes)?.let { ack ->
                 var before: OutboxState? = null
                 val after = outbox.update { current ->
                     before = current
                     Outbox.settle(current, ack, clock())
                 }
-                if (after != before) flush()
+                moved = after != before
             }
-            BridgePaths.STATE -> {
-                val state = BridgeCodec.decodeState(bytes) ?: return
-                if (states.save(state)) onStateChanged()
-            }
+            BridgePaths.STATE -> BridgeCodec.decodeState(bytes)?.let { state -> if (states.save(state)) onStateChanged() }
         }
+        flush(fresh = moved)
     }
 
-    /** The app started: hello once a process (until one goes out), then everything queued, again. */
+    /** The app came to the screen: hello once a process (until one goes out), then what is queued. */
     suspend fun onAppStart() {
         if (!greeted) sayHello()
-        flush(resend = true)
+        flush(fresh = true)
     }
 
-    /** The phone came back within reach: hello (what changed meanwhile comes back), then everything queued, again. */
+    /** The phone came back within reach: hello (what changed meanwhile comes back), then what is queued, again. */
     suspend fun onPhoneReachable() {
         sayHello()
-        flush(resend = true)
+        flush(resend = true, fresh = true)
     }
 
     /** A tile asks for its layout: what is queued goes; hello only while the watch holds no state. */
     suspend fun onTileRequest() {
         if (states.current() == null) sayHello()
         flush()
+    }
+
+    private suspend fun flushLocked(resend: Boolean, fresh: Boolean) {
+        if (fresh) {
+            retry?.cancel()
+            retry = null
+            retryWait = FIRST_RETRY_MS
+        }
+        sendFirst(resend)
+        retryLater()
+    }
+
+    private suspend fun sendFirst(resend: Boolean) {
+        val state = outbox.read()
+        sentAt.keys.retainAll(state.pending.mapTo(HashSet()) { it.id })
+        val first = Outbox.sendable(state).firstOrNull() ?: return
+        val now = clock()
+        val inFlight = sentAt[first.id]?.let { now - it < RESEND_AFTER_MS } ?: false
+        if (inFlight && !resend) return
+        val phone = transport.nearbyPhone() ?: return
+        if (transport.send(phone, BridgePaths.ACTION, BridgeCodec.encode(first))) sentAt[first.id] = now
+    }
+
+    /** While anything is queued, one retry waits, longer each time; none once the outbox is empty. */
+    private suspend fun retryLater() {
+        if (outbox.read().pending.isEmpty()) {
+            retry?.cancel()
+            retry = null
+            retryWait = FIRST_RETRY_MS
+            return
+        }
+        if (retry?.isActive == true) return
+        val wait = retryWait
+        retryWait = (retryWait * 2).coerceAtMost(MAX_RETRY_MS)
+        retry = scope.launch {
+            sleep(wait)
+            flushLock.withLock {
+                retry = null
+                flushLocked(resend = false, fresh = false)
+            }
+        }
     }
 
     private suspend fun sayHello() {
@@ -109,5 +183,11 @@ class PhoneLink(
     companion object {
         /** How long an action sent waits for its answer before a flush sends it again. */
         const val RESEND_AFTER_MS = 30_000L
+
+        /** The first retry, as long as an answer is awaited: an action sent then is due again when it runs. */
+        const val FIRST_RETRY_MS = RESEND_AFTER_MS
+
+        /** The longest a retry waits, the phone away. */
+        const val MAX_RETRY_MS = 5 * 60_000L
     }
 }

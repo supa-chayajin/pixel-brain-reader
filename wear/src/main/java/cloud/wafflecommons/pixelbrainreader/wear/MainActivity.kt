@@ -10,9 +10,10 @@ import kotlinx.coroutines.launch
 
 /**
  * The watch app (v14, WO3): it opens on the Mood screen, from its face page (the owner's Q36: 14.0's
- * app is the Mood screen; its other screens come with 14.1). Its start says hello to the phone (once
- * a process) and sends what the outbox holds. It reads nothing from its intent: a check-in only ever
- * comes from a face tapped here or on the tile.
+ * app is the Mood screen; its other screens come with 14.1). Each time it comes to the screen it says
+ * hello to the phone (once a process), sends what the outbox holds, and starts over on the faces when
+ * the check-in it holds is too old to finish here. It reads nothing from its intent: a check-in only
+ * ever comes from a face tapped here or on the tile.
  */
 class MainActivity : ComponentActivity() {
 
@@ -20,9 +21,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        setContent { MoodApp(model, onDone = ::finish) }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        model.onScreenStart()
         val graph = (application as WearApp).graph
         graph.scope.launch { graph.link.onAppStart() }
-        setContent { MoodApp(model, onDone = ::finish) }
     }
 
     override fun onStop() {

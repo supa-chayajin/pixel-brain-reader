@@ -135,7 +135,11 @@ private fun MoodPage(step: MoodStep, draft: MoodDraft, vocabulary: MoodVocabular
             TransformingLazyColumn(state = listState, contentPadding = padding, modifier = Modifier.fillMaxSize()) {
                 item { Header("How are you?") }
                 item { FaceGrid(vocabulary, enabled = !vocabulary.readOnly, onPick = actions.pickFace) }
-                if (vocabulary.readOnly) item { Note("Your phone is read-only: check-ins are off.") }
+                if (vocabulary.readOnly) {
+                    item { Note("Your phone is read-only: check-ins are off.") }
+                } else if (draft.notKept) {
+                    item { Note("Not saved on the watch. Try again.") }
+                }
             }
         }
         return
@@ -297,13 +301,15 @@ private fun ChoiceRow(mark: String, label: String, selected: Boolean, onClick: (
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(mark, color = if (selected) content else colors.primary, style = MaterialTheme.typography.labelMedium, modifier = Modifier.clearAndSetSemantics {})
-        Text(
-            (if (selected) "✓ " else "") + label,
+        Row(
             modifier = Modifier.weight(1f).padding(end = 16.dp),
-            color = content,
-            textAlign = TextAlign.Center,
-            style = MaterialTheme.typography.labelLarge
-        )
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // The row's selected state says it: TalkBack would otherwise read the check mark too.
+            if (selected) Text("✓ ", color = content, style = MaterialTheme.typography.labelLarge, modifier = Modifier.clearAndSetSemantics {})
+            Text(label, color = content, style = MaterialTheme.typography.labelLarge)
+        }
     }
 }
 
@@ -330,13 +336,11 @@ private fun QuadrantCard(
             .padding(horizontal = 12.dp, vertical = if (compact) 12.dp else 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(
-            (if (selected) "✓ " else "") + vocabulary.quadrantLabel(key),
-            color = content,
-            style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleLarge,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        val style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleLarge
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (selected) Text("✓ ", color = content, style = style, modifier = Modifier.clearAndSetSemantics {})
+            Text(vocabulary.quadrantLabel(key), color = content, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
         if (words != null) {
             Text(words, color = content, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }

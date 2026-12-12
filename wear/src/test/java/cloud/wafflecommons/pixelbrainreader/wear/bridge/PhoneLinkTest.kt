@@ -7,14 +7,22 @@ import cloud.wafflecommons.pixelbrainreader.bridge.WatchAck
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchAction
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchMood
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchState
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.util.Collections
 
 class PhoneLinkTest {
 
@@ -22,9 +30,12 @@ class PhoneLinkTest {
     val folder = TemporaryFolder()
 
     private class FakeTransport : PhoneTransport {
+        @Volatile
         var phone: String? = "phone-node"
+
+        @Volatile
         var refusing = false
-        val sent = mutableListOf<Pair<String, ByteArray>>()
+        val sent: MutableList<Pair<String, ByteArray>> = Collections.synchronizedList(mutableListOf())
 
         override suspend fun nearbyPhone(): String? = phone
 
@@ -34,29 +45,75 @@ class PhoneLinkTest {
             return true
         }
 
-        fun actions(): List<String> = sent.filter { it.first == BridgePaths.ACTION }.mapNotNull { BridgeCodec.decodeAction(it.second)?.id }
+        fun actions(): List<String> = synchronized(sent) { sent.toList() }
+            .filter { it.first == BridgePaths.ACTION }.mapNotNull { BridgeCodec.decodeAction(it.second)?.id }
 
-        fun hellos(): Int = sent.count { it.first == BridgePaths.HELLO }
+        fun hellos(): Int = synchronized(sent) { sent.count { it.first == BridgePaths.HELLO } }
     }
 
+    /** The retry's wait, ended by the test: each wait is recorded, and only one may be sleeping at a time. */
+    private class FakeSleep {
+        private val lock = Any()
+        private val all = mutableListOf<Long>()
+        private val sleeping = mutableListOf<CompletableDeferred<Unit>>()
+
+        val waits: List<Long> get() = synchronized(lock) { all.toList() }
+        val asleep: Int get() = synchronized(lock) { sleeping.size }
+
+        suspend fun sleep(ms: Long) {
+            val gate = CompletableDeferred<Unit>()
+            synchronized(lock) {
+                all += ms
+                sleeping += gate
+            }
+            try {
+                gate.await()
+            } finally {
+                synchronized(lock) { sleeping -= gate }
+            }
+        }
+
+        /** Ends the wait of the one retry sleeping now. */
+        fun wake() {
+            synchronized(lock) { sleeping.single().complete(Unit) }
+        }
+    }
+
+    @Volatile
     private var now = 1_797_000_000_000L
     private var tileUpdates = 0
     private val transport = FakeTransport()
+    private val sleeps = FakeSleep()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    private fun link(): PhoneLink = PhoneLink(
+    @After
+    fun stopRetries() {
+        scope.cancel()
+    }
+
+    private fun link(outbox: File = File(folder.root, "outbox.json")): PhoneLink = PhoneLink(
         transport = transport,
-        outbox = OutboxStore(File(folder.root, "outbox.json")),
+        outbox = OutboxStore(outbox),
         states = StateStore(File(folder.root, "state.json")),
         versionCode = 140_000L,
         clock = { now },
+        scope = scope,
+        sleep = sleeps::sleep,
         onStateChanged = { tileUpdates++ }
     )
 
     private fun mood(id: String) = WatchAction.LogMood(id = id, at = now, score = 4)
 
+    private fun habit(id: String) = WatchAction.ToggleHabit(id = id, at = now, habitId = "run", done = true)
+
     private fun details(id: String, checkIn: String) = WatchAction.MoodDetails(id = id, at = now, checkIn = checkIn, energy = "low", score = 4)
 
     private suspend fun PhoneLink.answer(id: String, status: AckStatus) = onMessage(BridgePaths.ACK, BridgeCodec.encode(WatchAck(id, status)))
+
+    /** Waits for what the retry, on another thread, does. */
+    private suspend fun until(condition: () -> Boolean) = withTimeout(5_000) {
+        while (!condition()) delay(5)
+    }
 
     @Test
     fun `a check-in goes at once, its details only once the phone applied it`() = runBlocking {
@@ -83,18 +140,20 @@ class PhoneLinkTest {
     }
 
     @Test
-    fun `nothing is sent without a nearby phone, and everything, in order, once it is back`() = runBlocking {
+    fun `nothing is sent without a nearby phone, then everything in order, one at a time, once it is back`() = runBlocking {
         val link = link()
         transport.phone = null
         link.enqueue(mood("m1"))
-        link.enqueue(WatchAction.ToggleHabit(id = "h1", at = now, habitId = "run", done = true))
+        link.enqueue(habit("h1"))
         assertEquals(emptyList<String>(), transport.actions())
 
         transport.phone = "phone-node"
         link.onPhoneReachable()
-
-        assertEquals(listOf("m1", "h1"), transport.actions())
+        assertEquals(listOf("m1"), transport.actions())
         assertEquals(1, transport.hellos())
+
+        link.answer("m1", AckStatus.APPLIED)
+        assertEquals(listOf("m1", "h1"), transport.actions())
     }
 
     @Test
@@ -111,7 +170,25 @@ class PhoneLinkTest {
     }
 
     @Test
-    fun `failed keeps the action for the next flush, and a send that fails stops the rest`() = runBlocking {
+    fun `nothing goes past an action answered failed, which goes again first, the taps behind it after its answer`() = runBlocking {
+        val link = link()
+        link.enqueue(mood("m1"))
+        link.enqueue(habit("h1"))
+        assertEquals(listOf("m1"), transport.actions())
+
+        link.answer("m1", AckStatus.FAILED)
+        assertEquals(listOf("m1"), transport.actions())
+
+        now += PhoneLink.RESEND_AFTER_MS
+        link.flush()
+        assertEquals(listOf("m1", "m1"), transport.actions())
+
+        link.answer("m1", AckStatus.APPLIED)
+        assertEquals(listOf("m1", "m1", "h1"), transport.actions())
+    }
+
+    @Test
+    fun `a send that fails stops there, and the next flush starts again from the first`() = runBlocking {
         val link = link()
         transport.refusing = true
         link.enqueue(mood("m1"))
@@ -119,11 +196,77 @@ class PhoneLinkTest {
         assertEquals(emptyList<String>(), transport.actions())
 
         transport.refusing = false
-        link.answer("m1", AckStatus.FAILED)
-        assertEquals(emptyList<String>(), transport.actions())
-
         link.flush()
+        assertEquals(listOf("m1"), transport.actions())
+
+        link.answer("m1", AckStatus.APPLIED)
         assertEquals(listOf("m1", "m2"), transport.actions())
+    }
+
+    @Test
+    fun `any message from the phone sends what waits, one it can't read included`() = runBlocking {
+        val link = link()
+        transport.refusing = true
+        link.enqueue(mood("m1"))
+        transport.refusing = false
+
+        link.onMessage(BridgePaths.STATE, BridgeCodec.encode(WatchState(publishedAt = now, day = "2026-12-12")))
+        assertEquals(listOf("m1"), transport.actions())
+
+        now += PhoneLink.RESEND_AFTER_MS
+        link.onMessage(BridgePaths.ACK, "garbage".encodeToByteArray())
+        assertEquals(listOf("m1", "m1"), transport.actions())
+    }
+
+    @Test
+    fun `while anything is queued the watch tries again on its own, twice as long each time, up to 5 minutes`() = runBlocking {
+        val link = link()
+        transport.phone = null
+        link.enqueue(mood("m1"))
+        until { sleeps.waits == listOf(30_000L) }
+
+        repeat(5) {
+            val before = sleeps.waits.size
+            sleeps.wake()
+            until { sleeps.waits.size == before + 1 && sleeps.asleep == 1 }
+        }
+        assertEquals(listOf(30_000L, 60_000L, 120_000L, 240_000L, 300_000L, 300_000L), sleeps.waits)
+
+        transport.phone = "phone-node"
+        sleeps.wake()
+        until { transport.actions() == listOf("m1") }
+    }
+
+    @Test
+    fun `an answer lost on the way is asked again by the retry`() = runBlocking {
+        val link = link()
+        link.enqueue(mood("m1"))
+        assertEquals(listOf("m1"), transport.actions())
+        until { sleeps.asleep == 1 }
+
+        now += PhoneLink.RESEND_AFTER_MS
+        sleeps.wake()
+
+        until { transport.actions() == listOf("m1", "m1") }
+    }
+
+    @Test
+    fun `the retry stops once nothing is queued, and starts again from 30 s`() = runBlocking {
+        val link = link()
+        transport.phone = null
+        link.enqueue(mood("m1"))
+        until { sleeps.asleep == 1 }
+        sleeps.wake()
+        until { sleeps.waits == listOf(30_000L, 60_000L) && sleeps.asleep == 1 }
+
+        transport.phone = "phone-node"
+        link.onPhoneReachable()
+        link.answer("m1", AckStatus.APPLIED)
+        until { sleeps.asleep == 0 }
+
+        link.enqueue(mood("m2"))
+        until { sleeps.asleep == 1 }
+        assertEquals(30_000L, sleeps.waits.last())
     }
 
     @Test
@@ -199,8 +342,19 @@ class PhoneLinkTest {
     fun `an action the phone would refuse for its shape isn't queued`() = runBlocking {
         val link = link()
 
-        assertFalse(link.enqueue(WatchAction.LogMood(id = "not an id!", at = now, score = 4)))
-        assertFalse(link.enqueue(WatchAction.LogMood(id = "m1", at = now, score = 9)))
+        assertEquals(Queued.REFUSED, link.enqueue(WatchAction.LogMood(id = "not an id!", at = now, score = 4)))
+        assertEquals(Queued.REFUSED, link.enqueue(WatchAction.LogMood(id = "m1", at = now, score = 9)))
         assertEquals(emptyList<String>(), transport.actions())
+    }
+
+    @Test
+    fun `an action the watch couldn't write says so, and nothing goes`() = runBlocking {
+        // A file where the outbox's folder should be: the write fails, as on a full storage.
+        val blocked = folder.newFile("blocked")
+        val link = link(outbox = File(blocked, "outbox.json"))
+
+        assertEquals(Queued.NOT_KEPT, link.enqueue(mood("m1")))
+        assertEquals(emptyList<String>(), transport.actions())
+        assertEquals(Queued.KEPT, link().enqueue(mood("m2")))
     }
 }

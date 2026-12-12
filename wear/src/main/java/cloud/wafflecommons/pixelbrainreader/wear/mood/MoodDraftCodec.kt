@@ -8,6 +8,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
 /**
@@ -20,6 +21,7 @@ object MoodDraftCodec {
     fun encode(draft: MoodDraft): String = buildJsonObject {
         draft.checkIn?.let { put("checkIn", it) }
         draft.score?.let { put("score", it) }
+        draft.loggedAt?.let { put("loggedAt", it) }
         draft.energy?.let { put("energy", it) }
         draft.pick?.let { put("pick", it) }
         put("feelings", buildJsonArray { draft.feelings.forEach { add(JsonPrimitive(it)) } })
@@ -30,6 +32,7 @@ object MoodDraftCodec {
         put("tagsTouched", draft.tagsTouched)
         put("step", draft.step.name)
         draft.sent?.let { put("sent", it) }
+        if (draft.notKept) put("notKept", true)
     }.toString()
 
     /** The draft [text] holds; null when there is none or it can't be read. */
@@ -43,6 +46,7 @@ object MoodDraftCodec {
         return MoodDraft(
             checkIn = root.string("checkIn"),
             score = (root["score"] as? JsonPrimitive)?.intOrNull?.takeIf { it in 1..5 },
+            loggedAt = (root["loggedAt"] as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull,
             energy = root.string("energy"),
             pick = root.string("pick"),
             feelings = root.strings("feelings"),
@@ -52,7 +56,8 @@ object MoodDraftCodec {
             feelingsTouched = root.flag("feelingsTouched"),
             tagsTouched = root.flag("tagsTouched"),
             step = MoodStep.entries.firstOrNull { it.name == root.string("step") } ?: MoodStep.FACE,
-            sent = root.string("sent")
+            sent = root.string("sent"),
+            notKept = root.flag("notKept")
         )
     }
 

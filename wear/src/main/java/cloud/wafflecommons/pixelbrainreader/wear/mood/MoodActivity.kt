@@ -26,9 +26,14 @@ class MoodActivity : ComponentActivity() {
         if (savedInstanceState == null && !fromHistory) {
             intent.getIntExtra(EXTRA_SCORE, 0).takeIf { it in 1..5 }?.let(model::pickFace)
         }
+        setContent { MoodApp(model, onDone = ::finish) }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        model.onScreenStart()
         val graph = (application as WearApp).graph
         graph.scope.launch { graph.link.onAppStart() }
-        setContent { MoodApp(model, onDone = ::finish) }
     }
 
     override fun onStop() {

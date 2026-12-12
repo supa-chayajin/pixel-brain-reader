@@ -11,6 +11,7 @@ class MoodDraftCodecTest {
         val draft = MoodDraft(
             checkIn = "0f8c2a4e-1b2d-4c5e-9f00-112233445566",
             score = 4,
+            loggedAt = 1_797_000_000_000L,
             energy = "medium",
             pick = "calm",
             feelings = listOf("content", "relieved"),
@@ -25,6 +26,7 @@ class MoodDraftCodecTest {
 
         assertEquals(draft, MoodDraftCodec.decode(MoodDraftCodec.encode(draft)))
         assertEquals(MoodDraft(), MoodDraftCodec.decode(MoodDraftCodec.encode(MoodDraft())))
+        assertEquals(MoodDraft(notKept = true), MoodDraftCodec.decode(MoodDraftCodec.encode(MoodDraft(notKept = true))))
     }
 
     @Test
@@ -42,5 +44,10 @@ class MoodDraftCodecTest {
         assertNull(draft?.score)
         assertEquals(MoodStep.FACE, draft?.step)
         assertEquals(listOf("calm"), draft?.feelings)
+    }
+
+    @Test
+    fun `a check-in's moment written as text reads as unknown`() {
+        assertNull(MoodDraftCodec.decode("""{"checkIn":"c1","score":4,"loggedAt":"1797000000000"}""")?.loggedAt)
     }
 }

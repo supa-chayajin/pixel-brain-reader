@@ -7,6 +7,9 @@ import cloud.wafflecommons.pixelbrainreader.bridge.WatchActions
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchQuadrant
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchState
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchWord
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneId
 
 /** The Mood screen's pages, in their order (v14, WO3; the owner's Q32 and Q33): one step a page. */
 enum class MoodStep { FACE, ENERGY, CLOSER, WORDS, TAGS }
@@ -67,12 +70,14 @@ data class MoodVocabulary(
 
 /**
  * A check-in on the wrist as the screen holds it: the [checkIn] logged (the `mood` action's id) with
- * its [score], then the picks, each with whether it was touched (only a touched part is sent, so a
- * part fixed on the phone meanwhile is kept), the page on screen, and the last details [sent].
+ * its [score] at [loggedAt] (the tap's moment, epoch ms), then the picks, each with whether it was
+ * touched (only a touched part is sent, so a part fixed on the phone meanwhile is kept), the page on
+ * screen, and the last details [sent]. [notKept]: the last face tapped couldn't be kept on the watch.
  */
 data class MoodDraft(
     val checkIn: String? = null,
     val score: Int? = null,
+    val loggedAt: Long? = null,
     val energy: String? = null,
     val pick: String? = null,
     val feelings: List<String> = emptyList(),
@@ -82,7 +87,8 @@ data class MoodDraft(
     val feelingsTouched: Boolean = false,
     val tagsTouched: Boolean = false,
     val step: MoodStep = MoodStep.FACE,
-    val sent: String? = null
+    val sent: String? = null,
+    val notKept: Boolean = false
 )
 
 /**
@@ -94,9 +100,28 @@ object MoodFlow {
     /** How long a single choice (an energy, the closer quadrant) shows before the next page, as on the phone. */
     const val AUTO_ADVANCE_MS = 300L
 
-    /** The check-in [checkIn] was logged with the face [score]: the next page is the energy. */
-    fun logged(draft: MoodDraft, checkIn: String, score: Int): MoodDraft =
-        draft.copy(checkIn = checkIn, score = score, step = MoodStep.ENERGY)
+    /**
+     * How long the screen stays on a check-in it comes back to: as long as the phone asks a quick
+     * check-in's energy (MoodQuickEnergy.ASK_MINUTES).
+     */
+    const val DRAFT_MINUTES = 10L
+
+    /** The check-in [checkIn] was logged with the face [score] at [at]: the next page is the energy. */
+    fun logged(draft: MoodDraft, checkIn: String, score: Int, at: Long): MoodDraft =
+        draft.copy(checkIn = checkIn, score = score, loggedAt = at, step = MoodStep.ENERGY, notKept = false)
+
+    /**
+     * True when the screen, coming back at [now], should finish the check-in it holds and start over
+     * on the faces: logged [DRAFT_MINUTES] or more before, on another day in [zone], after [now] (the
+     * clock set back since), or at a moment the draft doesn't know. Hours later, the picks would go to
+     * a check-in long past.
+     */
+    fun expired(draft: MoodDraft, now: Instant, zone: ZoneId): Boolean {
+        if (draft.checkIn == null) return false
+        val at = draft.loggedAt?.let(Instant::ofEpochMilli) ?: return true
+        if (now.isBefore(at) || Duration.between(at, now) >= Duration.ofMinutes(DRAFT_MINUTES)) return true
+        return at.atZone(zone).toLocalDate() != now.atZone(zone).toLocalDate()
+    }
 
     /**
      * The pages: the face alone until a check-in is logged; then the energy; "which is closer?" while

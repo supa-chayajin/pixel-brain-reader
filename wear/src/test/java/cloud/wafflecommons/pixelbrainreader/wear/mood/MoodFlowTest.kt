@@ -10,9 +10,14 @@ import cloud.wafflecommons.pixelbrainreader.wear.mood.MoodStep.FACE
 import cloud.wafflecommons.pixelbrainreader.wear.mood.MoodStep.TAGS
 import cloud.wafflecommons.pixelbrainreader.wear.mood.MoodStep.WORDS
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
 
 class MoodFlowTest {
 
@@ -26,7 +31,13 @@ class MoodFlowTest {
     )
     private val vocabulary = MoodVocabulary(tags = listOf("walk", "coffee"), meter = meter)
 
-    private fun logged(score: Int) = MoodFlow.logged(MoodDraft(), "c1", score)
+    private val zone: ZoneId = ZoneId.of("Europe/Paris")
+
+    private fun at(local: String): Instant = LocalDateTime.parse(local).atZone(zone).toInstant()
+
+    private val tap = at("2026-12-12T09:00")
+
+    private fun logged(score: Int) = MoodFlow.logged(MoodDraft(), "c1", score, tap.toEpochMilli())
 
     private fun MoodDraft.energy(key: String) = MoodFlow.pickEnergy(this, key, vocabulary)
 
@@ -44,6 +55,36 @@ class MoodFlowTest {
 
         assertEquals(ENERGY, MoodFlow.shown(draft, vocabulary))
         assertNull(MoodFlow.previous(draft, vocabulary))
+        assertEquals(tap.toEpochMilli(), draft.loggedAt)
+    }
+
+    @Test
+    fun `a face logged after one the watch couldn't keep drops the line saying so`() {
+        val draft = MoodFlow.logged(MoodDraft(notKept = true), "c2", 3, tap.toEpochMilli())
+
+        assertFalse(draft.notKept)
+        assertEquals("c2", draft.checkIn)
+    }
+
+    @Test
+    fun `a check-in held 10 minutes or since another day is finished when the screen comes back`() {
+        val draft = logged(4).energy("low")
+
+        assertFalse(MoodFlow.expired(draft, at("2026-12-12T09:09:59"), zone))
+        assertTrue(MoodFlow.expired(draft, at("2026-12-12T09:10"), zone))
+        assertTrue(MoodFlow.expired(draft, at("2026-12-12T15:00"), zone))
+        // Logged at 23:58, back at 00:01: another day, though only 3 minutes later.
+        val late = MoodFlow.logged(MoodDraft(), "c3", 4, at("2026-12-12T23:58").toEpochMilli())
+        assertFalse(MoodFlow.expired(late, at("2026-12-12T23:59"), zone))
+        assertTrue(MoodFlow.expired(late, at("2026-12-13T00:01"), zone))
+    }
+
+    @Test
+    fun `a check-in logged after now, or at a moment the draft doesn't know, is finished too, and no check-in never is`() {
+        assertTrue(MoodFlow.expired(logged(4), at("2026-12-12T08:59"), zone))
+        assertTrue(MoodFlow.expired(logged(4).copy(loggedAt = null), at("2026-12-12T09:01"), zone))
+        assertFalse(MoodFlow.expired(MoodDraft(), at("2026-12-14T09:00"), zone))
+        assertFalse(MoodFlow.expired(MoodDraft(notKept = true), at("2026-12-14T09:00"), zone))
     }
 
     @Test
