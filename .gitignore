@@ -25,7 +25,9 @@ local.properties
 .venv/
 graphify-out/
 notes/
-scripts/
+# Local helpers stay out, except the release install script (documentation/how-to/release-signed-build.md).
+scripts/*
+!scripts/install-release.sh
 CLAUDE.md
 opencode.json
 

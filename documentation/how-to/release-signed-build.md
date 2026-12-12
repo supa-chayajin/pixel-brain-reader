@@ -45,11 +45,12 @@ uninstall): the emulator is the place to catch release-only bugs. v10.0.0's
 frozen-widgets bug (stripped WorkManager `InputMerger` constructor) was the
 first one caught this way.
 
-## 2. Produce the signed APK
+## 2. Produce the signed APKs
 
-Build it in **Android Studio** (Build → Generate Signed App Bundle / APK → APK →
+Build them in **Android Studio** (Build → Generate Signed App Bundle / APK → APK →
 release), using `waffle-commons/keystore.jks` — the credentials are remembered by
-Android Studio. (The Gradle path via `local.properties` signing keys works too,
+Android Studio: once for the `app` module and, from 14.0, once for the `wear` module
+(the watch app). (The Gradle path via `local.properties` signing keys works too,
 but Android Studio is the flow actually used.)
 
 ## 3. Verify the signature BEFORE touching the device
@@ -60,6 +61,34 @@ $ANDROID_HOME/build-tools/<latest>/apksigner verify --print-certs <signed>.apk
 
 The certificate SHA-256 must start `3962f21e` (CN=PixelBrainReader). If it
 starts `df99db49` (CN=Android Debug), the debug fallback happened — stop.
+
+## 3a. Install on the phone and the watch
+
+From 14.0 the watch app ships beside the phone app, and both carry the same application id:
+the Data Layer only joins two apps that share it and the release key. An APK on the wrong
+kind of device would replace the app there, so install with the script. Each of its checks
+says yes only for what it recognises, and anything else stops it or skips that device:
+
+- an APK is the watch build only with the watch's launcher and watch feature, the phone build
+  only with the phone's launcher and no watch feature; step 3's check runs on its key, and a
+  debuggable build (the debug variant, even signed with the release key) is refused;
+- a device is a watch only when Android lists the watch feature, a phone only when it is none
+  of a watch, a tablet, a TV, a car or a PC; emulators and tablets are skipped, and a device
+  that stops answering is skipped with a line saying so;
+- the app already installed must be the same build and carry the same key, and never a newer
+  version; two phones or two watches need `-s <serial>` to name the one;
+- it installs a copy of each APK taken before the checks, asks first (`-y` doesn't), reads
+  the version back after each install, and never uninstalls: an install refused for its key
+  says so and stops, and nothing after it is installed.
+
+```bash
+scripts/install-release.sh -n <app-release>.apk <wear-release>.apk    # the plan, nothing installed
+scripts/install-release.sh --watch <ip>:<port> <app-release>.apk <wear-release>.apk
+```
+
+The watch installs over Wi-Fi debugging (it has no data cable): on the watch, Settings ›
+Developer options › Wireless debugging; the first time, pair it with
+`adb pair <ip>:<pairing port>` and the code it shows, then pass the address it lists to `--watch`.
 
 ## 4. Archive the R8 mapping
 
