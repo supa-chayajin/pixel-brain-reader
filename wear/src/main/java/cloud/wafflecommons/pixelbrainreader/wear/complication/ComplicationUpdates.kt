@@ -12,7 +12,9 @@ import java.time.ZoneId
  * Asks the system for fresh complication data (v14, WO4): after a new state, only for the
  * complications whose content it changed ([WatchComplication.changed]); after the watch's clock or
  * zone moved, for all of them, since their timelines count the day by the watch's midnight. A request
- * is best effort: one that fails is logged, and the face asks again when it next shows them.
+ * is best effort, and only its start can be caught here: on the watches this app installs on (API 36
+ * and later) the library hands it to the Wear SDK in a coroutine scope of its own, so a failure after
+ * that is out of this class's reach. One that fails to start is logged.
  */
 class ComplicationUpdates(private val context: Context) {
 

@@ -1,6 +1,7 @@
 package cloud.wafflecommons.pixelbrainreader.wear
 
 import android.app.Application
+import android.os.SystemClock
 import android.util.Log
 import androidx.wear.tiles.TileService
 import cloud.wafflecommons.pixelbrainreader.wear.bridge.OutboxStore
@@ -44,6 +45,7 @@ class WearGraph(private val app: Application) {
         states = states,
         versionCode = versionCode(),
         clock = System::currentTimeMillis,
+        elapsed = SystemClock::elapsedRealtime,
         scope = scope,
         onStateChanged = { change ->
             TileService.getUpdater(app).requestUpdate(MoodTileService::class.java)

@@ -12,6 +12,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.atomic.AtomicLong
 
 /** What [PhoneLink.enqueue] did with an action. */
 enum class Queued {
@@ -41,6 +42,10 @@ enum class Queued {
  * the app starts, when the phone comes back, and when a tile or a complication asks while the watch
  * holds no state, at most once in [HELLO_GAP_MS] (the face asks for several at once). Pure of
  * Android, for the tests.
+ *
+ * [clock] dates what the outbox keeps (a tap's moment, an answer's); [elapsed], a clock that never
+ * moves back, times what waits in memory (an action in flight, the gap between hellos), so a watch
+ * clock set back never holds the queue or a hello until it comes round again.
  */
 class PhoneLink(
     private val transport: PhoneTransport,
@@ -48,6 +53,7 @@ class PhoneLink(
     private val states: StateStore,
     private val versionCode: Long,
     private val clock: () -> Long,
+    private val elapsed: () -> Long,
     private val scope: CoroutineScope,
     private val sleep: suspend (Long) -> Unit = { delay(it) },
     private val onStateChanged: (StateChange) -> Unit
@@ -55,7 +61,7 @@ class PhoneLink(
 
     private val flushLock = Mutex()
 
-    /** When each queued action was last sent (under [flushLock]): one sent moments ago waits for its answer. */
+    /** When each queued action was last sent, on [elapsed] (under [flushLock]): one sent moments ago waits for its answer. */
     private val sentAt = HashMap<String, Long>()
 
     /** The retry waiting to run (under [flushLock]): one at a time. */
@@ -68,9 +74,8 @@ class PhoneLink(
     @Volatile
     private var greeted = false
 
-    /** When a hello was last tried (the clock's moment); null before any. */
-    @Volatile
-    private var lastHello: Long? = null
+    /** When a hello was last tried, on [elapsed]; [NEVER] before any. */
+    private val lastHello = AtomicLong(NEVER)
 
     /**
      * Queues [action], kept until the phone answers it, then sends what can go. [Queued.REFUSED] when
@@ -140,9 +145,17 @@ class PhoneLink(
      * state, at most once in [HELLO_GAP_MS].
      */
     suspend fun onGlanceRequest() {
-        val last = lastHello
-        if (states.current() == null && (last == null || clock() - last >= HELLO_GAP_MS)) sayHello()
+        // The state read first, then the gap claimed in one step: of the requests the face makes at once, one says hello.
+        if (states.current() == null && claimGlanceHello()) sendHello()
         flush()
+    }
+
+    /** True for one caller only, once [HELLO_GAP_MS] passed since the last hello tried: that caller's moment is claimed. */
+    private fun claimGlanceHello(): Boolean {
+        val now = elapsed()
+        val last = lastHello.get()
+        if (last != NEVER && now - last < HELLO_GAP_MS) return false
+        return lastHello.compareAndSet(last, now)
     }
 
     private suspend fun flushLocked(resend: Boolean, fresh: Boolean) {
@@ -159,7 +172,7 @@ class PhoneLink(
         val state = outbox.read()
         sentAt.keys.retainAll(state.pending.mapTo(HashSet()) { it.id })
         val first = Outbox.sendable(state).firstOrNull() ?: return
-        val now = clock()
+        val now = elapsed()
         val inFlight = sentAt[first.id]?.let { now - it < RESEND_AFTER_MS } ?: false
         if (inFlight && !resend) return
         val phone = transport.nearbyPhone() ?: return
@@ -187,7 +200,11 @@ class PhoneLink(
     }
 
     private suspend fun sayHello() {
-        lastHello = clock()
+        lastHello.set(elapsed())
+        sendHello()
+    }
+
+    private suspend fun sendHello() {
         val phone = transport.nearbyPhone() ?: return
         if (transport.send(phone, BridgePaths.HELLO, BridgeCodec.encode(WatchHello(versionCode)))) greeted = true
     }
@@ -204,5 +221,8 @@ class PhoneLink(
 
         /** The least time between two hellos a tile or a complication asks for. */
         const val HELLO_GAP_MS = 30_000L
+
+        /** [lastHello] before any hello. */
+        private const val NEVER = Long.MIN_VALUE
     }
 }

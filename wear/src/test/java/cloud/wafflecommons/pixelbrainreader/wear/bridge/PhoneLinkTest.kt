@@ -11,6 +11,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -81,6 +83,10 @@ class PhoneLinkTest {
 
     @Volatile
     private var now = 1_797_000_000_000L
+
+    /** The clock that never moves back (the watch's elapsedRealtime), which times what waits in memory. */
+    @Volatile
+    private var ticks = 0L
     private var tileUpdates = 0
     private val transport = FakeTransport()
     private val sleeps = FakeSleep()
@@ -97,10 +103,17 @@ class PhoneLinkTest {
         states = StateStore(File(folder.root, "state.json")),
         versionCode = 140_000L,
         clock = { now },
+        elapsed = { ticks },
         scope = scope,
         sleep = sleeps::sleep,
         onStateChanged = { tileUpdates++ }
     )
+
+    /** Time passes: both clocks move on. */
+    private fun advance(ms: Long) {
+        now += ms
+        ticks += ms
+    }
 
     private fun mood(id: String) = WatchAction.LogMood(id = id, at = now, score = 4)
 
@@ -164,7 +177,7 @@ class PhoneLinkTest {
         link.flush()
         assertEquals(listOf("m1"), transport.actions())
 
-        now += PhoneLink.RESEND_AFTER_MS
+        advance(PhoneLink.RESEND_AFTER_MS)
         link.flush()
         assertEquals(listOf("m1", "m1"), transport.actions())
     }
@@ -179,7 +192,7 @@ class PhoneLinkTest {
         link.answer("m1", AckStatus.FAILED)
         assertEquals(listOf("m1"), transport.actions())
 
-        now += PhoneLink.RESEND_AFTER_MS
+        advance(PhoneLink.RESEND_AFTER_MS)
         link.flush()
         assertEquals(listOf("m1", "m1"), transport.actions())
 
@@ -213,7 +226,7 @@ class PhoneLinkTest {
         link.onMessage(BridgePaths.STATE, BridgeCodec.encode(WatchState(publishedAt = now, day = "2026-12-12")))
         assertEquals(listOf("m1"), transport.actions())
 
-        now += PhoneLink.RESEND_AFTER_MS
+        advance(PhoneLink.RESEND_AFTER_MS)
         link.onMessage(BridgePaths.ACK, "garbage".encodeToByteArray())
         assertEquals(listOf("m1", "m1"), transport.actions())
     }
@@ -244,7 +257,7 @@ class PhoneLinkTest {
         assertEquals(listOf("m1"), transport.actions())
         until { sleeps.asleep == 1 }
 
-        now += PhoneLink.RESEND_AFTER_MS
+        advance(PhoneLink.RESEND_AFTER_MS)
         sleeps.wake()
 
         until { transport.actions() == listOf("m1", "m1") }
@@ -280,18 +293,54 @@ class PhoneLinkTest {
         // A tile or the face's complications ask often, several at once: hello at most once in the gap.
         link.onGlanceRequest()
         assertEquals(1, transport.hellos())
-        now += PhoneLink.HELLO_GAP_MS
+        advance(PhoneLink.HELLO_GAP_MS)
         link.onGlanceRequest()
         link.onGlanceRequest()
         assertEquals(2, transport.hellos())
 
         link.onMessage(BridgePaths.STATE, BridgeCodec.encode(WatchState(publishedAt = now, day = "2026-12-12")))
-        now += PhoneLink.HELLO_GAP_MS
+        advance(PhoneLink.HELLO_GAP_MS)
         link.onGlanceRequest()
         assertEquals(2, transport.hellos())
 
         link.onPhoneReachable()
         assertEquals(3, transport.hellos())
+    }
+
+    @Test
+    fun `the face's complications asking at once say one hello`() = runBlocking {
+        val link = link()
+
+        (1..6).map { scope.async { link.onGlanceRequest() } }.awaitAll()
+
+        assertEquals(1, transport.hellos())
+    }
+
+    @Test
+    fun `a watch clock set back never holds an action in flight past its wait`() = runBlocking {
+        val link = link()
+        link.enqueue(mood("m1"))
+        assertEquals(listOf("m1"), transport.actions())
+
+        // Two hours back on the wall clock: the wait for the answer runs on the clock that never moves back.
+        now -= 2 * 60 * 60_000L
+        ticks += PhoneLink.RESEND_AFTER_MS
+        link.flush()
+
+        assertEquals(listOf("m1", "m1"), transport.actions())
+    }
+
+    @Test
+    fun `a watch clock set back never holds back a glance's hello`() = runBlocking {
+        val link = link()
+        link.onGlanceRequest()
+        assertEquals(1, transport.hellos())
+
+        now -= 60 * 60_000L
+        ticks += PhoneLink.HELLO_GAP_MS
+        link.onGlanceRequest()
+
+        assertEquals(2, transport.hellos())
     }
 
     @Test
