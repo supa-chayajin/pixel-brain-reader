@@ -4,6 +4,9 @@ import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.local.preferences.GamificationPreferences
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEmojiSet
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEmojiSets
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEnergy
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodMeterChoice
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodQuadrant
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodScoreWords
 import cloud.wafflecommons.pixelbrainreader.data.repository.DailyMoodData
 import cloud.wafflecommons.pixelbrainreader.data.repository.MoodRepository
@@ -98,6 +101,18 @@ class MoodViewModelTest {
 
         coVerify { repository.addEntry(LocalDate.of(2026, 1, 4), match { it.label == "☀️" && it.score == 5 && it.time == "09:00" }) }
         assertEquals(MoodEmojiSets.byId("weather"), vm.emojiSet.value)
+    }
+
+    @Test
+    fun addMoodEntry_HandsTheMoodMeterPartToTheWriter() = runTest {
+        every { repository.getDailyMood(any()) } returns flowOf(null)
+        coEvery { repository.addEntry(any(), any()) } just Runs
+
+        val vm = newViewModel()
+        vm.addMoodEntry(3, emptyList(), "", LocalDateTime.of(2026, 1, 4, 9, 0), MoodMeterChoice(MoodEnergy.LOW, MoodQuadrant.DRAINED, listOf("empty")))
+        advanceUntilIdle()
+
+        coVerify { repository.addEntry(any(), match { it.energy == "low" && it.quadrant == "drained" && it.feelings == listOf("empty") }) }
     }
 
     @Test

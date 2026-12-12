@@ -119,6 +119,23 @@ class MoodDayEditsTest {
     }
 
     @Test
+    fun `the quadrant a fix keeps reads the same from a check-in's fields, as the sheet shows it`() {
+        // The review of MM3: the sheet shows an untouched fix's pick from the check-in as written.
+        val energies = listOf(null, "low", "medium", "high", "turbo")
+        val quadrants = listOf(null, "charged", "calm", "tense", "drained", "zesty")
+        for (written in 1..5) for (energy in energies) for (quadrant in quadrants) for (score in 1..5) {
+            val entry = dto("08:00", score = written).copy(energy = energy, quadrant = quadrant)
+            assertEquals(
+                "written $written, energy $energy, quadrant $quadrant, fixed to $score",
+                MoodDayEdits.keptQuadrant(entry, score),
+                MoodDayEdits.keptQuadrant(written, energy, quadrant, score)
+            )
+        }
+        // The review's case: 5 + high showed Charged; fixed to 3, Charged stays as the pick.
+        assertEquals("charged", MoodDayEdits.keptQuadrant(5, "high", null, 3))
+    }
+
+    @Test
     fun `a fix without the Mood Meter keeps the quadrant only while the new face leaves it a pick`() {
         fun fixedTo(entry: MoodEntryDto, score: Int) = MoodDayEdits.updated(listOf(entry), 0, score, "x", emptyList(), null).single().quadrant
         val picked = dto("08:00", score = 3).copy(energy = "high", quadrant = "tense")

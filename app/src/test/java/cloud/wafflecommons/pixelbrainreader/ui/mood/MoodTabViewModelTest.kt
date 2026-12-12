@@ -5,6 +5,9 @@ import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.local.entity.MoodEntity
 import cloud.wafflecommons.pixelbrainreader.data.local.preferences.GamificationPreferences
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEmojiSets
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEnergy
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodMeterChoice
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodQuadrant
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodRows
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodScoreWords
 import cloud.wafflecommons.pixelbrainreader.data.repository.MoodEntry
@@ -390,6 +393,43 @@ class MoodTabViewModelTest {
             )
         }
         assertEquals("Check-in saved", messages.single().text)
+    }
+
+    @Test
+    fun `a new check-in hands its Mood Meter part to the writer`() = runTest(testDispatcher) {
+        rows.value = dao(today to listOf(a))
+        val vm = viewModel()
+        watch(vm)
+        vm.awaitState { !it.loading }
+        vm.openNew(today, 4)
+
+        vm.save(MoodCheckInDraft(4, emptyList(), "", at = null, meter = MoodMeterChoice(MoodEnergy.MEDIUM, MoodQuadrant.CALM, listOf("cozy"))))
+        advanceUntilIdle()
+
+        coVerify {
+            repository.addEntry(any(), match<MoodEntry> { it.energy == "medium" && it.quadrant == "calm" && it.feelings == listOf("cozy") })
+        }
+    }
+
+    @Test
+    fun `a fix hands the Mood Meter choice over only when the sheet gives one`() = runTest(testDispatcher) {
+        rows.value = dao(today to listOf(a))
+        val vm = viewModel()
+        watch(vm)
+        val shown = vm.awaitState { it.entries.size == 1 }.entries.single()
+        coEvery { repository.updateEntry(any(), any(), any(), any(), any(), any()) } returns MoodWrite.Done(shown)
+        val choice = MoodMeterChoice(MoodEnergy.HIGH, null, listOf("anxious"))
+
+        // No Mood Meter page changed: null, which keeps what the day file holds.
+        vm.openEdit(today, shown)
+        vm.save(MoodCheckInDraft(2, listOf("Baking"), "", at = null))
+        advanceUntilIdle()
+        coVerify { repository.updateEntry(today, shown, 2, any(), any(), null) }
+
+        vm.openEdit(today, shown)
+        vm.save(MoodCheckInDraft(2, listOf("Baking"), "", at = null, meter = choice))
+        advanceUntilIdle()
+        coVerify { repository.updateEntry(today, shown, 2, any(), any(), choice) }
     }
 
     @Test

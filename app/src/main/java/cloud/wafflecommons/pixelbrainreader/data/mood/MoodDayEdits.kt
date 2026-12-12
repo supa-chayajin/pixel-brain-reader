@@ -101,12 +101,18 @@ object MoodDayEdits {
      * new face's quadrants ([MoodMeter.storedQuadrant]). A day file never keeps a quadrant its face
      * derives or rules out.
      */
-    fun keptQuadrant(entry: MoodEntryDto, score: Int): String? {
-        if (score == entry.score) return entry.quadrant
-        val picked = MoodQuadrant.fromKey(entry.quadrant)
-        if (picked == null && !entry.quadrant.isNullOrBlank()) return entry.quadrant
-        val energy = MoodEnergy.fromKey(entry.energy)
-        return MoodMeter.storedQuadrant(score, energy, MoodMeter.quadrantOf(entry.score, energy, picked))?.key
+    fun keptQuadrant(entry: MoodEntryDto, score: Int): String? = keptQuadrant(entry.score, entry.energy, entry.quadrant, score)
+
+    /**
+     * [keptQuadrant] from a check-in's fields as written: its [writtenScore], energy and quadrant keys. The
+     * check-in sheet shows the same pick while a fix leaves the Mood Meter untouched (the review of MM3).
+     */
+    fun keptQuadrant(writtenScore: Int, energyKey: String?, quadrantKey: String?, score: Int): String? {
+        if (score == writtenScore) return quadrantKey
+        val picked = MoodQuadrant.fromKey(quadrantKey)
+        if (picked == null && !quadrantKey.isNullOrBlank()) return quadrantKey
+        val energy = MoodEnergy.fromKey(energyKey)
+        return MoodMeter.storedQuadrant(score, energy, MoodMeter.quadrantOf(writtenScore, energy, picked))?.key
     }
 
     /**

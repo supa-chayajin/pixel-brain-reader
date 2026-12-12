@@ -4,6 +4,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodQuadrant
 import cloud.wafflecommons.pixelbrainreader.data.repository.MoodTagCategory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -60,5 +61,28 @@ class MoodPaletteTest {
             MoodTagCategories.colors(MoodTagCategory.PEOPLE, lightColorScheme()).container,
             MoodTagCategories.colors(MoodTagCategory.PEOPLE, darkColorScheme()).container
         )
+    }
+
+    @Test
+    fun `each quadrant takes its role of the scheme, readable in light and dark`() {
+        val light = lightColorScheme()
+        assertEquals(MoodPalette.Tone(light.tertiaryContainer, light.onTertiaryContainer), MoodQuadrantTones.of(MoodQuadrant.CHARGED, light))
+        assertEquals(MoodPalette.Tone(light.primaryContainer, light.onPrimaryContainer), MoodQuadrantTones.of(MoodQuadrant.CALM, light))
+        assertEquals(MoodPalette.Tone(light.errorContainer, light.onErrorContainer), MoodQuadrantTones.of(MoodQuadrant.TENSE, light))
+        assertEquals(MoodPalette.Tone(light.secondaryContainer, light.onSecondaryContainer), MoodQuadrantTones.of(MoodQuadrant.DRAINED, light))
+        for (scheme in listOf(light, darkColorScheme())) {
+            val tones = MoodQuadrant.entries.map { MoodQuadrantTones.of(it, scheme) }
+            assertEquals(4, tones.map { it.container }.toSet().size)
+            tones.forEach { assertTrue(contrast(it.container, it.content) >= 4.5f) }
+        }
+    }
+
+    @Test
+    fun `in a dark theme a light quadrant container gives way to a dark one that stays readable`() {
+        val scheme = darkColorScheme(tertiaryContainer = Color(0xFFEADDFF), onTertiaryContainer = Color(0xFF21005D))
+        val charged = MoodQuadrantTones.of(MoodQuadrant.CHARGED, scheme)
+        assertTrue(charged.container.luminance() < 0.4f)
+        assertTrue(contrast(charged.container, charged.content) >= 4.5f)
+        assertEquals(darkColorScheme().primaryContainer, MoodQuadrantTones.of(MoodQuadrant.CALM, darkColorScheme()).container)
     }
 }

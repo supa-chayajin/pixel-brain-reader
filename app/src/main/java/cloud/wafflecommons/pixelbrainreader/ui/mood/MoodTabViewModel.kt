@@ -351,7 +351,11 @@ class MoodTabViewModel @Inject constructor(
             score = draft.score,
             label = emojiSet.forScore(draft.score),
             activities = draft.activities,
-            note = draft.note.ifBlank { null }
+            note = draft.note.ifBlank { null },
+            // The Mood Meter's part (v14, MM3): the writer keeps what the rules allow.
+            energy = draft.meter?.energy?.key,
+            quadrant = draft.meter?.quadrant?.key,
+            feelings = draft.meter?.feelings.orEmpty()
         )
         try {
             moodRepository.addEntry(at.toLocalDate(), entry)
@@ -378,7 +382,8 @@ class MoodTabViewModel @Inject constructor(
     private suspend fun saveEdit(sheet: MoodSheet.Edit, draft: MoodCheckInDraft, book: MoodTagBook) {
         // The day file keeps the names a check-in was saved with (MD13).
         val activities = MoodTagEdits.written(sheet.entry.activities, draft.activities, book)
-        when (moodRepository.updateEntry(sheet.date, sheet.entry, draft.score, activities, draft.note)) {
+        // The Mood Meter's part only when one of its pages changed it (null keeps the file's: MM1's review).
+        when (moodRepository.updateEntry(sheet.date, sheet.entry, draft.score, activities, draft.note, draft.meter)) {
             is MoodWrite.Done -> send(MoodMessage("Check-in updated"))
             MoodWrite.Changed -> send(MoodMessage(CHANGED))
             MoodWrite.Failed -> send(MoodMessage("Couldn't save the check-in"))

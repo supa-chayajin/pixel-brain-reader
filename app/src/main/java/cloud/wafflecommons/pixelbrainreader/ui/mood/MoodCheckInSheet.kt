@@ -2,12 +2,19 @@
 
 package cloud.wafflecommons.pixelbrainreader.ui.mood
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -33,12 +40,15 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.outlined.HistoryToggleOff
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -52,9 +62,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -63,6 +75,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.heightIn
+import android.view.accessibility.AccessibilityManager
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodDayEdits
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -82,6 +104,10 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEmojiSet
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEnergy
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodMeter
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodMeterChoice
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodQuadrant
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodRows
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodScoreWords
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodTagBook
@@ -96,9 +122,19 @@ import java.time.LocalTime
 import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
 import java.util.Locale
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** What the sheet saves. [at]: null while the chip says Now (taken at Save); never in the future. */
-data class MoodCheckInDraft(val score: Int, val activities: List<String>, val note: String, val at: LocalDateTime?)
+data class MoodCheckInDraft(
+    val score: Int,
+    val activities: List<String>,
+    val note: String,
+    val at: LocalDateTime?,
+    /** The Mood Meter's part (v14, MM3); null on a fix none of its pages changed, which keeps what the day file holds. */
+    val meter: MoodMeterChoice? = null
+)
 
 /** Daily's sheet (MainScreen): a new check-in, now, saved through [viewModel]. */
 @Composable
@@ -116,7 +152,7 @@ fun MoodCheckInSheet(onDismiss: () -> Unit, viewModel: MoodViewModel = hiltViewM
         emojiSet = emojiSet,
         words = words,
         today = today,
-        onSave = { draft -> viewModel.addMoodEntry(draft.score, draft.activities, draft.note, draft.at) },
+        onSave = { draft -> viewModel.addMoodEntry(draft.score, draft.activities, draft.note, draft.at, draft.meter) },
         onDismiss = onDismiss
     )
 }
@@ -133,6 +169,12 @@ private val NamesSaver: Saver<List<String>, Any> = Saver(
 /**
  * The sheet (13.5): a new check-in, or a fix of [editing] with Delete. It keeps its 12.19 look: the
  * wash, the coloured category cards, the bouncing faces and the Save button in the mood's colour.
+ * - One page a step (v14, MM3; the owner's Q5, Q13–Q15): the face, the energy, "which is closer?" while
+ *   the face and the energy leave the quadrant open (a skipped energy too), the quadrant's words, the
+ *   tags, the note ([MoodSheetSteps]). A single choice moves on by itself, Skip or Next moves on, Back
+ *   (the button or the gesture) steps back, and Save works on every page once a face is picked. The
+ *   wash and Save take the quadrant's tone once it is known. A fix hands its Mood Meter choice over
+ *   only when one of those pages changed it.
  * - No face until one is tapped ([initialScore] or the entry's own), and Save waits for it (MD17).
  * - The moment is taken at Save while the chip says Now; a past [day] starts at the current time of
  *   day on that day; a moment still to come is refused. An edit keeps its day and time (MD4).
@@ -155,11 +197,27 @@ fun MoodCheckInSheet(
 ) {
     val haptic = LocalHapticFeedback.current
     val dark = isSystemInDarkTheme()
+    val scheme = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val accessibility = remember(context) { context.getSystemService(AccessibilityManager::class.java) }
     val startTags = remember { MoodSheetRules.initialTags(editing, book) }
     var score by rememberSaveable { mutableStateOf(editing?.score ?: initialScore) }
     var picked by rememberSaveable(stateSaver = NamesSaver) { mutableStateOf(startTags.picked.toList()) }
     var keptOld by rememberSaveable(stateSaver = NamesSaver) { mutableStateOf(startTags.kept) }
     var note by rememberSaveable { mutableStateOf(editing?.note.orEmpty()) }
+    // The Mood Meter (v14, MM3): the energy and the closer quadrant by their keys, the words picked, and
+    // whether a fix changed any of them (only then does Save hand a choice over: MM1's review).
+    val carriedWords = remember { MoodSheetSteps.initialWords(editing?.feelings.orEmpty()) }
+    var energyKey by rememberSaveable { mutableStateOf(MoodEnergy.fromKey(editing?.energy)?.key) }
+    var pickedKey by rememberSaveable { mutableStateOf(MoodQuadrant.fromKey(editing?.quadrant)?.key) }
+    var feelings by rememberSaveable(stateSaver = NamesSaver) { mutableStateOf(carriedWords) }
+    var meterTouched by rememberSaveable { mutableStateOf(false) }
+    var stepName by rememberSaveable { mutableStateOf(MoodSheetSteps.first(editing != null, initialScore).name) }
+    // The move a single choice schedules (one tap a page); any other move cancels it.
+    var advance by remember { mutableStateOf<Job?>(null) }
+    val questionFocus = remember { FocusRequester() }
+    var pagesShown by remember { mutableIntStateOf(0) }
     // The picked moment as its ISO text; null while the chip says Now. An edit's moment is its own.
     var atText by rememberSaveable {
         mutableStateOf(
@@ -179,13 +237,94 @@ fun MoodCheckInSheet(
     val chipMoment = editingMoment ?: at
 
     val moods = remember(emojiSet) { emojiSet.faces.mapIndexed { index, face -> (index + 1) to face } }
+    val energy = MoodEnergy.fromKey(energyKey)
+    val pickedQuadrant = MoodQuadrant.fromKey(pickedKey)
+    val quadrant = score?.let { MoodMeter.quadrantOf(it, energy, pickedQuadrant) }
+    val steps = MoodSheetSteps.steps(score, energy, pickedQuadrant, feelings, carriedWords)
+    val step = MoodSheetSteps.shown(MoodSheetStep.entries.firstOrNull { it.name == stepName } ?: MoodSheetStep.FACE, steps)
+    val back = MoodSheetSteps.previous(step, steps)
+    val next = MoodSheetSteps.next(step, steps)
     // 12.19 (owner's M5): the mood's color on the picked face, the Save button and a wash at the top;
-    // neutral while no face is picked (MD17).
-    val tone = score?.let { MoodPalette.of(it, dark) }
-    val moodColor by animateColorAsState(tone?.container ?: MaterialTheme.colorScheme.surfaceContainerHigh, label = "moodColor")
-    val onMoodColor by animateColorAsState(tone?.content ?: MaterialTheme.colorScheme.onSurface, label = "onMoodColor")
-    val surface = MaterialTheme.colorScheme.surface
-    val title = MoodSheetRules.title(editing != null, day, pastDay, today)
+    // neutral while no face is picked (MD17). v14 (Q10, Q15): the quadrant's tone once it is known.
+    val tone = quadrant?.let { MoodQuadrantTones.of(it, scheme) } ?: score?.let { MoodPalette.of(it, dark) }
+    val moodColor by animateColorAsState(tone?.container ?: scheme.surfaceContainerHigh, label = "moodColor")
+    val onMoodColor by animateColorAsState(tone?.content ?: scheme.onSurface, label = "onMoodColor")
+    val surface = scheme.surface
+    val washTop = lerp(surface, moodColor, 0.5f)
+    // Each page asks its own question (Q13); the face's is the sheet's title.
+    val question = when (step) {
+        MoodSheetStep.FACE -> MoodSheetRules.title(editing != null, day, pastDay, today)
+        MoodSheetStep.ENERGY -> "How's your energy?"
+        MoodSheetStep.CLOSER -> "Which is closer?"
+        MoodSheetStep.WORDS -> "Which words fit?"
+        MoodSheetStep.TAGS -> "What's going on?"
+        MoodSheetStep.NOTE -> "Anything to add?"
+    }
+
+    fun goTo(target: MoodSheetStep?) {
+        advance?.cancel()
+        if (target != null) stepName = target.name
+    }
+
+    // A single choice shows for a moment, then the next page; nothing moves once the sheet left that page.
+    // Not with TalkBack (the review of MM3): a page changing under the finger is a change of context it
+    // doesn't expect, so Next moves on there.
+    fun advanceFrom(from: MoodSheetStep) {
+        advance?.cancel()
+        if (accessibility?.isTouchExplorationEnabled == true) return
+        advance = scope.launch {
+            delay(MoodSheetSteps.AUTO_ADVANCE_MS)
+            if (stepName != from.name) return@launch
+            val now = MoodSheetSteps.steps(score, MoodEnergy.fromKey(energyKey), MoodQuadrant.fromKey(pickedKey), feelings, carriedWords)
+            MoodSheetSteps.next(from, now)?.let { stepName = it.name }
+        }
+    }
+
+    // The words picked for another quadrant go when the quadrant shown moves; the check-in's own stay.
+    fun quadrantMoves(newScore: Int?, newEnergy: MoodEnergy?, newPicked: MoodQuadrant?) {
+        val before = score?.let { MoodMeter.quadrantOf(it, MoodEnergy.fromKey(energyKey), MoodQuadrant.fromKey(pickedKey)) }
+        val after = newScore?.let { MoodMeter.quadrantOf(it, newEnergy, newPicked) }
+        if (after != before) feelings = MoodSheetSteps.wordsAfter(feelings, after, carriedWords)
+    }
+
+    // The quadrant shown before a move carries over as the pick while it is still one (the review of MM3),
+    // so the closer page shows what Save hands over. A fix that leaves the Mood Meter untouched shows the
+    // pick the writer keeps from the check-in as written (null meter: MoodDayEdits.keptQuadrant).
+    fun shownNow(): MoodQuadrant? = score?.let { MoodMeter.quadrantOf(it, MoodEnergy.fromKey(energyKey), MoodQuadrant.fromKey(pickedKey)) }
+
+    val pickFace: (Int) -> Unit = { chosen ->
+        val energyNow = MoodEnergy.fromKey(energyKey)
+        val carried = if (editing != null && !meterTouched) {
+            MoodQuadrant.fromKey(MoodDayEdits.keptQuadrant(editing.score, editing.energy, editing.quadrant, chosen))
+        } else {
+            MoodSheetSteps.carriedPick(chosen, energyNow, shownNow())
+        }
+        quadrantMoves(chosen, energyNow, carried)
+        score = chosen
+        pickedKey = carried?.key
+        advanceFrom(MoodSheetStep.FACE)
+    }
+    val pickEnergy: (MoodEnergy?) -> Unit = { chosen ->
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        val carried = score?.let { MoodSheetSteps.carriedPick(it, chosen, shownNow()) }
+        quadrantMoves(score, chosen, carried)
+        energyKey = chosen?.key
+        pickedKey = carried?.key
+        meterTouched = true
+        if (chosen != null) advanceFrom(MoodSheetStep.ENERGY) else advance?.cancel()
+    }
+    val pickCloser: (MoodQuadrant?) -> Unit = { chosen ->
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        quadrantMoves(score, MoodEnergy.fromKey(energyKey), chosen)
+        pickedKey = chosen?.key
+        meterTouched = true
+        if (chosen != null) advanceFrom(MoodSheetStep.CLOSER) else advance?.cancel()
+    }
+    val toggleWord: (String) -> Unit = { key ->
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        feelings = if (key in feelings) feelings - key else feelings + key
+        meterTouched = true
+    }
 
     val save: () -> Unit = save@{
         val chosen = score ?: return@save
@@ -199,7 +338,8 @@ fun MoodCheckInSheet(
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         val current = tags.filter { it.name in picked }.map { it.name }
         val old = startTags.kept.filter { it in keptOld }
-        onSave(MoodCheckInDraft(chosen, current + old, note, draftAt))
+        val meter = MoodSheetSteps.choice(editing != null, meterTouched, MoodEnergy.fromKey(energyKey), MoodQuadrant.fromKey(pickedKey), feelings)
+        onSave(MoodCheckInDraft(chosen, current + old, note, draftAt, meter))
         onDismiss()
     }
 
@@ -209,17 +349,25 @@ fun MoodCheckInSheet(
             initialValue = SheetValue.Hidden,
             enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
         ),
-        // The mood's wash runs from the sheet's top edge, drag handle included, into the surface.
-        modifier = Modifier.background(
-            Brush.verticalGradient(0f to lerp(surface, moodColor, 0.5f), 0.35f to surface),
-            BottomSheetDefaults.ExpandedShape
-        ),
-        containerColor = Color.Transparent,
-        tonalElevation = 0.dp
+        containerColor = surface,
+        tonalElevation = 0.dp,
+        // The mood's wash runs from the sheet's top edge, drag handle included, into the surface. It is
+        // drawn inside the sheet: on the sheet's own modifier it was painted before the sheet moved into
+        // place, at the top of the window (hidden while the sheet was tall; v14's short pages showed it).
+        dragHandle = { WashedDragHandle(washTop) }
     ) {
+        // Back steps back a page; on the first page it closes the sheet, as before.
+        BackHandler(enabled = back != null) { goTo(back) }
+        // A page that went away under its name (the words, once nothing keeps them) is left for good, so
+        // the page shown before it doesn't jump on when it comes back (the review of MM3).
+        LaunchedEffect(step, stepName) { if (step.name != stepName) stepName = step.name }
+        // Each new page takes the focus on its question (the review of MM3): the control that moved it is
+        // gone, and TalkBack would lose its place.
+        LaunchedEffect(step) { if (pagesShown++ > 0) runCatching { questionFocus.requestFocus() } }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .background(Brush.verticalGradient(0f to washTop, 0.35f to surface))
                 .padding(horizontal = 24.dp)
                 .padding(bottom = 40.dp)
                 .verticalScroll(rememberScrollState()),
@@ -227,11 +375,14 @@ fun MoodCheckInSheet(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Text(
-                text = title,
+                text = question,
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.semantics { heading() }
+                modifier = Modifier
+                    .focusRequester(questionFocus)
+                    .focusable()
+                    .semantics { heading() }
             )
 
             MomentChip(
@@ -250,59 +401,119 @@ fun MoodCheckInSheet(
                     color = MaterialTheme.colorScheme.error
                 )
             }
+            StepDots(steps, step)
 
-            MoodSelector(
-                selectedMood = score,
-                onMoodSelected = { score = it },
-                moods = moods,
-                words = words,
-                pillColor = moodColor
-            )
-
-            // The tags by category (12.19, owner's M4): a colored card each, empty categories left out.
-            if (tags.isEmpty() && startTags.kept.isEmpty()) {
-                Text(
-                    // 13.4: the tags are on the Moods page (S10).
-                    text = "No tags yet. Add some in Settings › Life OS › Moods.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            } else {
-                MoodTagCategories.grouped(tags)
-                    .filter { (_, categoryTags) -> categoryTags.isNotEmpty() }
-                    .forEach { (category, categoryTags) ->
-                        TagCategoryCard(
-                            category = category,
-                            tags = categoryTags,
-                            selected = picked,
-                            onToggle = { name ->
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                picked = if (name in picked) picked - name else picked + name
+            AnimatedContent(
+                targetState = step,
+                transitionSpec = {
+                    val forward = targetState.ordinal > initialState.ordinal
+                    (slideInHorizontally { width -> if (forward) width / 4 else -width / 4 } + fadeIn()) togetherWith
+                        (slideOutHorizontally { width -> if (forward) -width / 4 else width / 4 } + fadeOut())
+                },
+                modifier = Modifier.fillMaxWidth(),
+                label = "moodStep"
+            ) { page ->
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    when (page) {
+                        MoodSheetStep.FACE -> MoodSelector(
+                            selectedMood = score,
+                            onMoodSelected = pickFace,
+                            moods = moods,
+                            words = words,
+                            pillColor = moodColor
+                        )
+                        MoodSheetStep.ENERGY -> EnergyStep(energy, pickEnergy)
+                        MoodSheetStep.CLOSER -> CloserStep(
+                            rows = MoodSheetSteps.grid(score?.let { MoodMeter.candidates(it, energy) }.orEmpty()),
+                            picked = pickedQuadrant,
+                            onPick = pickCloser
+                        )
+                        MoodSheetStep.WORDS -> WordsStep(
+                            chips = MoodSheetSteps.wordChips(quadrant, feelings, carriedWords),
+                            picked = feelings,
+                            tone = tone ?: MoodPalette.Tone(scheme.secondaryContainer, scheme.onSecondaryContainer),
+                            onToggle = toggleWord
+                        )
+                        // The tags by category (12.19, owner's M4): a colored card each, empty categories left out.
+                        MoodSheetStep.TAGS -> if (tags.isEmpty() && startTags.kept.isEmpty()) {
+                            Text(
+                                // 13.4: the tags are on the Moods page (S10).
+                                text = "No tags yet. Add some in Settings › Life OS › Moods.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        } else {
+                            MoodTagCategories.grouped(tags)
+                                .filter { (_, categoryTags) -> categoryTags.isNotEmpty() }
+                                .forEach { (category, categoryTags) ->
+                                    TagCategoryCard(
+                                        category = category,
+                                        tags = categoryTags,
+                                        selected = picked,
+                                        onToggle = { name ->
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            picked = if (name in picked) picked - name else picked + name
+                                        }
+                                    )
+                                }
+                            // An edit's names no tag answers to (MD13): kept unless untapped.
+                            if (startTags.kept.isNotEmpty()) {
+                                OldNamesCard(
+                                    names = startTags.kept,
+                                    selected = keptOld,
+                                    onToggle = { name ->
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        keptOld = if (name in keptOld) keptOld - name else keptOld + name
+                                    }
+                                )
                             }
+                        }
+                        MoodSheetStep.NOTE -> OutlinedTextField(
+                            value = note,
+                            onValueChange = { note = it },
+                            label = { Text("Quick note (optional)") },
+                            modifier = Modifier.fillMaxWidth(),
+                            placeholder = { Text("What's on your mind?") },
+                            shape = MaterialTheme.shapes.large
                         )
                     }
-                // An edit's names no tag answers to (MD13): kept unless untapped.
-                if (startTags.kept.isNotEmpty()) {
-                    OldNamesCard(
-                        names = startTags.kept,
-                        selected = keptOld,
-                        onToggle = { name ->
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            keptOld = if (name in keptOld) keptOld - name else keptOld + name
-                        }
-                    )
                 }
             }
 
-            OutlinedTextField(
-                value = note,
-                onValueChange = { note = it },
-                label = { Text("Quick note (optional)") },
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("What's on your mind?") },
-                shape = MaterialTheme.shapes.large
-            )
+            // Its height is kept while no button shows, so the first face doesn't push the sheet up (MM3's review).
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (back != null) {
+                    TextButton(onClick = { goTo(back) }, shapes = ButtonDefaults.shapes()) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                        Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+                        Text("Back")
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                if (next != null) {
+                    // Skip while the page has no answer, Next once it has one (Q7, Q13).
+                    val answered = when (step) {
+                        MoodSheetStep.FACE, MoodSheetStep.NOTE -> true
+                        MoodSheetStep.ENERGY -> energy != null
+                        MoodSheetStep.CLOSER -> quadrant != null
+                        MoodSheetStep.WORDS -> feelings.isNotEmpty()
+                        MoodSheetStep.TAGS -> picked.isNotEmpty() || keptOld.isNotEmpty()
+                    }
+                    FilledTonalButton(onClick = { goTo(next) }, shapes = ButtonDefaults.shapes()) {
+                        Text(if (answered) "Next" else "Skip")
+                        Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+                        Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                    }
+                }
+            }
 
             Button(
                 onClick = save,
@@ -365,6 +576,33 @@ fun MoodCheckInSheet(
  * refusal. TalkBack reads a button that changes the time (the outer semantics replace the Surface's
  * unlabelled click).
  */
+/**
+ * The sheet's drag handle on the mood's wash (the review of MM3): the handle keeps its own size, so
+ * material3's tap-to-dismiss stays the handle's 32 × 48 dp (a full-width slot made the whole top band
+ * close the sheet and drop the draft), and the wash is drawn behind it across the sheet's width and up
+ * through any window inset above it. The sheet's shape clips what goes past its edges.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun WashedDragHandle(wash: Color) {
+    BoxWithConstraints {
+        val sheetWidth = constraints.maxWidth.toFloat()
+        BottomSheetDefaults.DragHandle(
+            modifier = Modifier.drawBehind {
+                val reach = WASH_REACH_ABOVE.toPx()
+                drawRect(
+                    color = wash,
+                    topLeft = Offset((size.width - sheetWidth) / 2f, -reach),
+                    size = Size(sheetWidth, size.height + reach)
+                )
+            }
+        )
+    }
+}
+
+/** How far above the drag handle its wash is drawn: past a status bar's height, clipped at the sheet's edge. */
+private val WASH_REACH_ABOVE = 120.dp
+
 @Composable
 private fun MomentChip(label: String, error: Boolean, enabled: Boolean, onChange: () -> Unit) {
     val scheme = MaterialTheme.colorScheme

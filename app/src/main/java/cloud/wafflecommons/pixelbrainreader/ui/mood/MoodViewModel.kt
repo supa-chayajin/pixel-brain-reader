@@ -7,6 +7,7 @@ import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.local.preferences.GamificationPreferences
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEmojiSet
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEmojiSets
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodMeterChoice
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodScoreWords
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodTagBook
 import cloud.wafflecommons.pixelbrainreader.data.repository.DailyMoodData
@@ -138,7 +139,13 @@ class MoodViewModel @Inject constructor(
      * sheet calls at Save); a moment still to come is refused. Saving is local (vault JSON + Room);
      * the git push is batched in the background, so the sheet never waits on the network.
      */
-    fun addMoodEntry(score: Int, activities: List<String>, note: String, customTimestamp: LocalDateTime? = null) {
+    fun addMoodEntry(
+        score: Int,
+        activities: List<String>,
+        note: String,
+        customTimestamp: LocalDateTime? = null,
+        meter: MoodMeterChoice? = null
+    ) {
         if (VaultWriteGate.refuses()) return // a read-only device changes nothing
         val moment = customTimestamp ?: LocalDateTime.now()
         if (moment.isAfter(LocalDateTime.now())) {
@@ -154,7 +161,11 @@ class MoodViewModel @Inject constructor(
                     // The label is the face the sheet showed for this score.
                     label = emojiSet.value.forScore(score),
                     activities = activities,
-                    note = note.ifBlank { null }
+                    note = note.ifBlank { null },
+                    // The Mood Meter's part (v14, MM3): the writer keeps what the rules allow.
+                    energy = meter?.energy?.key,
+                    quadrant = meter?.quadrant?.key,
+                    feelings = meter?.feelings.orEmpty()
                 )
                 moodRepository.addEntry(moment.toLocalDate(), entry)
                 "Check-in saved"
