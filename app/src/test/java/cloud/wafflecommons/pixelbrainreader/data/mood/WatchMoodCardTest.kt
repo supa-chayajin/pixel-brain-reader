@@ -152,6 +152,54 @@ class WatchMoodCardTest {
         assertFalse(WatchMoodCard.timedOut(State.Faces(4), nine.plusHours(3)))
     }
 
+    @Test
+    fun `a clock set back since the face counts as waited enough`() {
+        val state = State.Tags(4, 5, nine, offered, emptyList())
+        assertTrue(WatchMoodCard.timedOut(state, nine.minusMinutes(50)))
+        assertNull(WatchMoodCard.minutesLeft(state, nine.minusMinutes(50)))
+    }
+
+    @Test
+    fun `a timeout early by the clock waits the whole minutes left`() {
+        val state = State.Tags(4, 5, nine, offered, emptyList())
+        assertEquals(10L, WatchMoodCard.minutesLeft(state, nine))
+        assertEquals(3L, WatchMoodCard.minutesLeft(state, nine.plusMinutes(7).plusSeconds(30)))
+        assertEquals(1L, WatchMoodCard.minutesLeft(state, nine.plusMinutes(9).plusSeconds(59)))
+        assertNull(WatchMoodCard.minutesLeft(state, nine.plusMinutes(10)))
+        assertNull(WatchMoodCard.minutesLeft(State.Faces(4), nine))
+    }
+
+    @Test
+    fun `a swipe puts the card away, a face waiting logged`() {
+        val day = nine.toLocalDate()
+        assertEquals(WatchMoodCard.Step(State.Away(5, day)), WatchMoodCard.dismiss(State.Faces(4), nextId = 5, day = day))
+        val tags = State.Tags(4, 2, nine, offered, listOf("Sport"))
+        assertEquals(
+            WatchMoodCard.Step(State.Away(5, day), CheckIn(2, nine, listOf("Sport"))),
+            WatchMoodCard.dismiss(tags, nextId = 5, day = day)
+        )
+        assertNull(WatchMoodCard.dismiss(State.Away(5, day), nextId = 6, day = day))
+    }
+
+    @Test
+    fun `a card swiped away stays away that day only, and takes no tap`() {
+        val day = nine.toLocalDate()
+        val away = State.Away(5, day)
+        assertTrue(WatchMoodCard.staysAway(away, day))
+        assertFalse(WatchMoodCard.staysAway(away, day.plusDays(1)))
+        assertFalse(WatchMoodCard.staysAway(State.Faces(5), day))
+        assertNull(WatchMoodCard.onFace(away, 5, 3, nine, offered, nextId = 6))
+        assertNull(WatchMoodCard.settle(away, nextId = 6))
+        assertFalse(WatchMoodCard.timedOut(away, nine.plusHours(1)))
+    }
+
+    @Test
+    fun `a card swiped away survives its round trip, an unreadable one is a fresh faces card`() {
+        val away = State.Away(9, nine.toLocalDate())
+        assertEquals(away, WatchMoodCard.decode(WatchMoodCard.encode(away)))
+        assertEquals(State.Faces(9), WatchMoodCard.decode("A\u001F9\u001Fnot-a-day"))
+    }
+
     // --- the kept state --------------------------------------------------------------------------
 
     @Test

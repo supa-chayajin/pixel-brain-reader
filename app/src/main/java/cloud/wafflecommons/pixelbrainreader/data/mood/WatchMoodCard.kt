@@ -1,6 +1,7 @@
 package cloud.wafflecommons.pixelbrainreader.data.mood
 
 import java.time.Duration
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 
@@ -46,6 +47,12 @@ object WatchMoodCard {
             val offered: List<String>,
             val picked: List<String>,
         ) : State
+
+        /**
+         * The card swiped away on [day] (on the phone or the watch, or with Clear all): it stays away
+         * until a check-in made elsewhere, the next morning or a settings change (13.7 review).
+         */
+        data class Away(override val id: Long, val day: LocalDate) : State
     }
 
     /** What Save, Skip, a timeout or the card's dismissal logs. */
@@ -115,18 +122,49 @@ object WatchMoodCard {
     fun settle(state: State, nextId: Long): Step? =
         if (state is State.Tags) Step(State.Faces(nextId), CheckIn(state.score, state.at, state.picked)) else null
 
-    /** True when the tags step has waited [PICK_TIMEOUT_MINUTES] or more since its face. */
-    fun timedOut(state: State, now: LocalDateTime): Boolean =
-        state is State.Tags && Duration.between(state.at, now) >= Duration.ofMinutes(PICK_TIMEOUT_MINUTES)
+    /**
+     * The card swiped away on [day]: a face waiting is logged as [settle] logs it, and the card
+     * stays away ([State.Away]). Null when it is already away.
+     */
+    fun dismiss(state: State, nextId: Long, day: LocalDate): Step? = when (state) {
+        is State.Away -> null
+        is State.Faces -> Step(State.Away(nextId, day))
+        is State.Tags -> Step(State.Away(nextId, day), CheckIn(state.score, state.at, state.picked))
+    }
+
+    /** True while a card swiped away stays away: the day it was swiped (an earlier day's card is a fresh one). */
+    fun staysAway(state: State, today: LocalDate): Boolean = state is State.Away && !state.day.isBefore(today)
+
+    /**
+     * True when the tags step has waited [PICK_TIMEOUT_MINUTES] or more since its face. A clock set
+     * back since the face (the autumn hour, a trip west) counts as waited enough: the face is logged
+     * rather than left waiting.
+     */
+    fun timedOut(state: State, now: LocalDateTime): Boolean {
+        if (state !is State.Tags) return false
+        val waited = Duration.between(state.at, now)
+        return waited.isNegative || waited >= Duration.ofMinutes(PICK_TIMEOUT_MINUTES)
+    }
+
+    /**
+     * The whole minutes the tags step still has to wait (at least 1, at most [PICK_TIMEOUT_MINUTES]),
+     * for a timeout that came early by the clock; null when it has timed out or no face waits.
+     */
+    fun minutesLeft(state: State, now: LocalDateTime): Long? {
+        if (state !is State.Tags || timedOut(state, now)) return null
+        val left = Duration.ofMinutes(PICK_TIMEOUT_MINUTES).minus(Duration.between(state.at, now))
+        return ((left.seconds + 59) / 60).coerceIn(1, PICK_TIMEOUT_MINUTES)
+    }
 
     // --- the state as the phone keeps it (device-only preferences) -------------------------------
 
     private const val SEP = "\u001F"
     private const val TAG_SEP = "\u001E"
 
-    /** One line: `F|id` or `T|id|score|at|offered|picked`, with separators no tag holds. */
+    /** One line: `F|id`, `A|id|day` or `T|id|score|at|offered|picked`, with separators no tag holds. */
     fun encode(state: State): String = when (state) {
         is State.Faces -> listOf("F", state.id.toString()).joinToString(SEP)
+        is State.Away -> listOf("A", state.id.toString(), state.day.toString()).joinToString(SEP)
         is State.Tags -> listOf(
             "T", state.id.toString(), state.score.toString(), state.at.toString(),
             state.offered.joinToString(TAG_SEP), state.picked.joinToString(TAG_SEP),
@@ -138,6 +176,8 @@ object WatchMoodCard {
         val parts = raw?.split(SEP) ?: return State.Faces(0)
         return when (parts.firstOrNull()) {
             "F" -> State.Faces(parts.getOrNull(1)?.toLongOrNull() ?: 0)
+            "A" -> runCatching { State.Away(parts[1].toLong(), LocalDate.parse(parts[2])) }
+                .getOrElse { State.Faces(parts.getOrNull(1)?.toLongOrNull() ?: 0) }
             "T" -> runCatching {
                 State.Tags(
                     id = parts[1].toLong(),

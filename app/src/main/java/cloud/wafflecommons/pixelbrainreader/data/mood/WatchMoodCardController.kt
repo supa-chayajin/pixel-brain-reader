@@ -18,10 +18,15 @@ import cloud.wafflecommons.pixelbrainreader.domain.gamification.GrantXpUseCase
 import cloud.wafflecommons.pixelbrainreader.domain.gamification.XpActionType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.time.Duration
 import java.time.LocalDateTime
 import java.util.Locale
 import javax.inject.Inject
@@ -38,6 +43,7 @@ data class WatchMoodCardView(val state: State, val faces: List<String>, val word
  *
  * Nothing shows on a read-only device, while the switch is off, outside the card's hours, or in a
  * mode its *Shows in* leaves out; a face already picked is still logged when the card goes away.
+ * The card follows the mode as it changes, and a card swiped away stays away (13.7 review).
  */
 @Singleton
 class WatchMoodCardController @Inject constructor(
@@ -55,11 +61,23 @@ class WatchMoodCardController @Inject constructor(
     private val lock = Mutex()
 
     /**
+     * When the card's own swipe logged a face (13.7 review): that check-in signals like any other,
+     * and the card ignores that one signal, or it would come straight back. Kept a minute at most,
+     * in case the signal went before the app listened.
+     */
+    private var ownSignalAt: LocalDateTime? = null
+
+    /**
      * From the app's start: the card is posted again after every new check-in, wherever it was made,
-     * and put back as it was if the phone restarted during its hours.
+     * follows the mode as it changes, and is put back as it was if the phone restarted during its hours.
      */
     fun start(scope: CoroutineScope) {
-        scope.launch { moods.checkInAdded.collect { safely("check-in") { onCheckInAdded() } } }
+        // Listening before anything else runs here, so a check-in made right after the start isn't missed.
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { moods.checkInAdded.collect { safely("check-in") { onCheckInAdded() } } }
+        scope.launch {
+            // The mode as it changes while the app runs; WidgetModeWorker covers it while the app is closed.
+            modes.visibility.map { it.mode }.distinctUntilChanged().drop(1).collect { safely("mode") { onModeChanged() } }
+        }
         scope.launch { safely("restore") { restore() } }
     }
 
@@ -112,14 +130,19 @@ class WatchMoodCardController @Inject constructor(
         }
     }
 
-    /** The card swiped away (on the phone or the watch): a face waiting is logged; the card stays away until the next check-in. */
+    /**
+     * The card swiped away (on the phone or the watch, or with Clear all): a face waiting is logged,
+     * and the card stays away until a check-in made elsewhere, the next morning or a settings change.
+     */
     suspend fun onDismissed(cardId: Long) = lock.withLock {
         val state = load()
         if (state.id != cardId) return@withLock
-        val step = WatchMoodCard.settle(state, state.id + 1) ?: return@withLock
+        val step = WatchMoodCard.dismiss(state, state.id + 1, now().toLocalDate()) ?: return@withLock
         platform.cancelTimeout()
-        log(step.checkIn)
+        if (log(step.checkIn)) ownSignalAt = now()
         save(step.next)
+        // A start-up may have posted it again just before the swipe arrived: no copy stays behind.
+        platform.hide()
     }
 
     /**
@@ -129,25 +152,38 @@ class WatchMoodCardController @Inject constructor(
      */
     suspend fun onTimeout() = lock.withLock {
         val state = load()
-        if (!WatchMoodCard.timedOut(state, now())) return@withLock
+        if (!WatchMoodCard.timedOut(state, now())) {
+            // Early by the clock (set back a little since the face): wait the rest, never leave the face waiting.
+            WatchMoodCard.minutesLeft(state, now())?.let { platform.scheduleTimeout(it) }
+            return@withLock
+        }
         val step = WatchMoodCard.settle(state, state.id + 1) ?: return@withLock
         log(step.checkIn)
         save(step.next)
         if (showsNow()) platform.show(view(step.next), alert = false) else platform.hide()
     }
 
-    /** A new check-in, wherever it was made: the faces card again, quietly. A face waiting on the card is left alone. */
+    /**
+     * A new check-in, wherever it was made: the faces card again, quietly, a card swiped away
+     * included. A face waiting on the card is left alone, and the check-in the card's own swipe
+     * logged changes nothing.
+     */
     suspend fun onCheckInAdded() = lock.withLock {
+        val own = ownSignalAt
+        ownSignalAt = null
+        if (own != null && Duration.between(own, now()).abs() < OWN_SIGNAL_WINDOW) return@withLock
         val state = load()
-        if (state !is State.Faces) return@withLock
-        if (showsNow()) platform.show(view(state), alert = false) else platform.hide()
+        if (state is State.Tags) return@withLock
+        // A card swiped away comes back at a check-in made elsewhere, even one made where it doesn't show.
+        val shown = back(state)
+        if (showsNow()) platform.show(view(shown), alert = false) else platform.hide()
     }
 
-    /** The switch, the times or *Shows in* changed: the card follows at once, quietly. */
+    /** The switch, the times or *Shows in* changed: the card follows at once, quietly, a card swiped away included. */
     suspend fun onSettingsChanged() = lock.withLock {
         val state = load()
         if (showsNow()) {
-            platform.show(view(state), alert = false)
+            platform.show(view(back(state)), alert = false)
         } else {
             settleLocked(state)
             platform.cancelTimeout()
@@ -155,10 +191,46 @@ class WatchMoodCardController @Inject constructor(
         }
     }
 
+    /**
+     * The mode changed (a schedule boundary, a manual choice, a leave; while the app runs, or through
+     * WidgetModeWorker while it is closed): the card follows its *Shows in* at once, quietly. Taken
+     * away, a face waiting is logged first; a card swiped away today stays away.
+     */
+    suspend fun onModeChanged() = lock.withLock { followLocked(settleWhenHidden = true) }
+
+    /** At the app's start: a face past its timeout is logged, then the card is as it should be now. */
     private suspend fun restore() = lock.withLock {
-        var state = load()
-        if (WatchMoodCard.timedOut(state, now())) state = settleLocked(state)
-        if (showsNow()) platform.show(view(state), alert = false)
+        val state = load()
+        if (WatchMoodCard.timedOut(state, now())) settleLocked(state)
+        followLocked(settleWhenHidden = false)
+    }
+
+    /**
+     * The card as it stands, posted quietly when it shows now, else taken away ([settleWhenHidden]:
+     * a face waiting is logged first). A card swiped away today stays away; one from an earlier day
+     * comes back as a fresh faces card.
+     */
+    private suspend fun followLocked(settleWhenHidden: Boolean) {
+        val state = load()
+        if (!showsNow()) {
+            if (settleWhenHidden && state is State.Tags) {
+                settleLocked(state)
+                platform.cancelTimeout()
+            }
+            platform.hide()
+            return
+        }
+        if (WatchMoodCard.staysAway(state, now().toLocalDate())) {
+            platform.hide()
+            return
+        }
+        platform.show(view(back(state)), alert = false)
+    }
+
+    /** A card swiped away comes back as a fresh faces card (saved); any other state stays as it is. */
+    private suspend fun back(state: State): State {
+        if (state !is State.Away) return state
+        return State.Faces(state.id + 1).also { save(it) }
     }
 
     private suspend fun apply(step: Step) {
@@ -197,14 +269,15 @@ class WatchMoodCardController @Inject constructor(
         return WatchMoodCard.topTags(book.tags.map { it.name }, usage.byTag.mapValues { it.value.uses })
     }
 
-    /** As the mood sheet logs a check-in: the face as its label, XP when it was written. */
-    private suspend fun log(checkIn: CheckIn?) {
-        checkIn ?: return
+    /** As the mood sheet logs a check-in: the face as its label, XP when it was written. True when it was. */
+    private suspend fun log(checkIn: CheckIn?): Boolean {
+        checkIn ?: return false
         val set = gamification.moodEmojiSetFlow.first()
         val time = String.format(Locale.ROOT, "%02d:%02d", checkIn.at.hour, checkIn.at.minute)
         val entry = MoodEntry(time = time, score = checkIn.score, label = set.forScore(checkIn.score), activities = checkIn.tags, note = null)
         val written = moods.addEntryUnlessRepeated(checkIn.at.toLocalDate(), entry)
         if (written) safely("xp") { grantXp.execute("mood_checkin", XpActionType.MOOD_LOGGED) }
+        return written
     }
 
     private suspend fun load(): State = WatchMoodCard.decode(prefs.watchMoodCardState.first())
@@ -223,5 +296,8 @@ class WatchMoodCardController @Inject constructor(
 
     private companion object {
         const val TAG = "WatchMoodCard"
+
+        /** How long the card's own swipe check-in may take to signal. */
+        val OWN_SIGNAL_WINDOW: Duration = Duration.ofMinutes(1)
     }
 }

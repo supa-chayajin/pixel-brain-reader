@@ -50,6 +50,8 @@ class WatchMoodCardPlatform @Inject constructor(@param:ApplicationContext privat
         when (val state = view.state) {
             is State.Faces -> faces(builder, view, state)
             is State.Tags -> tags(builder, view, state)
+            // A card swiped away is never posted (the controller doesn't ask): nothing to draw.
+            is State.Away -> return
         }
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         NotificationManagerCompat.from(context).notify(NOTIF_WATCH_MOOD, builder.build())

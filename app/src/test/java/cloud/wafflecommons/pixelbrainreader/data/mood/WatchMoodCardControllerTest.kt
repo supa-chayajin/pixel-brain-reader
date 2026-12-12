@@ -4,6 +4,7 @@ import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.local.preferences.GamificationPreferences
 import cloud.wafflecommons.pixelbrainreader.data.modes.ContextMode
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
+import cloud.wafflecommons.pixelbrainreader.data.modes.Visibility
 import cloud.wafflecommons.pixelbrainreader.data.mood.WatchMoodCard.State
 import cloud.wafflecommons.pixelbrainreader.data.notifications.NotificationModes
 import cloud.wafflecommons.pixelbrainreader.data.notifications.WatchMoodCardPlatform
@@ -14,14 +15,17 @@ import cloud.wafflecommons.pixelbrainreader.data.repository.MoodTagRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.UserPreferencesRepository
 import cloud.wafflecommons.pixelbrainreader.domain.gamification.GrantXpUseCase
 import cloud.wafflecommons.pixelbrainreader.domain.gamification.XpActionType
+import io.mockk.clearMocks
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -241,5 +245,162 @@ class WatchMoodCardControllerTest {
         controller.onSettingsChanged()
         coVerify { moods.addEntryUnlessRepeated(any(), match { it.score == 3 }) }
         verify { platform.hide() }
+    }
+
+    // --- 13.7 review: a swipe keeps the card away, the card follows the mode, the clock set back ------
+
+    private val checkIns = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    private val visibility = MutableStateFlow(Visibility(mode = ContextMode.PERSONAL))
+
+    /** What start() listens to. */
+    private fun listening() {
+        every { moods.checkInAdded } returns checkIns
+        every { modes.visibility } returns visibility
+    }
+
+    private fun hiddenInWork() {
+        coEvery { prefs.notificationShows(NotificationModes.WATCH_MOOD, ContextMode.WORK) } returns false
+    }
+
+    @Test
+    fun `a card swiped away stays away when the app starts again`() = runTest {
+        listening()
+        controller.onMorning()
+        controller.onDismissed(state.id)
+        assertTrue(state is State.Away)
+        clearMocks(platform, answers = false)
+        controller.start(backgroundScope)
+        runCurrent()
+        verify(exactly = 0) { platform.show(any(), any()) }
+    }
+
+    @Test
+    fun `the face a swipe logged doesn't bring the card back, a check-in made elsewhere does`() = runTest {
+        controller.onMorning()
+        controller.onFace(state.id, 2)
+        controller.onDismissed(state.id)
+        coVerify(exactly = 1) { moods.addEntryUnlessRepeated(any(), match { it.score == 2 }) }
+        clearMocks(platform, answers = false)
+        controller.onCheckInAdded() // the swipe's own check-in
+        verify(exactly = 0) { platform.show(any(), any()) }
+        assertTrue(state is State.Away)
+        controller.onCheckInAdded() // one made elsewhere
+        verify(exactly = 1) { platform.show(match { it.state is State.Faces }, alert = false) }
+        assertTrue(state is State.Faces)
+    }
+
+    @Test
+    fun `a card swiped away comes back at the next check-in made elsewhere`() = runTest {
+        controller.onMorning()
+        controller.onDismissed(state.id)
+        coVerify(exactly = 0) { moods.addEntryUnlessRepeated(any(), any()) }
+        clearMocks(platform, answers = false)
+        controller.onCheckInAdded()
+        verify(exactly = 1) { platform.show(match { it.state is State.Faces }, alert = false) }
+    }
+
+    @Test
+    fun `the swipe's own check-in is ignored for a minute at most`() = runTest {
+        controller.onMorning()
+        controller.onFace(state.id, 2)
+        controller.onDismissed(state.id)
+        clock = clock.plusMinutes(2) // its signal never came: the app wasn't listening yet
+        clearMocks(platform, answers = false)
+        controller.onCheckInAdded() // a check-in made elsewhere, later
+        verify(exactly = 1) { platform.show(any(), alert = false) }
+    }
+
+    @Test
+    fun `the next morning brings a card swiped away back, with its alert`() = runTest {
+        controller.onMorning()
+        controller.onDismissed(state.id)
+        clock = clock.plusDays(1).withHour(8).withMinute(0)
+        clearMocks(platform, answers = false)
+        controller.onMorning()
+        verify(exactly = 1) { platform.show(match { it.state is State.Faces }, alert = true) }
+    }
+
+    @Test
+    fun `a card swiped away on an earlier day comes back when the app starts`() = runTest {
+        listening()
+        stored = WatchMoodCard.encode(State.Away(7, clock.toLocalDate().minusDays(1)))
+        controller.start(backgroundScope)
+        runCurrent()
+        verify(exactly = 1) { platform.show(match { it.state == State.Faces(8) }, alert = false) }
+    }
+
+    @Test
+    fun `a settings change brings a card swiped away back`() = runTest {
+        controller.onMorning()
+        controller.onDismissed(state.id)
+        clearMocks(platform, answers = false)
+        controller.onSettingsChanged()
+        verify(exactly = 1) { platform.show(match { it.state is State.Faces }, alert = false) }
+    }
+
+    @Test
+    fun `the card follows the mode, a face waiting logged when it goes`() = runTest {
+        hiddenInWork()
+        controller.onMorning()
+        controller.onFace(state.id, 4)
+        coEvery { modes.modeAtPostTime() } returns ContextMode.WORK
+        controller.onModeChanged()
+        coVerify(exactly = 1) { moods.addEntryUnlessRepeated(any(), match { it.score == 4 }) }
+        verify { platform.cancelTimeout() }
+        verify { platform.hide() }
+        clearMocks(platform, answers = false)
+        coEvery { modes.modeAtPostTime() } returns ContextMode.PERSONAL
+        controller.onModeChanged()
+        verify(exactly = 1) { platform.show(match { it.state is State.Faces }, alert = false) }
+    }
+
+    @Test
+    fun `a mode change leaves a card swiped away today away`() = runTest {
+        controller.onMorning()
+        controller.onDismissed(state.id)
+        clearMocks(platform, answers = false)
+        controller.onModeChanged()
+        verify(exactly = 0) { platform.show(any(), any()) }
+    }
+
+    @Test
+    fun `a mode change while the app runs takes the card away`() = runTest {
+        listening()
+        hiddenInWork()
+        controller.onMorning()
+        controller.start(backgroundScope)
+        runCurrent()
+        clearMocks(platform, answers = false)
+        coEvery { modes.modeAtPostTime() } returns ContextMode.WORK
+        visibility.value = Visibility(mode = ContextMode.WORK)
+        runCurrent()
+        verify { platform.hide() }
+        verify(exactly = 0) { platform.show(any(), any()) }
+    }
+
+    @Test
+    fun `the app's start takes away a card left from a mode it doesn't show in`() = runTest {
+        listening()
+        controller.onMorning()
+        hiddenInWork()
+        coEvery { modes.modeAtPostTime() } returns ContextMode.WORK
+        clearMocks(platform, answers = false)
+        controller.start(backgroundScope)
+        runCurrent()
+        verify { platform.hide() }
+        verify(exactly = 0) { platform.show(any(), any()) }
+    }
+
+    @Test
+    fun `a timeout early by the clock waits the rest, a clock set back logs the face`() = runTest {
+        controller.onMorning()
+        controller.onFace(state.id, 3)
+        clock = clock.plusMinutes(7).plusSeconds(30)
+        controller.onTimeout()
+        verify { platform.scheduleTimeout(3) }
+        coVerify(exactly = 0) { moods.addEntryUnlessRepeated(any(), any()) }
+        clock = clock.minusHours(1) // the autumn hour
+        controller.onTimeout()
+        coVerify(exactly = 1) { moods.addEntryUnlessRepeated(any(), match { it.score == 3 }) }
     }
 }
