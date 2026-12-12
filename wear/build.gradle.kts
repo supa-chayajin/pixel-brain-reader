@@ -24,8 +24,8 @@ android {
         minSdk = 36
         targetSdk = 36
         // The phone's version, bumped with it.
-        versionCode = 130701
-        versionName = "13.7.1"
+        versionCode = 140000
+        versionName = "14.0.0"
     }
 
     // The phone's release signing, from local.properties (gitignored). Q28: the watch only takes

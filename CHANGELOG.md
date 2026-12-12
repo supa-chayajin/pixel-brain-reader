@@ -7,14 +7,92 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Planned: v14, the Wear OS companion (RFC-010 in the vault), with the Mood Meter behind the watch's
-Mood tile. The int8 encoder waits, without a date.
+Planned: 14.1, the rest of the watch companion (RFC-010 in the vault, Q36): the Today, Session, Work
+and Vitals tiles, the Today, Session and Capture screens, the session's timer and Ongoing Activity,
+voice, and the watch's own notifications, which retire 13.7's watch card. The int8 encoder waits,
+without a date.
 
-In progress for 14.0: the Mood Meter on every check-in (an energy, the closer quadrant, the words).
-Don't go back to 13.7 once 14.0 has written them: 13.7 keeps no field it doesn't know, so a 13.7
-rewrite of a day (a fix, a delete, a new check-in) drops that day's energies, quadrants and words.
-14.0 keeps them on every rewrite; an energy, a quadrant or a word it doesn't know stays as written
-unless that check-in's own fix replaces it.
+## [14.0.0] — 2026-12-13
+
+The Mood Meter, and the first part of the Wear OS companion, from the owner's answers of 12 December
+(`documentation/plans/2026-12-12-14.0-the-mood-meter-and-the-watch.md`, Q1–Q36): every check-in can
+say its energy and how it felt, everywhere a mood shows reads it, and the watch logs a mood with a
+tap. The watch's other tiles, its Today and Session screens, voice and its own notifications come in
+14.1 (Q36).
+
+**Don't go back to 13.7 after installing 14.0.** 13.7 keeps no field it doesn't know: a 13.7 rewrite
+of a day (a fix, a delete, a new check-in) drops that day's energies, quadrants and words. The
+database also moves to v36.
+
+### Added
+
+- **The Mood Meter on every check-in:** after the face, one step a page, each one skippable, Save on
+  every page:
+  - its energy (Low, Medium, High);
+  - which is closer, only when the face and the energy sit in between (Charged, Calm, Tense, Drained);
+  - the quadrant's words (six each, built in);
+  - then the tags and the note, as before.
+  - The sheet takes the quadrant's colour once it's known. Fixing a check-in opens the same steps.
+- **The quick logs ask the energy:**
+  - The evening check-in: after the face, "And your energy?" with Low, Medium and High. Tapping the
+    text skips to the line.
+  - The Mood widget: after a face, "How's your energy?" for ten minutes, with a Skip chip.
+- **Everywhere a mood shows:**
+  - The Mood tab's rows take the quadrant's tone and read "Calm · Low energy" with the words.
+  - Daily's header (and a daily note in the reader): the halo in the day's quadrant, the top words
+    beside the top tags.
+  - Wrapped: a Mood Meter card after the mood card.
+  - The weekly review lists the quadrants of the week's check-ins; Ask Coach and Days like this read
+    them too (in French, as every AI answer).
+- **What moves my mood**, on the Mood tab: energy through the day, the quadrant mix by week or by
+  month, the tags that lean to a quadrant, the words you named most.
+- **The watch companion, first part** (a Wear OS app for the watch paired with this phone, signed with
+  the same key; RFC-010 in the vault):
+  - The Mood tile: five faces. A tap saves the check-in at once, then the Mood screen asks the
+    energy, which is closer, the words and the tags, each skippable.
+  - A tap made while the phone is away is kept on the watch and sent, in order, when the phone is
+    back; the watch retries on its own until the phone answers.
+  - Complications for any watch face: the last mood (a tap opens the Mood screen; a "+" before
+    the day's first check-in), today's tasks and habits as progress ("3/7", "2/5"), last night's
+    sleep, and the next meeting (Work mode only). A day the phone hasn't sent yet shows nothing,
+    never yesterday's numbers.
+  - A watch face of its own, installed beside the watch app as a third APK: the time in its pill and
+    eight complication slots, the app's mood, tasks, habits, sleep and next meeting first, then the
+    steps, the battery and the heart rate (the running session's timer takes that slot in 14.1).
+    Three palettes to pick in the watch's face editor: lime, coral and lavender. In ambient mode it
+    draws no fills.
+  - The phone and the watch talk only while they're near each other, never through a cloud. The
+    watch never receives the private journal, People or a note's text; a read-only phone says so
+    on the watch and takes nothing.
+- **Installing the signed builds:** `scripts/install-release.sh` puts the phone's build, the watch's
+  build and the watch face on the right devices, after checking each one's key and version (the
+  release how-to's step 3a); a watch gets its build first, then the face.
+
+### Changed
+
+- A day file written by a desktop tool with `null` for a list (tags, words) reads as empty instead of
+  making the day unreadable.
+
+### Fixed
+
+- A mode chosen by hand (the tile, the app) ends when the modes file says it should, even when the
+  vault changed the rules after the app loaded them: the end is worked out from the file, not from
+  the copy in memory.
+
+### Notes
+
+- Room moves from version 35 to 36 in place (the moods' `energy`, `quadrant` and `feelings`): the
+  chat history and the vectors stay. New persisted keys: those three fields in the mood files, the
+  quadrants (`charged`, `calm`, `tense`, `drained`) and energies (`low`, `medium`, `high`), the
+  bridge's message types, the stores `mood_widget_energy`, `watch_bridge` and `watch_bridge_sent`,
+  the notification channel `evening_checkin_next`.
+- The phone app gains Play services' Wearable library (20.0.1) and one exported service, which only
+  Play services can call, with messages from the watch app alone (same application id, same key).
+  The watch app's and the face's libraries were approved with RFC-010 (settled decision #9).
+- The 13.7 watch mood card stays until 14.1, where the watch's own notifications replace it.
+- 13.7.1 is released with this version, without an APK of its own.
+- Checked on a Wear OS 7.1 emulator: the Mood tile and screen, the five complications on the face,
+  its three palettes and ambient mode.
 
 ## [13.7.1] — 2026-12-12
 
