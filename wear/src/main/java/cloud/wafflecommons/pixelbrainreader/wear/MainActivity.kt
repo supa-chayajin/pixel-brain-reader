@@ -3,38 +3,30 @@ package cloud.wafflecommons.pixelbrainreader.wear
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
-import androidx.wear.compose.material3.AppScaffold
-import androidx.wear.compose.material3.MaterialTheme
-import androidx.wear.compose.material3.ScreenScaffold
-import androidx.wear.compose.material3.Text
+import androidx.activity.viewModels
+import cloud.wafflecommons.pixelbrainreader.wear.mood.MoodApp
+import cloud.wafflecommons.pixelbrainreader.wear.mood.MoodViewModel
+import kotlinx.coroutines.launch
 
 /**
- * The watch app's one activity (v14, WO1: the module and the toolchain check). Its screens come with
- * WO3; each draws its own time (the owner's Q20: no Wear OS system status bar at Wear Compose 1.7).
+ * The watch app (v14, WO3): it opens on the Mood screen, from its face page (the owner's Q36: 14.0's
+ * app is the Mood screen; its other screens come with 14.1). Its start says hello to the phone (once
+ * a process) and sends what the outbox holds. It reads nothing from its intent: a check-in only ever
+ * comes from a face tapped here or on the tile.
  */
 class MainActivity : ComponentActivity() {
+
+    private val model: MoodViewModel by viewModels { MoodViewModel.factory((application as WearApp).graph) }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { WatchApp() }
+        val graph = (application as WearApp).graph
+        graph.scope.launch { graph.link.onAppStart() }
+        setContent { MoodApp(model, onDone = ::finish) }
     }
-}
 
-@Composable
-private fun WatchApp() {
-    MaterialTheme {
-        AppScaffold {
-            ScreenScaffold {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(stringResource(R.string.app_name), textAlign = TextAlign.Center)
-                }
-            }
-        }
+    override fun onStop() {
+        super.onStop()
+        model.leave()
     }
 }

@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Mood tile's preview in the tile picker (v14, WO3): the title, the five faces three then two,
+     and the last check-in's pill, as the tile draws them (Q32). Drawn, not captured: no data in it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="192dp"
+    android:height="192dp"
+    android:viewportWidth="384"
+    android:viewportHeight="384">
+
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M192,0 A192,192 0 1,1 191.99,0 Z" />
+
+    <!-- The title. -->
+    <path
+        android:fillColor="#FFE6E1E5"
+        android:pathData="M162,64 L222,64 A8,8 0 0,1 222,80 L162,80 A8,8 0 0,1 162,64 Z" />
+
+    <!-- The faces: tonal circles, each with eyes and a smile. -->
+    <path
+        android:fillColor="#FF36343B"
+        android:pathData="M84,140 A30,30 0 1,1 144,140 A30,30 0 1,1 84,140 Z
+                          M162,140 A30,30 0 1,1 222,140 A30,30 0 1,1 162,140 Z
+                          M240,140 A30,30 0 1,1 300,140 A30,30 0 1,1 240,140 Z
+                          M123,212 A30,30 0 1,1 183,212 A30,30 0 1,1 123,212 Z
+                          M201,212 A30,30 0 1,1 261,212 A30,30 0 1,1 201,212 Z" />
+    <path
+        android:fillColor="#FFFFD54F"
+        android:pathData="M96,140 A18,18 0 1,1 132,140 A18,18 0 1,1 96,140 Z
+                          M174,140 A18,18 0 1,1 210,140 A18,18 0 1,1 174,140 Z
+                          M252,140 A18,18 0 1,1 288,140 A18,18 0 1,1 252,140 Z
+                          M135,212 A18,18 0 1,1 171,212 A18,18 0 1,1 135,212 Z
+                          M213,212 A18,18 0 1,1 249,212 A18,18 0 1,1 213,212 Z" />
+    <path
+        android:fillColor="#FF4E3B00"
+        android:pathData="M105.5,134 A2.5,2.5 0 1,1 110.5,134 A2.5,2.5 0 1,1 105.5,134 Z
+                          M117.5,134 A2.5,2.5 0 1,1 122.5,134 A2.5,2.5 0 1,1 117.5,134 Z
+                          M183.5,134 A2.5,2.5 0 1,1 188.5,134 A2.5,2.5 0 1,1 183.5,134 Z
+                          M195.5,134 A2.5,2.5 0 1,1 200.5,134 A2.5,2.5 0 1,1 195.5,134 Z
+                          M261.5,134 A2.5,2.5 0 1,1 266.5,134 A2.5,2.5 0 1,1 261.5,134 Z
+                          M273.5,134 A2.5,2.5 0 1,1 278.5,134 A2.5,2.5 0 1,1 273.5,134 Z
+                          M144.5,206 A2.5,2.5 0 1,1 149.5,206 A2.5,2.5 0 1,1 144.5,206 Z
+                          M156.5,206 A2.5,2.5 0 1,1 161.5,206 A2.5,2.5 0 1,1 156.5,206 Z
+                          M222.5,206 A2.5,2.5 0 1,1 227.5,206 A2.5,2.5 0 1,1 222.5,206 Z
+                          M234.5,206 A2.5,2.5 0 1,1 239.5,206 A2.5,2.5 0 1,1 234.5,206 Z" />
+    <path
+        android:strokeColor="#FF4E3B00"
+        android:strokeLineCap="round"
+        android:strokeWidth="3"
+        android:pathData="M106,149 Q114,143 122,149 M184,147 L200,147 M262,145 Q270,151 278,145
+                          M145,218 Q153,224 161,218 M222,216 Q231,227 240,216" />
+
+    <!-- The last check-in's pill. -->
+    <path
+        android:fillColor="#FF5C3F3F"
+        android:pathData="M140,268 L244,268 A14,14 0 0,1 244,296 L140,296 A14,14 0 0,1 140,268 Z" />
+    <path
+        android:fillColor="#FFFFDAD6"
+        android:pathData="M152,279 L232,279 A3,3 0 0,1 232,285 L152,285 A3,3 0 0,1 152,279 Z" />
+</vector>

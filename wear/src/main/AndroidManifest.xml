@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-feature android:name="android.hardware.type.watch" />
 
     <application
+        android:name=".WearApp"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
@@ -26,5 +28,54 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- The Mood screen a face on the Mood tile opens (WO3, Q33): only this app's own
+             PendingIntent starts it, so it isn't exported; it keeps no history, and a new face
+             replaces a screen still open. -->
+        <activity
+            android:name=".mood.MoodActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:taskAffinity="cloud.wafflecommons.pixelbrainreader.wear.mood" />
+
+        <!-- The bridge (WO3): the phone app's messages, and its capability coming back within reach.
+             Exported for Play services only, which delivers only from a node carrying this
+             application id and signing key; every message is still decoded as untrusted. -->
+        <service
+            android:name=".bridge.WatchListenerService"
+            android:exported="true"
+            tools:ignore="ExportedService">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
+                <data
+                    android:host="*"
+                    android:pathPrefix="/pbr/"
+                    android:scheme="wear" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.CAPABILITY_CHANGED" />
+                <data
+                    android:host="*"
+                    android:path="/pbr_phone"
+                    android:scheme="wear" />
+            </intent-filter>
+        </service>
+
+        <!-- The Mood tile (WO3, Q32): only the system's tile host may bind it. -->
+        <service
+            android:name=".tile.MoodTileService"
+            android:description="@string/tile_mood_description"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/tile_mood_label"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter>
+                <action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" />
+            </intent-filter>
+            <meta-data
+                android:name="androidx.wear.tiles.PREVIEW"
+                android:resource="@drawable/tile_mood_preview" />
+        </service>
     </application>
 </manifest>

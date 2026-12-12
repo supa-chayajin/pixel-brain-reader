@@ -1,0 +1,53 @@
+package cloud.wafflecommons.pixelbrainreader.wear.mood
+
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.viewModels
+import cloud.wafflecommons.pixelbrainreader.wear.WearApp
+import kotlinx.coroutines.launch
+
+/**
+ * The Mood screen opened by a face on the Mood tile (v14, WO3; the owner's Q33): the face is logged
+ * at once, then the screen asks the rest. Not exported: only this app's PendingIntent opens it, so no
+ * other app can log a check-in through it. It reads the face only on a fresh launch, never after a
+ * recreation, so a face is logged once; leaving it (it keeps no history) sends what was picked.
+ */
+class MoodActivity : ComponentActivity() {
+
+    private val model: MoodViewModel by viewModels { MoodViewModel.factory((application as WearApp).graph) }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val fromHistory = (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+        if (savedInstanceState == null && !fromHistory) {
+            intent.getIntExtra(EXTRA_SCORE, 0).takeIf { it in 1..5 }?.let(model::pickFace)
+        }
+        val graph = (application as WearApp).graph
+        graph.scope.launch { graph.link.onAppStart() }
+        setContent { MoodApp(model, onDone = ::finish) }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        model.leave()
+    }
+
+    companion object {
+        private const val EXTRA_SCORE = "cloud.wafflecommons.pixelbrainreader.wear.extra.SCORE"
+
+        /**
+         * The tile's tap on the face [score]: an immutable PendingIntent to this screen, one per face.
+         * A screen still open from an earlier tap is replaced, so the new face is never lost.
+         */
+        fun faceIntent(context: Context, score: Int): PendingIntent {
+            val intent = Intent(context, MoodActivity::class.java)
+                .putExtra(EXTRA_SCORE, score)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            return PendingIntent.getActivity(context, score, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        }
+    }
+}
