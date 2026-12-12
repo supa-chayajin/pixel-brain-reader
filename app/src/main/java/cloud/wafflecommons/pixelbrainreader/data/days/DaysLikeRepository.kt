@@ -28,6 +28,9 @@ sealed interface DaysLikeResult {
     /** The day has no vector yet (the days aren't indexed, or not this one): its similar days come once it is. */
     data object NotIndexed : DaysLikeResult
 
+    /** The day holds nothing a day is compared by (13.7, F1): it never gets a vector, so nothing to wait for. */
+    data object NothingWritten : DaysLikeResult
+
     /** The days like it, best first; empty when none clears the floor (or today holds nothing yet). */
     data class Found(val days: List<SimilarDay>) : DaysLikeResult
 }
@@ -93,11 +96,15 @@ class DaysLikeRepository @Inject constructor(
                     val own = vectors.filter { it.day == day }
                     val query = own.firstOrNull { allowPrivate && it.variant == DayVariant.WITH_PRIVATE }
                         ?: own.firstOrNull { it.variant == DayVariant.PUBLIC }
-                        ?: return@withContext DaysLikeResult.NotIndexed
+                        ?: return@withContext if (writtenOn(day)) DaysLikeResult.NotIndexed else DaysLikeResult.NothingWritten
                     DaysLikeResult.Found(similar(DayRanking.rank(query.vector, day, today, vectors, allowPrivate), visibility))
                 }
             }
         }
+
+    /** True when [day] holds something its vector is made from (DayIndexer embeds no empty day). */
+    private suspend fun writtenOn(day: LocalDate): Boolean =
+        DayDocument.passages(facts.factsFor(listOf(day))[day] ?: DayFacts(day)).isNotEmpty()
 
     /** The matches [visibility] shows, with their facts (for their lines). */
     private suspend fun similar(matches: List<DayMatch>, visibility: Visibility): List<SimilarDay> {

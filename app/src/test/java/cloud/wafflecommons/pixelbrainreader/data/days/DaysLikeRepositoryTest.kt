@@ -68,11 +68,19 @@ class DaysLikeRepositoryTest {
     @Test
     fun `a day without a vector, or nothing indexed yet, says the days appear once indexed`() = runTest {
         stored(row(today.minusDays(3), DayVariant.PUBLIC, 1f, 0f))
+        coEvery { facts.factsFor(listOf(asked)) } returns mapOf(asked to DayFacts(asked, moodAverage = 3.0))
         coEvery { facts.privateAllowed() } returns false
         assertEquals(DaysLikeResult.NotIndexed, repository.likeDay(asked, today, Visibility()))
 
         stored()
         assertEquals(DaysLikeResult.NotIndexed, repository.likeDay(asked, today, Visibility()))
+    }
+
+    @Test
+    fun `a day with nothing written says so, instead of waiting for a vector it never gets`() = runTest {
+        stored(row(today.minusDays(3), DayVariant.PUBLIC, 1f, 0f))
+        coEvery { facts.privateAllowed() } returns false
+        assertEquals(DaysLikeResult.NothingWritten, repository.likeDay(asked, today, Visibility()))
     }
 
     @Test

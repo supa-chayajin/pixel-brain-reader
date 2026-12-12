@@ -90,6 +90,7 @@ fun ReaderDaysLikeCard(
             when (val found = result) {
                 null -> QuietLine("Looking for the days like this one…")
                 DaysLikeResult.NotIndexed -> QuietLine("Similar days appear once the days are indexed.")
+                DaysLikeResult.NothingWritten -> QuietLine("Nothing was recorded that day, so there's nothing to compare it with.")
                 is DaysLikeResult.Found -> if (found.days.isEmpty()) {
                     QuietLine("No similar day yet.")
                 } else {
