@@ -165,12 +165,12 @@
 -keep class cloud.wafflecommons.pixelbrainreader.data.remote.OpenMeteoResponse { *; }
 -keep class cloud.wafflecommons.pixelbrainreader.data.remote.DailyUnits { *; }
 
-# Two more Gson-reflected types OUTSIDE the kept packages (same failure class as
-# OpenMeteo): DailyHealthMetrics is Gson().fromJson'd in AutomateHabitsUseCase /
-# ApplyHealthSynergyUseCase, and the Attribute enum round-trips through a Gson
-# TypeToken map in GamificationPreferences. R8 renaming fields/enum constants
-# breaks both silently — and since that JSON is persisted, a rename also corrupts
-# stored data across builds.
+# Outside the kept packages: the Attribute enum round-trips through a Gson TypeToken
+# map in GamificationPreferences (same failure class as OpenMeteo: R8 renaming its
+# constants breaks it silently, and since that JSON is persisted, a rename also
+# corrupts stored data across builds). DailyHealthMetrics is kotlinx @Serializable
+# (HealthMetricsRepository; the serializer names its fields at compile time, 13.7
+# F3): its keep is a harmless belt and braces over the persisted health JSON.
 -keep class cloud.wafflecommons.pixelbrainreader.data.health.DailyHealthMetrics { *; }
 -keep class cloud.wafflecommons.pixelbrainreader.data.gamification.Attribute { *; }
 -keep class cloud.wafflecommons.pixelbrainreader.widget.data.** { *; }
