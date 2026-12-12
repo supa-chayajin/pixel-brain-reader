@@ -3,8 +3,10 @@ package cloud.wafflecommons.pixelbrainreader.data.mood
 import cloud.wafflecommons.pixelbrainreader.data.repository.MoodEntry
 import cloud.wafflecommons.pixelbrainreader.data.repository.MoodEntryDto
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 
@@ -103,5 +105,95 @@ class MoodDayEditsTest {
         assertEquals("🤩", summary.mainEmoji)
         // A new check-in is appended, never replacing one of the same minute.
         assertEquals(listOf(4, 2), MoodDayEdits.added(listOf(dto("08:00")), dto("08:00", score = 2)).map { it.score })
+    }
+
+    @Test
+    fun `an update without the Mood Meter keeps its part as written`() {
+        val entries = listOf(dto("08:00", score = 3).copy(energy = " High", quadrant = "zesty", feelings = listOf("anxious", "")))
+
+        val updated = MoodDayEdits.updated(entries, 0, score = 1, label = "😞", activities = listOf("Work"), note = null).single()
+
+        assertEquals(" High", updated.energy)
+        assertEquals("zesty", updated.quadrant)
+        assertEquals(listOf("anxious", ""), updated.feelings)
+    }
+
+    @Test
+    fun `a fix without the Mood Meter keeps the quadrant only while the new face leaves it a pick`() {
+        fun fixedTo(entry: MoodEntryDto, score: Int) = MoodDayEdits.updated(listOf(entry), 0, score, "x", emptyList(), null).single().quadrant
+        val picked = dto("08:00", score = 3).copy(energy = "high", quadrant = "tense")
+
+        // The same face: as written.
+        assertEquals("tense", fixedTo(picked, 3))
+        // A face that derives it, or another quadrant: not written.
+        assertNull(fixedTo(picked, 2))
+        assertNull(fixedTo(picked, 5))
+        // A medium energy: kept while the new face leaves it a pick, gone when the face rules it out.
+        val medium = picked.copy(energy = "medium")
+        assertEquals("tense", fixedTo(medium, 2))
+        assertNull(fixedTo(medium, 4))
+        // A derived quadrant carries over as the pick when the new face sits between: 5 + high (charged), then 3.
+        assertEquals("charged", fixedTo(dto("08:00", score = 5).copy(energy = "high"), 3))
+        // A key this version doesn't know stays as written.
+        assertEquals("zesty", fixedTo(picked.copy(quadrant = "zesty"), 1))
+        // Without an energy or a quadrant, a face fix makes none.
+        assertNull(fixedTo(dto("08:00", score = 3), 5))
+    }
+
+    @Test
+    fun `an update with the Mood Meter writes it by the rules`() {
+        val entries = listOf(dto("08:00", score = 3))
+        val choice = MoodMeterChoice(MoodEnergy.HIGH, MoodQuadrant.TENSE, listOf(" anxious", "anxious", "worried"))
+
+        val updated = MoodDayEdits.updated(entries, 0, 3, "😐", emptyList(), null, choice).single()
+        assertEquals("high", updated.energy)
+        assertEquals("tense", updated.quadrant)
+        assertEquals(listOf("anxious", "worried"), updated.feelings)
+        // A face that names the quadrant writes no pick.
+        assertNull(MoodDayEdits.updated(entries, 0, 1, "😞", emptyList(), null, choice).single().quadrant)
+        // Skipped steps leave nothing behind.
+        val skipped = MoodDayEdits.updated(listOf(updated), 0, 3, "😐", emptyList(), null, MoodMeterChoice()).single()
+        assertEquals(dto("08:00", score = 3).copy(label = "😐"), skipped)
+    }
+
+    @Test
+    fun `a new check-in writes its Mood Meter part, and nothing of it when skipped`() {
+        val plain = MoodDayEdits.newEntry(MoodEntry("09:00", 4, "🙂", listOf("Walk")), note = null)
+        assertEquals(MoodEntryDto("09:00", 4, "🙂", listOf("Walk")), plain)
+
+        val full = MoodDayEdits.newEntry(
+            MoodEntry("09:00", 4, "🙂", emptyList(), energy = "Medium", quadrant = "calm", feelings = listOf("cozy", " ")),
+            note = "tea"
+        )
+        assertEquals(MoodEntryDto("09:00", 4, "🙂", note = "tea", energy = "medium", quadrant = "calm", feelings = listOf("cozy")), full)
+
+        // An energy this version doesn't know isn't written, nor a pick the face and energy don't sit between.
+        val odd = MoodDayEdits.newEntry(MoodEntry("09:00", 5, "🤩", emptyList(), energy = "turbo", quadrant = "tense"), note = null)
+        assertNull(odd.energy)
+        assertNull(odd.quadrant)
+    }
+
+    @Test
+    fun `the Mood Meter is unchanged only when it would write what the entry holds`() {
+        val current = dto("08:00", score = 3).copy(energy = "high", quadrant = "tense", feelings = listOf("anxious"))
+
+        assertTrue(MoodDayEdits.meterUnchanged(current, 3, null))
+        assertTrue(MoodDayEdits.meterUnchanged(current, 3, MoodMeterChoice(MoodEnergy.HIGH, MoodQuadrant.TENSE, listOf("anxious"))))
+        assertFalse(MoodDayEdits.meterUnchanged(current, 3, MoodMeterChoice(MoodEnergy.HIGH, MoodQuadrant.CHARGED, listOf("anxious"))))
+        assertFalse(MoodDayEdits.meterUnchanged(current, 3, MoodMeterChoice(MoodEnergy.HIGH, MoodQuadrant.TENSE, emptyList())))
+        // The face moved to a side: the pick would go.
+        assertFalse(MoodDayEdits.meterUnchanged(current, 1, MoodMeterChoice(MoodEnergy.HIGH, MoodQuadrant.TENSE, listOf("anxious"))))
+    }
+
+    @Test
+    fun `an id-less entry is matched with its Mood Meter part too`() {
+        val entries = listOf(
+            dto("08:00", score = 3).copy(energy = "high", feelings = listOf("anxious")),
+            dto("08:00", score = 3).copy(energy = "low", feelings = listOf("empty"))
+        )
+        // The second one, shown away from its place: alike but for its Mood Meter part, it is still found alone.
+        val second = shown("08:00", score = 3, position = 0).copy(energy = "low", feelings = listOf("empty"))
+
+        assertEquals(1, MoodEntryMatch.indexIn(entries, second))
     }
 }

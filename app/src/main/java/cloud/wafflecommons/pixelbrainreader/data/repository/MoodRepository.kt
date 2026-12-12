@@ -12,6 +12,7 @@ import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEmojiSet
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEntryIds
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEntryMatch
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodFiles
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodMeterChoice
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodRows
 import cloud.wafflecommons.pixelbrainreader.data.sync.VaultPushScheduler
 import cloud.wafflecommons.pixelbrainreader.widget.ui.WidgetUpdateManager
@@ -53,7 +54,13 @@ data class MoodEntry(
     /** Its Room key in its day (MoodEntryIds.rowKeys): the LazyColumn key; "" for a new entry. */
     val key: String = "",
     /** Its index in the day file as written; -1 for a new entry. */
-    val position: Int = -1
+    val position: Int = -1,
+    /** v14 (MM1): the energy's key as written (`MoodEnergy`); null when skipped. */
+    val energy: String? = null,
+    /** v14: the quadrant picked between two or more, as written; null when derived or skipped (`MoodMeter.quadrantOf`). */
+    val quadrant: String? = null,
+    /** v14: the feelings words' keys as written; empty when skipped. */
+    val feelings: List<String> = emptyList()
 )
 
 /**
@@ -76,7 +83,13 @@ data class DailyMoodData(
 
 // --- DTOs (Internal Serialization): 10_Journal/data/health/mood/<yyyy-MM-dd>.json ---
 
-/** [id] (13.5, MD5) comes last: 8 lowercase hex characters, assigned by every write. */
+/**
+ * One check-in in its day file. [id] (13.5, MD5): 8 lowercase hex characters, assigned by every write.
+ * Then the Mood Meter's part (v14, MM1), each field left out of the file when skipped, so a check-in
+ * without it is written as before: [energy] (a `MoodEnergy` key), [quadrant] (a `MoodQuadrant` key,
+ * only a pick between quadrants) and [feelings] (the words' keys). A value this version doesn't know
+ * survives an Undo and any fix made without a Mood Meter choice.
+ */
 @Serializable
 data class MoodEntryDto(
     val time: String,
@@ -84,7 +97,10 @@ data class MoodEntryDto(
     val label: String,
     val activities: List<String> = emptyList(),
     val note: String? = null,
-    val id: String? = null
+    val id: String? = null,
+    val energy: String? = null,
+    val quadrant: String? = null,
+    val feelings: List<String> = emptyList()
 )
 
 @Serializable
@@ -298,7 +314,7 @@ class MoodRepository @Inject constructor(
                     if (unlessRepeated && day.entries.any { MoodRows.normalizedTime(it.time) == minute && it.score == entry.score }) {
                         return@withLock
                     }
-                    val added = MoodEntryDto(entry.time, entry.score, entry.label, entry.activities, entry.note.blankToNull())
+                    val added = MoodDayEdits.newEntry(entry, entry.note.blankToNull())
                     val entries = MoodEntryIds.assign(MoodDayEdits.added(day.entries, added))
                     writeDay(path, date, day, entries, gamificationPreferences.moodEmojiSetFlow.first(), wrote)
                 }
@@ -321,12 +337,21 @@ class MoodRepository @Inject constructor(
     val checkInAdded: SharedFlow<Unit> = _checkInAdded.asSharedFlow()
 
     /**
-     * Fixes a shown check-in (MD4): its score, tags and note; its time and id are kept, and its label
-     * too while the score is the same. [original] is found in the file as read now
-     * ([MoodEntryMatch]); a check-in no longer there is [MoodWrite.Changed]. Nothing changed: Done
-     * without a write.
+     * Fixes a shown check-in (MD4): its score, tags and note, and with [meter] its Mood Meter part
+     * (v14, MM1: written by `MoodDayEdits.withMeter`; null keeps the part as the file holds it, but for a
+     * quadrant the new face derives or rules out: `MoodDayEdits.keptQuadrant`). Its
+     * time and id are kept, and its label too while the score is the same. [original] is found in the
+     * file as read now ([MoodEntryMatch]); a check-in no longer there is [MoodWrite.Changed]. Nothing
+     * changed: Done without a write.
      */
-    suspend fun updateEntry(date: LocalDate, original: MoodEntry, score: Int, activities: List<String>, note: String?): MoodWrite {
+    suspend fun updateEntry(
+        date: LocalDate,
+        original: MoodEntry,
+        score: Int,
+        activities: List<String>,
+        note: String?,
+        meter: MoodMeterChoice? = null
+    ): MoodWrite {
         if (VaultWriteGate.refuses()) return MoodWrite.ReadOnly
         return edit { wrote ->
             val path = MoodFiles.path(date)
@@ -334,12 +359,14 @@ class MoodRepository @Inject constructor(
             val index = MoodEntryMatch.indexIn(day.entries, original) ?: return@edit MoodWrite.Changed
             val current = day.entries[index]
             val cleanNote = note.blankToNull()
-            if (current.score == score && current.activities == activities && current.note.blankToNull() == cleanNote) {
+            if (current.score == score && current.activities == activities && current.note.blankToNull() == cleanNote &&
+                MoodDayEdits.meterUnchanged(current, score, meter)
+            ) {
                 return@edit MoodWrite.Done(entryAt(date, day.entries, index))
             }
             val emojiSet = gamificationPreferences.moodEmojiSetFlow.first()
             val label = if (current.score == score) current.label else emojiSet.forScore(score)
-            val entries = MoodEntryIds.assign(MoodDayEdits.updated(day.entries, index, score, label, activities, cleanNote))
+            val entries = MoodEntryIds.assign(MoodDayEdits.updated(day.entries, index, score, label, activities, cleanNote, meter))
             writeDay(path, date, day, entries, emojiSet, wrote)
             MoodWrite.Done(entryAt(date, entries, index))
         }
@@ -347,8 +374,8 @@ class MoodRepository @Inject constructor(
 
     /**
      * Deletes a shown check-in (MD4). The day's entries get their ids first, so the deleted one has
-     * one for Undo: Done holds it as its file held it (its time, tags and note as written, not
-     * Room's copy), with its id and its position. The day's last check-in leaves `entries: []` and
+     * one for Undo: Done holds it as its file held it (its time, tags, note and Mood Meter part as
+     * written, not Room's copy), with its id and its position. The day's last check-in leaves `entries: []` and
      * no summary, which clears its rows.
      */
     suspend fun deleteEntry(date: LocalDate, entry: MoodEntry): MoodWrite {
@@ -359,7 +386,14 @@ class MoodRepository @Inject constructor(
             val index = MoodEntryMatch.indexIn(day.entries, entry) ?: return@edit MoodWrite.Changed
             val withIds = MoodEntryIds.assign(day.entries)
             val raw = withIds[index]
-            val removed = entryAt(date, withIds, index).copy(time = raw.time, activities = raw.activities, note = raw.note)
+            val removed = entryAt(date, withIds, index).copy(
+                time = raw.time,
+                activities = raw.activities,
+                note = raw.note,
+                energy = raw.energy,
+                quadrant = raw.quadrant,
+                feelings = raw.feelings
+            )
             val entries = MoodEntryIds.assign(MoodDayEdits.removed(withIds, index))
             writeDay(path, date, day, entries, gamificationPreferences.moodEmojiSetFlow.first(), wrote)
             MoodWrite.Done(removed)
@@ -378,7 +412,10 @@ class MoodRepository @Inject constructor(
             val id = entry.id.takeIf { MoodEntryIds.isValid(it) }
             val existing = if (id == null) -1 else day.entries.indexOfFirst { it.id == id }
             if (existing >= 0) return@edit MoodWrite.Done(entryAt(date, day.entries, existing))
-            val restored = MoodEntryDto(entry.time, entry.score, entry.label, entry.activities, entry.note.blankToNull(), id)
+            val restored = MoodEntryDto(
+                entry.time, entry.score, entry.label, entry.activities, entry.note.blankToNull(), id,
+                energy = entry.energy, quadrant = entry.quadrant, feelings = entry.feelings
+            )
             val at = entry.position.coerceIn(0, day.entries.size)
             val entries = MoodEntryIds.assign(MoodDayEdits.restored(day.entries, restored, at))
             writeDay(path, date, day, entries, gamificationPreferences.moodEmojiSetFlow.first(), wrote)

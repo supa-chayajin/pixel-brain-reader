@@ -164,4 +164,31 @@ class MoodDayFilesTest {
         assertEquals(listOf("Baking, with Cousins", "Library"), MoodRows.tagsOf(rows.single()))
         assertEquals(listOf("Baking, with Cousins", "Library"), MoodRows.toEntry(rows.single()).activities)
     }
+
+    @Test
+    fun `the Mood Meter's part survives Room, and an unchanged file gives equal rows`() {
+        val entries = listOf(
+            MoodEntryDto("08:00", 3, "😐", id = "aaaaaaaa", energy = "high", quadrant = "tense", feelings = listOf("anxious", "worried")),
+            MoodEntryDto("09:00", 5, "🤩", id = "bbbbbbbb", energy = "low", feelings = listOf("relaxed")),
+            // Without it: as before v14.
+            entry("10:00")
+        )
+        val rows = MoodRows.of(day, entries)
+
+        assertEquals(listOf("high", "low", ""), rows.map { it.energy })
+        assertEquals(listOf("tense", "", ""), rows.map { it.quadrant })
+        val shown = rows.map(MoodRows::toEntry)
+        assertEquals(listOf("high", "low", null), shown.map { it.energy })
+        assertEquals(listOf("tense", null, null), shown.map { it.quadrant })
+        assertEquals(listOf(listOf("anxious", "worried"), listOf("relaxed"), emptyList()), shown.map { it.feelings })
+        assertEquals(rows, MoodRows.of(day, entries))
+    }
+
+    @Test
+    fun `a feelings word holding a comma survives Room, blanks dropped`() {
+        val row = MoodRows.of(day, listOf(MoodEntryDto("08:00", 4, "🙂", feelings = listOf("calm, mostly", " ", "content")))).single()
+
+        assertEquals(listOf("calm, mostly", "content"), MoodRows.feelingsOf(row))
+        assertEquals(listOf("calm, mostly", "content"), MoodRows.toEntry(row).feelings)
+    }
 }

@@ -85,7 +85,7 @@ object MoodEntryIds {
 /** A day file's Room rows (MD5): one row per entry, never merged. */
 object MoodRows {
 
-    /** Joins a check-in's tags in Room's `activities`: a tag holding a comma stays whole. */
+    /** Joins a check-in's tags in Room's `activities`, and its feelings words in `feelings` (v14): a value holding a comma stays whole. */
     const val TAG_SEPARATOR = '\u001F'
 
     /**
@@ -114,7 +114,10 @@ object MoodRows {
                 note = entry.note,
                 entryKey = key,
                 entryId = entry.id?.takeIf { it == key },
-                position = index
+                position = index,
+                energy = entry.energy.orEmpty(),
+                quadrant = entry.quadrant.orEmpty(),
+                feelings = entry.feelings.joinToString(TAG_SEPARATOR.toString())
             )
         }
     }
@@ -129,6 +132,10 @@ object MoodRows {
     fun tagsOf(entity: MoodEntity): List<String> =
         entity.activities.split(TAG_SEPARATOR).filter { it.isNotBlank() }
 
+    /** The check-in's feelings words as written (v14), blanks dropped. */
+    fun feelingsOf(entity: MoodEntity): List<String> =
+        entity.feelings.split(TAG_SEPARATOR).filter { it.isNotBlank() }
+
     /** The check-in as the screens read it: its id only when the row is keyed by it, its key and its place. */
     fun toEntry(entity: MoodEntity): MoodEntry = MoodEntry(
         time = entity.time,
@@ -138,6 +145,9 @@ object MoodRows {
         note = entity.note,
         id = entity.entryId ?: "",
         key = entity.entryKey,
-        position = entity.position
+        position = entity.position,
+        energy = entity.energy.takeIf { it.isNotBlank() },
+        quadrant = entity.quadrant.takeIf { it.isNotBlank() },
+        feelings = feelingsOf(entity)
     )
 }

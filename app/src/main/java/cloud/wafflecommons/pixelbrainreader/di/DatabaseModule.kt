@@ -24,7 +24,7 @@ object DatabaseModule {
             "pixel_brain_db"
         )
         // .openHelperFactory(...) // Logic for SQLCipher Phase A
-        .addMigrations(AppDatabase.MIGRATION_31_32, AppDatabase.MIGRATION_32_33, AppDatabase.MIGRATION_33_34, AppDatabase.MIGRATION_34_35) // keeps the chat history and the vectors
+        .addMigrations(AppDatabase.MIGRATION_31_32, AppDatabase.MIGRATION_32_33, AppDatabase.MIGRATION_33_34, AppDatabase.MIGRATION_34_35, AppDatabase.MIGRATION_35_36) // keeps the chat history and the vectors
         .fallbackToDestructiveMigration(dropAllTables = true) // Default for development, Refined for Prod
         .build()
     }

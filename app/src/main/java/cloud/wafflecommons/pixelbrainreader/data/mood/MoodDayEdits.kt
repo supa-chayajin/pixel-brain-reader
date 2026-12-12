@@ -11,9 +11,10 @@ import cloud.wafflecommons.pixelbrainreader.data.repository.MoodSummaryDto
  *   [MoodEntry.position] if its content is equal; else the only entry in the file with equal
  *   content; else null (two twins away from their places are never guessed).
  *
- * Content = normalizedTime(time), score, label, activities without blanks, and note
- * (blank = null). Ids are not compared for an id-less entry: a widget write may have given the
- * day's entries their ids since the tab last read Room.
+ * Content = normalizedTime(time), score, label, activities without blanks, note (blank = null),
+ * and the Mood Meter's part (v14): energy and quadrant (blank = null), feelings without blanks. Ids
+ * are not compared for an id-less entry: a widget write may have given the day's entries their ids
+ * since the tab last read Room.
  */
 object MoodEntryMatch {
 
@@ -28,20 +29,42 @@ object MoodEntryMatch {
     }
 
     /** What a check-in says, normalized the same way on both sides. */
-    private data class Content(val time: String, val score: Int, val label: String, val activities: List<String>, val note: String?) {
+    private data class Content(
+        val time: String,
+        val score: Int,
+        val label: String,
+        val activities: List<String>,
+        val note: String?,
+        val energy: String?,
+        val quadrant: String?,
+        val feelings: List<String>
+    ) {
         companion object {
-            fun of(entry: MoodEntry): Content = of(entry.time, entry.score, entry.label, entry.activities, entry.note)
+            fun of(entry: MoodEntry): Content =
+                of(entry.time, entry.score, entry.label, entry.activities, entry.note, entry.energy, entry.quadrant, entry.feelings)
 
-            fun of(dto: MoodEntryDto): Content = of(dto.time, dto.score, dto.label, dto.activities, dto.note)
+            fun of(dto: MoodEntryDto): Content =
+                of(dto.time, dto.score, dto.label, dto.activities, dto.note, dto.energy, dto.quadrant, dto.feelings)
 
-            private fun of(time: String, score: Int, label: String, activities: List<String>, note: String?): Content =
-                Content(
-                    time = MoodRows.normalizedTime(time),
-                    score = score,
-                    label = label,
-                    activities = activities.filter { it.isNotBlank() },
-                    note = note?.takeIf { it.isNotBlank() }
-                )
+            private fun of(
+                time: String,
+                score: Int,
+                label: String,
+                activities: List<String>,
+                note: String?,
+                energy: String?,
+                quadrant: String?,
+                feelings: List<String>
+            ): Content = Content(
+                time = MoodRows.normalizedTime(time),
+                score = score,
+                label = label,
+                activities = activities.filter { it.isNotBlank() },
+                note = note?.takeIf { it.isNotBlank() },
+                energy = energy?.takeIf { it.isNotBlank() },
+                quadrant = quadrant?.takeIf { it.isNotBlank() },
+                feelings = feelings.filter { it.isNotBlank() }
+            )
         }
     }
 }
@@ -52,16 +75,69 @@ object MoodDayEdits {
     /** A new check-in is appended: it never replaces another, same minute included (default 17). */
     fun added(entries: List<MoodEntryDto>, entry: MoodEntryDto): List<MoodEntryDto> = entries + entry
 
-    /** The entry at [index] with its new score, label, tags and note; its time and id are kept. */
+    /**
+     * The entry at [index] with its new score, label, tags and note. With [meter], its Mood Meter part as
+     * chosen ([withMeter]); without, the part as written but for a quadrant the new face derives or rules
+     * out ([keptQuadrant]). Its time and id are kept.
+     */
     fun updated(
         entries: List<MoodEntryDto>,
         index: Int,
         score: Int,
         label: String,
         activities: List<String>,
-        note: String?
+        note: String?,
+        meter: MoodMeterChoice? = null
     ): List<MoodEntryDto> = entries.mapIndexed { i, entry ->
-        if (i == index) entry.copy(score = score, label = label, activities = activities, note = note) else entry
+        if (i != index) return@mapIndexed entry
+        val fixed = entry.copy(score = score, label = label, activities = activities, note = note)
+        if (meter != null) withMeter(fixed, meter) else fixed.copy(quadrant = keptQuadrant(entry, score))
+    }
+
+    /**
+     * The quadrant a fix without the Mood Meter writes for [entry] with its new [score] (v14, MM1): as
+     * written while the face is the same, or when the key is one this version doesn't know; else the
+     * quadrant the check-in showed carries over as its pick, written only while it is a pick between the
+     * new face's quadrants ([MoodMeter.storedQuadrant]). A day file never keeps a quadrant its face
+     * derives or rules out.
+     */
+    fun keptQuadrant(entry: MoodEntryDto, score: Int): String? {
+        if (score == entry.score) return entry.quadrant
+        val picked = MoodQuadrant.fromKey(entry.quadrant)
+        if (picked == null && !entry.quadrant.isNullOrBlank()) return entry.quadrant
+        val energy = MoodEnergy.fromKey(entry.energy)
+        return MoodMeter.storedQuadrant(score, energy, MoodMeter.quadrantOf(entry.score, energy, picked))?.key
+    }
+
+    /**
+     * [entry] with [meter] written in (v14, MM1): the energy's key, the quadrant only when it is a pick
+     * between quadrants for the entry's face and energy ([MoodMeter.storedQuadrant]), the feelings
+     * cleaned ([MoodMeter.cleanFeelings]); a skipped step leaves its field out. Null: [entry] as it is.
+     */
+    fun withMeter(entry: MoodEntryDto, meter: MoodMeterChoice?): MoodEntryDto {
+        if (meter == null) return entry
+        return entry.copy(
+            energy = meter.energy?.key,
+            quadrant = MoodMeter.storedQuadrant(entry.score, meter.energy, meter.quadrant)?.key,
+            feelings = MoodMeter.cleanFeelings(meter.feelings)
+        )
+    }
+
+    /**
+     * A new check-in as its day file holds it, without an id yet: its Mood Meter part written by
+     * [withMeter] from the keys it carries (an energy or a quadrant key this version doesn't know is left
+     * out; the feelings keys are written cleaned, whatever they are).
+     */
+    fun newEntry(entry: MoodEntry, note: String?): MoodEntryDto = withMeter(
+        MoodEntryDto(time = entry.time, score = entry.score, label = entry.label, activities = entry.activities, note = note),
+        MoodMeterChoice(MoodEnergy.fromKey(entry.energy), MoodQuadrant.fromKey(entry.quadrant), entry.feelings)
+    )
+
+    /** True when [meter] would write, for [score], the Mood Meter part [current] already holds; null changes nothing. */
+    fun meterUnchanged(current: MoodEntryDto, score: Int, meter: MoodMeterChoice?): Boolean {
+        if (meter == null) return true
+        val written = withMeter(current.copy(score = score), meter)
+        return written.energy == current.energy && written.quadrant == current.quadrant && written.feelings == current.feelings
     }
 
     fun removed(entries: List<MoodEntryDto>, index: Int): List<MoodEntryDto> = entries.filterIndexed { i, _ -> i != index }

@@ -1,5 +1,6 @@
 package cloud.wafflecommons.pixelbrainreader.data.local.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 
@@ -30,5 +31,11 @@ data class MoodEntity(
     /** The entry's id, only when it is this row's key; null for an id-less, invalid or repeated one. */
     val entryId: String? = null,
     /** The entry's index in its day file. */
-    val position: Int = 0
+    val position: Int = 0,
+    /** v14 (MM1, MIGRATION_35_36): the energy's key as written; "" when skipped. */
+    @ColumnInfo(defaultValue = "") val energy: String = "",
+    /** v14: the quadrant picked between two or more, as written; "" when derived or skipped. */
+    @ColumnInfo(defaultValue = "") val quadrant: String = "",
+    /** v14: the feelings words' keys, joined by `MoodRows.TAG_SEPARATOR`. */
+    @ColumnInfo(defaultValue = "") val feelings: String = ""
 )

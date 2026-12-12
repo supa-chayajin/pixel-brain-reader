@@ -42,7 +42,7 @@ import cloud.wafflecommons.pixelbrainreader.data.local.entity.ChoreEntity
         cloud.wafflecommons.pixelbrainreader.data.local.entity.ChatMessageEntity::class, // Nano chat memory (RAG + CREATIVE)
         cloud.wafflecommons.pixelbrainreader.data.local.entity.DayVectorEntity::class // 13.6 Days like this
     ],
-    version = 35, // the past days' vectors for Days like this (MIGRATION_34_35)
+    version = 36, // each check-in's Mood Meter part (MIGRATION_35_36)
     exportSchema = false
 )
 @androidx.room.TypeConverters(RoomTypeConverters::class)
@@ -116,6 +116,20 @@ abstract class AppDatabase : RoomDatabase() {
                         "`vector` TEXT NOT NULL, `signature` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, " +
                         "PRIMARY KEY(`day`, `variant`))"
                 )
+            }
+        }
+
+        /**
+         * 35 → 36 (v14, MM1): each check-in's Mood Meter part (its energy, the quadrant picked in
+         * between, its feelings words), three columns added to `moods` in place with the defaults
+         * MoodEntity declares: every table keeps its rows, and the reconcile fills the columns from the
+         * vault's day files.
+         */
+        val MIGRATION_35_36 = object : Migration(35, 36) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `moods` ADD COLUMN `energy` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `moods` ADD COLUMN `quadrant` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `moods` ADD COLUMN `feelings` TEXT NOT NULL DEFAULT ''")
             }
         }
     }

@@ -8,8 +8,11 @@ import cloud.wafflecommons.pixelbrainreader.data.local.entity.MoodEntity
 import cloud.wafflecommons.pixelbrainreader.data.local.preferences.GamificationPreferences
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEmojiSet
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEmojiSets
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEnergy
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEntryIds
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodFiles
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodMeterChoice
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodQuadrant
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodRows
 import cloud.wafflecommons.pixelbrainreader.data.sync.VaultPushScheduler
 import cloud.wafflecommons.pixelbrainreader.widget.ui.WidgetUpdateManager
@@ -42,6 +45,7 @@ import kotlinx.serialization.json.jsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -645,6 +649,109 @@ class MoodRepositoryTest {
         val failure = runCatching { failing.syncWithFileSystem() }.exceptionOrNull()
         assertTrue("$failure", failure is IllegalStateException)
         assertTrue(failing.scanned.value)
+    }
+
+    // --- The Mood Meter (v14, MM1) ---
+
+    @Test
+    fun `a check-in writes its Mood Meter part, and one without it is written as before`() = runTest {
+        repository.addEntry(day, MoodEntry("08:40", 3, "😐", listOf("Work"), energy = "high", quadrant = "tense", feelings = listOf("anxious", "worried")))
+        repository.addEntry(day, MoodEntry("09:10", 4, "🙂", listOf("Walk")))
+
+        val entries = dayFile(day).entries
+        assertEquals("high", entries[0].energy)
+        assertEquals("tense", entries[0].quadrant)
+        assertEquals(listOf("anxious", "worried"), entries[0].feelings)
+        // The one without it adds no key: its day file reads as it did before v14.
+        val second = Json.parseToJsonElement(files.getValue(MoodFiles.path(day))).jsonObject.getValue("entries").jsonArray[1].jsonObject
+        assertEquals(setOf("time", "score", "label", "activities", "id"), second.keys)
+        // Room's rows carry it.
+        coVerify { moodDao.insertMoods(match { rows -> rows.any { it.energy == "high" && it.quadrant == "tense" && MoodRows.feelingsOf(it) == listOf("anxious", "worried") } }) }
+    }
+
+    @Test
+    fun `a fix keeps the Mood Meter part unless it is given, never a quadrant the new face derives`() = runTest {
+        write(day, dto("08:00", 3, id = "aaaaaaaa").copy(energy = "high", quadrant = "tense", feelings = listOf("anxious")))
+
+        // The tags only: the part stays as written.
+        assertTrue(repository.updateEntry(day, shown(day)[0], 3, listOf("Work"), null) is MoodWrite.Done)
+        with(dayFile(day).entries.single()) {
+            assertEquals("high", energy)
+            assertEquals("tense", quadrant)
+            assertEquals(listOf("anxious"), feelings)
+        }
+
+        // The face: 2 with a high energy derives tense, so the pick isn't kept; the rest stays.
+        assertTrue(repository.updateEntry(day, shown(day)[0], 2, listOf("Work"), null) is MoodWrite.Done)
+        with(dayFile(day).entries.single()) {
+            assertEquals("high", energy)
+            assertNull(quadrant)
+            assertEquals(listOf("anxious"), feelings)
+        }
+
+        // Given: written, and a face on a side writes no pick.
+        val choice = MoodMeterChoice(MoodEnergy.HIGH, MoodQuadrant.TENSE, listOf("stressed"))
+        assertTrue(repository.updateEntry(day, shown(day)[0], 2, listOf("Work"), null, choice) is MoodWrite.Done)
+        with(dayFile(day).entries.single()) {
+            assertEquals("high", energy)
+            assertNull(quadrant)
+            assertEquals(listOf("stressed"), feelings)
+        }
+
+        // The same choice again writes nothing.
+        assertTrue(repository.updateEntry(day, shown(day)[0], 2, listOf("Work"), null, choice) is MoodWrite.Done)
+        coVerify(exactly = 3) { fileRepository.saveFileLocally(any(), any()) }
+    }
+
+    @Test
+    fun `undo writes the Mood Meter part back exactly as the file held it`() = runTest {
+        write(
+            day,
+            dto("08:00", 3, id = "aaaaaaaa").copy(energy = " High", quadrant = "zesty", feelings = listOf("anxious", " ")),
+            dto("09:00", 4, id = "bbbbbbbb")
+        )
+        val before = dayFile(day).entries
+
+        val deleted = (repository.deleteEntry(day, shown(day)[0]) as MoodWrite.Done).entry
+        assertTrue(repository.restoreEntry(day, deleted) is MoodWrite.Done)
+
+        assertEquals(before, dayFile(day).entries)
+    }
+
+    @Test
+    fun `the scan brings the Mood Meter part into Room and writes nothing while it is unchanged`() = runTest {
+        val dir = moodFolder()
+        val date = LocalDate.of(2026, 12, 12)
+        val file = File(dir, "$date.json")
+        file.writeText(encode(date, dto("08:00", 3, id = "aaaaaaaa").copy(energy = "low", quadrant = "calm", feelings = listOf("cozy"))))
+        val table = mutableListOf<MoodEntity>()
+        coEvery { moodDao.insertMoods(any()) } answers { table += firstArg<List<MoodEntity>>() }
+        coEvery { moodDao.deleteMoodsForDates(any()) } answers { val dates = firstArg<List<String>>(); table.removeAll { it.date in dates } }
+        coEvery { moodDao.getAllMoodsOnce() } answers { table.toList() }
+
+        repository.syncWithFileSystem()
+        assertEquals("low", table.single().energy)
+        assertEquals("calm", table.single().quadrant)
+        assertEquals(listOf("cozy"), MoodRows.toEntry(table.single()).feelings)
+
+        repository.syncWithFileSystem()
+        coVerify(exactly = 1) { moodDao.insertMoods(any()) }
+
+        // A change of the part alone, made on the desktop, is a change.
+        file.writeText(encode(date, dto("08:00", 3, id = "aaaaaaaa").copy(energy = "high", quadrant = "charged", feelings = listOf("excited"))))
+        repository.syncWithFileSystem()
+        coVerify(exactly = 2) { moodDao.insertMoods(any()) }
+        assertEquals("high", table.single().energy)
+        assertEquals(listOf("excited"), MoodRows.feelingsOf(table.single()))
+    }
+
+    @Test
+    fun `an older version still reads a check-in with its Mood Meter part`() = runTest {
+        repository.addEntry(day, MoodEntry("08:40", 2, "🙁", listOf("Work"), energy = "high", feelings = listOf("stressed")))
+
+        val older = olderJson.decodeFromString(OlderDay.serializer(), files.getValue(MoodFiles.path(day)))
+
+        assertEquals(listOf(OlderEntry("08:40", 2, "🙁", listOf("Work"))), older.entries)
     }
 
     private fun entity(date: LocalDate, time: String, score: Int, label: String, key: String) = MoodEntity(
