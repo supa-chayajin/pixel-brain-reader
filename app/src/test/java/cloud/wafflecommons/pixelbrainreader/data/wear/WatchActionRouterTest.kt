@@ -275,8 +275,9 @@ class WatchActionRouterTest {
     }
 
     @Test
-    fun `details for a check-in this phone hasn't applied fail, to come again after it`() = runTest {
-        assertEquals(AckStatus.FAILED, handle(WatchAction.MoodDetails("a2", now, checkIn = "a1", energy = "low")))
+    fun `details for a check-in this phone's ledger doesn't hold are rejected, never held for 14 days`() = runTest {
+        // The watch sends details only once their check-in was answered: an unknown one was lost on one side.
+        assertEquals(AckStatus.REJECTED, handle(WatchAction.MoodDetails("a2", now, checkIn = "a1", energy = "low")))
 
         coVerify(exactly = 0) { moods.updateEntry(any(), any(), any(), any(), any(), any()) }
         coVerify(exactly = 0) { store.markApplied(any(), any(), any()) }
@@ -530,9 +531,9 @@ class WatchActionRouterTest {
     }
 
     @Test
-    fun `a stop naming a start not applied yet fails, one applied with no start kept is rejected`() = runTest {
+    fun `a stop naming a start this ledger doesn't hold, or one applied with no start kept, is rejected`() = runTest {
         coEvery { games.current() } returns RunningGame(now - 10 * minute, "Games/A/A.md")
-        assertEquals(AckStatus.FAILED, handle(WatchAction.StopGame("x1", now, startId = "s1")))
+        assertEquals(AckStatus.REJECTED, handle(WatchAction.StopGame("x1", now, startId = "s1")))
 
         applied += "s2"
         refs["s2"] = ""

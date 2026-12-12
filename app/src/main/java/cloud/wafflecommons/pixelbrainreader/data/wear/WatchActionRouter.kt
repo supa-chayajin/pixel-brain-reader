@@ -157,14 +157,15 @@ class WatchActionRouter @Inject constructor(
     /**
      * The rest of a check-in the watch logged (Q33), through the app's own fix ([MoodRepository.updateEntry]:
      * the Mood Meter's rules, its time, face and note kept): a part the watch left null, or named with a
-     * key this version doesn't know, keeps the check-in's. Its check-in not applied here yet (the watch
-     * sends its queue in order): failed, so it comes again after it; one deleted on the phone since:
-     * rejected.
+     * key this version doesn't know, keeps the check-in's. Rejected when its check-in can't be named
+     * here: one this ledger doesn't hold ([WatchAction]: the watch sends the details only once their
+     * check-in was answered, so it was lost on one side, this ledger cleared or the watch's outbox set
+     * aside, and failed would hold every tap queued behind it for the ledger's 14 days), one applied
+     * without a check-in to name (a repeated tap on an entry without an id), one deleted on the phone
+     * since.
      */
     private suspend fun moodDetails(action: WatchAction.MoodDetails): AckStatus {
-        // Applied without a check-in to name (a repeated tap on an entry without an id): never completable.
-        val ref = store.refOf(action.checkIn)
-            ?: return if (store.isApplied(action.checkIn)) AckStatus.REJECTED else AckStatus.FAILED
+        val ref = store.refOf(action.checkIn) ?: return AckStatus.REJECTED
         val date = try {
             LocalDate.parse(ref.substringBefore('/'))
         } catch (e: DateTimeParseException) {
@@ -281,17 +282,13 @@ class WatchActionRouter @Inject constructor(
 
     /**
      * By the watch's own start action when given ([startId]: its ledger line), else by the start the
-     * watch showed. A start action not applied here yet is answered failed (it comes after it); one
-     * applied with no start kept, rejected.
+     * watch showed. A start action this ledger doesn't hold (lost on one side, as for a check-in's
+     * details) or one applied with no start kept: rejected.
      */
     private suspend fun named(startId: String?, startedAt: Long?): Named {
         if (startId == null) return Named(startedAt)
-        val start = store.refOf(startId)?.let(::startOf)
-        return when {
-            start != null -> Named(start)
-            store.isApplied(startId) -> Named(null, AckStatus.REJECTED)
-            else -> Named(null, AckStatus.FAILED)
-        }
+        val start = store.refOf(startId)?.let(::startOf) ?: return Named(null, AckStatus.REJECTED)
+        return Named(start)
     }
 
     private fun startRef(millis: Long): String = "$START_REF$millis"

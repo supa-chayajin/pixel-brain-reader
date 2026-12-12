@@ -14,8 +14,9 @@ import kotlinx.serialization.Serializable
  * once, however often it arrives, and answers it with a [WatchAck].
  *
  * An action may name an earlier one: [MoodDetails] its [LogMood], a stop or a keep its start
- * ([StopFocus.startId], [StopGame.startId], [KeepPlaying.startId]). Naming one the phone hasn't
- * applied yet is answered failed (it comes again after it); the watch drops an action whose named
+ * ([StopFocus.startId], [StopGame.startId], [KeepPlaying.startId]). The watch sends such an action
+ * only once the one it names was answered, so naming one the phone's ledger doesn't hold is answered
+ * rejected: that one was lost on one side and will never come. The watch drops an action whose named
  * one was answered rejected, read-only or unreadable, which nothing can complete.
  */
 @Serializable
