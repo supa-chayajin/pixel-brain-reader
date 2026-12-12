@@ -404,4 +404,174 @@ class GamePageCreationTest {
             GamePageCreation.plan(listOf(PageCandidate("1", "Gla\u200Bss Tower")), library, emptyList(), GameConsole.XBOX).single().path
         )
     }
+
+    // --- 13.7 (NG): New game ----------------------------------------------------------------------
+
+    @Test
+    fun `each kind's template is named from its key`() {
+        assertEquals(
+            listOf(
+                "99_System/Templates/T_Game_Souls_Like.md",
+                "99_System/Templates/T_Game_Co_Op_Roguelike.md",
+                "99_System/Templates/T_Game_Roguelite.md",
+                "99_System/Templates/T_Game_Open_World.md",
+                "99_System/Templates/T_Game_Survival_Horror.md",
+                "99_System/Templates/T_Game_Collectathon.md",
+                "99_System/Templates/T_Game_Platformer.md",
+                "99_System/Templates/T_Game_Action_Adventure.md",
+                "99_System/Templates/T_Game_Other.md"
+            ),
+            GameTemplate.entries.map(GamePageCreation::templatePath)
+        )
+        assertEquals(GamePageCreation.TEMPLATE_PATH, GamePageCreation.templatePath(GameTemplate.OTHER))
+        // What game_template holds: the key, the vault's own other for Other.
+        assertEquals("other", GamePageCreation.templateKey(GameTemplate.OTHER))
+        assertEquals("co-op-roguelike", GamePageCreation.templateKey(GameTemplate.CO_OP_ROGUELIKE))
+    }
+
+    @Test
+    fun `a typed title is planned where the pages are, named as the syncs name theirs`() {
+        val plan = (GamePageCreation.checkNew("  Glass   Tower™ ", library, emptyList()) as NewGameCheck.Ready).plan
+        assertEquals("30_Areas/Games/Glass_Tower/Glass_Tower.md", plan.path)
+        assertEquals("Glass Tower", plan.title)
+        assertTrue(plan.aliases.isEmpty())
+        assertTrue(plan.titleIds.isEmpty())
+        assertNull(plan.console)
+        // The first words of a page's name: the owner chose it, nothing is held back.
+        val sequel = page("30_Areas/Games/Glass_Tower_2/Glass_Tower_2.md", "Glass Tower 2")
+        assertTrue(GamePageCreation.checkNew("Glass Tower", library + sequel, emptyList()) is NewGameCheck.Ready)
+        // Next to the others when they don't have folders of their own, with their separator.
+        val loose = listOf(page("Games/Ring of Ash.md"), page("Games/Brick Wars.md"))
+        assertEquals("Games/Glass Tower.md", (GamePageCreation.checkNew("Glass Tower", loose, emptyList()) as NewGameCheck.Ready).plan.path)
+    }
+
+    @Test
+    fun `a typed title a page answers is refused, that page offered`() {
+        val ring = library[1]
+        // Its title in any case, its alias, and a longer title it answers by its first words.
+        assertEquals(NewGameCheck.Answered(ring), GamePageCreation.checkNew("ring of ash", library, emptyList()))
+        assertEquals(NewGameCheck.Answered(ring), GamePageCreation.checkNew("RoA", library, emptyList()))
+        assertEquals(NewGameCheck.Answered(library[0]), GamePageCreation.checkNew("Brick Wars Deluxe", library, emptyList()))
+        // Two pages answer it alike: the first by title, then by path.
+        val twin = page("30_Areas/Old/Ring_of_Ash/Ring_of_Ash.md", "Ring of Ash")
+        assertEquals(NewGameCheck.Answered(ring), GamePageCreation.checkNew("Ring of Ash", library + twin, emptyList()))
+        assertNull(GameNames.answering("Lantern Bay", library))
+    }
+
+    @Test
+    fun `a typed title whose place is taken is refused, what is there offered`() {
+        // A game page there, under another title.
+        val gt = page("30_Areas/Games/Glass_Tower/Glass_Tower.md", "GT")
+        assertEquals(NewGameCheck.Taken(gt.path, gt), GamePageCreation.checkNew("Glass Tower", library + gt, listOf(gt.path)))
+        // A plain note there, another case.
+        val note = "30_Areas/Games/Glass_Tower/glass_tower.md"
+        assertEquals(NewGameCheck.Taken(note, null), GamePageCreation.checkNew("Glass Tower", library, listOf(note)))
+        // Its own folder there with another case: the note in it.
+        val inFolder = "30_Areas/Games/glass_tower/Notes.md"
+        assertEquals(NewGameCheck.Taken(inFolder, null), GamePageCreation.checkNew("Glass Tower", library, listOf(inFolder)))
+    }
+
+    @Test
+    fun `a typed title is refused without a file name or a page to learn from`() {
+        assertEquals(NewGameCheck.NoTitle, GamePageCreation.checkNew("???", library, emptyList()))
+        assertEquals(NewGameCheck.NoTitle, GamePageCreation.checkNew(" ™ ", library, emptyList()))
+        assertEquals(NewGameCheck.NoLayout, GamePageCreation.checkNew("Glass Tower", emptyList(), emptyList()))
+    }
+
+    private val kindTemplate = """
+        ---
+        title: "{{title}}"
+        date_created: '2026-11-16'
+        date_updated: '2026-11-16'
+        type: area
+        status: active
+        tags:
+          - area
+          - gaming
+          - souls-like
+        aliases: []
+        game_template: souls-like
+        game_state: backlog
+        started: ''
+        finished: ''
+        played_before: ''
+        game_maps: []
+        ---
+        # 🎮 {{title}}
+
+        ## Bosses
+    """.trimIndent() + "\n"
+
+    private val typed = PagePlan("30_Areas/Games/Glass_Tower/Glass_Tower.md", "Glass Tower", emptyList(), emptyList(), console = null)
+
+    @Test
+    fun `New game's page takes the template, the kind and the state, and answers to its names`() {
+        val playing = GamePageCreation.render(
+            typed, kindTemplate, started = today, today = today, kind = GameTemplate.SOULS_LIKE, state = GameState.PLAYING, exactName = false
+        ).content
+        assertEquals(
+            """
+            ---
+            title: "Glass Tower"
+            date_created: '2026-11-27'
+            date_updated: '2026-11-27'
+            type: area
+            status: active
+            tags:
+              - area
+              - gaming
+              - souls-like
+            aliases: []
+            game_template: souls-like
+            game_state: playing
+            started: '2026-11-27'
+            finished: ''
+            played_before: ''
+            game_maps: []
+            ---
+            # 🎮 Glass Tower
+
+            ## Bosses
+            """.trimIndent() + "\n",
+            playing
+        )
+        // Next and Backlog: the template's empty start stays.
+        listOf(GameState.NEXT, GameState.BACKLOG).forEach { state ->
+            val content = GamePageCreation.render(typed, kindTemplate, started = null, today = today, kind = GameTemplate.SOULS_LIKE, state = state, exactName = false).content
+            val page = GamePages.parse(typed.path, content)!!
+            assertEquals(state, page.state)
+            assertNull(page.started)
+            assertFalse(page.exactName)
+            assertTrue(content.contains("\nstarted: ''\n"))
+            assertEquals(playing.replace("game_state: playing", "game_state: ${state.key}").replace("started: '2026-11-27'", "started: ''"), content)
+        }
+        // Another kind's page from this template: the kind chosen; Other as the vault writes it.
+        val collect = GamePageCreation.render(typed, kindTemplate, null, today, kind = GameTemplate.COLLECTATHON, state = GameState.NEXT, exactName = false).content
+        assertTrue(collect.contains("\ngame_template: collectathon\n"))
+        assertEquals(GameTemplate.COLLECTATHON, GamePages.parse(typed.path, collect)!!.template)
+        val other = GamePageCreation.render(typed, kindTemplate, null, today, kind = GameTemplate.OTHER, state = GameState.NEXT, exactName = false).content
+        assertTrue(other.contains("\ngame_template: other\n"))
+    }
+
+    @Test
+    fun `New game's built-in page takes the kind and the state`() {
+        fun extra(kind: GameTemplate, state: GameState, started: LocalDate?) =
+            GamePageCreation.render(typed, template = null, started = started, today = today, kind = kind, state = state, exactName = false)
+                .content.substringAfter("aliases: []\n")
+        assertEquals(
+            "game_template: collectathon\ngame_state: playing\nstarted: '2026-11-27'\nplayed_before: ''\ngame_maps: []\n---\n\n# Glass Tower\n",
+            extra(GameTemplate.COLLECTATHON, GameState.PLAYING, today)
+        )
+        assertEquals(
+            "game_template: other\ngame_state: next\nplayed_before: ''\ngame_maps: []\n---\n\n# Glass Tower\n",
+            extra(GameTemplate.OTHER, GameState.NEXT, null)
+        )
+        assertEquals(
+            "game_template: co-op-roguelike\ngame_state: backlog\nplayed_before: ''\ngame_maps: []\n---\n\n# Glass Tower\n",
+            extra(GameTemplate.CO_OP_ROGUELIKE, GameState.BACKLOG, null)
+        )
+        // A console sync's page is as before: Other, the backlog, exact names.
+        val synced = GamePageCreation.render(typed, template = null, started = null, today = today).content
+        assertTrue(synced.contains("\ngame_template: other\ngame_state: backlog\ngame_match: exact\n"))
+    }
 }

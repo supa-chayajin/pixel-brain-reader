@@ -34,6 +34,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Favorite
@@ -71,6 +72,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -126,7 +128,8 @@ import java.util.Locale
  * The Games tab (RFC-009 §4.1; 13.4, P2: a grid of covers, the review's ui #7). Its own Scaffold
  * under the tab's header ("Games": the tab's drawn emblem matches it), over [GamesContent]. The tab
  * reads the vault only while it is on screen ([GamesViewModel.watch]); a hide, a link and the other
- * fold actions answer in the snackbar, with an Undo where one applies.
+ * fold actions answer in the snackbar, with an Undo where one applies. 13.7 (NG): the header's New
+ * game, on a writing device once a game page is there, opens [NewGameDialog]; the page written opens.
  */
 @Composable
 fun GamesScreen(
@@ -136,7 +139,8 @@ fun GamesScreen(
     onOpenMap: (String) -> Unit = {},
     onBack: (() -> Unit)? = null,
     onOpenNote: (String) -> Unit = {},
-    viewModel: GamesViewModel = hiltViewModel()
+    viewModel: GamesViewModel = hiltViewModel(),
+    newGameViewModel: NewGameViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -145,10 +149,19 @@ fun GamesScreen(
     var picking by remember { mutableStateOf(false) }
     var linking by remember { mutableStateOf<UnlinkedTitle?>(null) }
     var relinking by remember { mutableStateOf<OrphanedPage?>(null) }
+    var addingGame by rememberSaveable { mutableStateOf(false) }
 
     // 13.4: the tab reads only while it is started (the audit's background reloads); each return loads once.
     LaunchedEffect(viewModel, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.watch() }
+    }
+    // 13.7 (NG): the page New game wrote opens at once, the dialog closed.
+    val openGame by rememberUpdatedState(onOpenGame)
+    LaunchedEffect(newGameViewModel) {
+        newGameViewModel.created.collect { path ->
+            addingGame = false
+            openGame(path)
+        }
     }
     LaunchedEffect(viewModel, snackbar) {
         viewModel.messages.collect { message ->
@@ -195,6 +208,17 @@ fun GamesScreen(
                     if (onBack != null) {
                         CortexIconButton(onClick = onBack) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        }
+                    }
+                },
+                actions = {
+                    // 13.7 (NG): a writing device only; the new page goes next to the others, so one must be there.
+                    if (!state.readOnly && state.pages.isNotEmpty()) {
+                        CortexIconButton(onClick = {
+                            newGameViewModel.clearRefusal()
+                            addingGame = true
+                        }) {
+                            Icon(Icons.Rounded.Add, contentDescription = "New game")
                         }
                     }
                 }
@@ -248,6 +272,23 @@ fun GamesScreen(
                 viewModel.linkOrphan(orphan, page)
             },
             onDismiss = { relinking = null }
+        )
+    }
+    if (addingGame && !state.readOnly) {
+        val newGame by newGameViewModel.state.collectAsStateWithLifecycle()
+        NewGameDialog(
+            state = newGame,
+            onCreate = newGameViewModel::create,
+            onTitleChange = newGameViewModel::clearRefusal,
+            onOpenPage = { path ->
+                addingGame = false
+                onOpenGame(path)
+            },
+            onOpenNote = { path ->
+                addingGame = false
+                onOpenNote(path)
+            },
+            onDismiss = { addingGame = false }
         )
     }
     if (state.askAccess) {

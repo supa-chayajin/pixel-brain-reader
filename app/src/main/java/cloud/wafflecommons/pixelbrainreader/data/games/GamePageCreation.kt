@@ -12,26 +12,75 @@ data class PageCandidate(val titleId: String, val name: String, val siblings: Li
 /** Where new pages go, learned from the existing ones. */
 data class GamePageLayout(val root: String, val ownFolder: Boolean, val separator: Char)
 
-/** A page to create, before its text. */
-data class PagePlan(val path: String, val title: String, val aliases: List<String>, val titleIds: List<String>, val console: GameConsole)
+/**
+ * A page to create, before its text. [console] and [titleIds] are the console title's; a page the
+ * owner adds from the Games tab (13.7, NG: New game) has neither.
+ */
+data class PagePlan(val path: String, val title: String, val aliases: List<String>, val titleIds: List<String>, val console: GameConsole?)
 
 /** A page to create, with its text. */
 data class NewGamePage(val plan: PagePlan, val content: String)
+
+/** What a title typed in New game would get (13.7, NG): [GamePageCreation.checkNew]. */
+sealed interface NewGameCheck {
+    /** The page to write. */
+    data class Ready(val plan: PagePlan) : NewGameCheck
+
+    /** Why no page is written. */
+    sealed interface Refusal : NewGameCheck
+
+    /** A page already answers to the title ([GameNames.answered]): [page] is offered instead. */
+    data class Answered(val page: GamePage?) : Refusal
+
+    /**
+     * A note is already where the page would go, or its folder is there with another case:
+     * [existing] is that note's path when it is known, [page] the game page it is, if it is one.
+     */
+    data class Taken(val existing: String?, val page: GamePage?) : Refusal
+
+    /** Nothing of the title makes a file name. */
+    data object NoTitle : Refusal
+
+    /** No game page yet: nothing to learn where a page goes from. */
+    data object NoLayout : Refusal
+}
 
 /**
  * Pages for played games (13.3, XB4, pure): a played console title that no page claims gets a page
  * with the Other template, where the owner's game pages already are and named the way they are. A
  * page is never planned over a note, one created for a short name answers to its exact names only
  * (`game_match: exact`), and a sync creates at most [MAX_PER_SYNC] per console, the games played
- * most recently first.
+ * most recently first. 13.7 (NG): New game writes the owner's typed title the same way
+ * ([checkNew]), from the template of the kind chosen ([templatePath]).
  */
 object GamePageCreation {
 
-    const val TEMPLATE_PATH = "99_System/Templates/T_Game_Other.md"
+    /** The folder of the vault's templates. */
+    private const val TEMPLATES = "99_System/Templates/"
+
+    const val TEMPLATE_PATH = "${TEMPLATES}T_Game_Other.md"
     const val MAX_PER_SYNC = 50
 
     private const val MAX_KEY = 80
     private const val OTHER_TEMPLATE = "other"
+
+    /**
+     * What a page of [kind] holds in `game_template`: the kind's key, the vault's `other` for
+     * [GameTemplate.OTHER] (whose key is empty).
+     */
+    fun templateKey(kind: GameTemplate): String = kind.key.ifEmpty { OTHER_TEMPLATE }
+
+    /**
+     * The vault's template for [kind] (13.7): `99_System/Templates/T_Game_<Words>.md`, Words being
+     * [templateKey]'s parts between hyphens, each capitalised, joined by `_` (`souls-like` →
+     * `T_Game_Souls_Like.md`, `co-op-roguelike` → `T_Game_Co_Op_Roguelike.md`, Other →
+     * [TEMPLATE_PATH]).
+     */
+    fun templatePath(kind: GameTemplate): String {
+        val words = templateKey(kind).split('-').filter { it.isNotEmpty() }
+            .joinToString("_") { part -> part.replaceFirstChar { it.uppercaseChar() } }
+        return "${TEMPLATES}T_Game_$words.md"
+    }
 
     /** Characters a file name can't hold on one of the desktops (or that Obsidian's links refuse). */
     private const val FORBIDDEN = "\\/:*?\"<>|#^[]"
@@ -142,6 +191,36 @@ object GamePageCreation {
         plan(listOf(candidate), pages, takenPaths, console, limit = 1, holdLookalikes = false).firstOrNull()
 
     /**
+     * New game's check of a [title] the owner typed (13.7, NG): its page planned the way [plan] plans
+     * a console title's (the layout learned from [pages], [pageTitle], [keyOf], the own folder), with
+     * no console, no alias, and no lookalike held back (the owner chose the name). Refused without a
+     * layout, when nothing of the title makes a file name, when a page already answers to it
+     * ([GameNames.answered]: that page is offered), or when its path is a note of [takenPaths]
+     * ignoring case or its own folder is there with another case (that note is offered, and the
+     * game page it is, if it is one).
+     */
+    fun checkNew(title: String, pages: List<GamePage>, takenPaths: Collection<String>): NewGameCheck {
+        val layout = layout(pages) ?: return NewGameCheck.NoLayout
+        val name = pageTitle(title)
+        val key = keyOf(name, layout.separator)
+        if (key.isEmpty()) return NewGameCheck.NoTitle
+        if (answered(name, pages)) return NewGameCheck.Answered(GameNames.answering(name, pages))
+        val path = pathOf(layout, key)
+        val lower = path.lowercase()
+        takenPaths.firstOrNull { it.lowercase() == lower }?.let { existing ->
+            return NewGameCheck.Taken(existing, pages.firstOrNull { it.path == existing })
+        }
+        val folder = path.substringBeforeLast('/') + "/"
+        if (layout.ownFolder && folderTakenWithAnotherCase(folder, takenPaths)) {
+            val folderLower = folder.lowercase()
+            fun inThatFolder(other: String) = other.lowercase().startsWith(folderLower) && !other.startsWith(folder)
+            val page = pages.filter { inThatFolder(it.path) }.minByOrNull { it.path }
+            return NewGameCheck.Taken(page?.path ?: takenPaths.filter(::inThatFolder).minOrNull(), page)
+        }
+        return NewGameCheck.Ready(PagePlan(path, name, aliases = emptyList(), titleIds = emptyList(), console = null))
+    }
+
+    /**
      * [newPages] checked again under the git lock (13.4), against what was read there: a page is kept
      * only when none of its titles is now linked or hidden (the owner may have linked or hidden one
      * during the sync), its path isn't a note of [takenPaths] ignoring case, its own folder isn't
@@ -166,28 +245,41 @@ object GamePageCreation {
     }
 
     /**
-     * The page's text: the vault's Other template when there is one ([template], its placeholders
-     * filled, the game's keys set and everything else of it kept), else the same frontmatter built
-     * here, then the title as the heading.
+     * The page's text: the vault's template when there is one ([template], its placeholders filled,
+     * the game's keys set and everything else of it kept), else the same frontmatter built here,
+     * then the title as the heading. A console sync's page is of the Other kind, in the template's
+     * state (the backlog when it has none) and marked `game_match: exact`; New game (13.7, NG) passes
+     * the owner's [kind] and [state], and [exactName] false: the page answers to its names as the
+     * owner's own pages do.
      */
-    fun render(plan: PagePlan, template: String?, started: LocalDate?, today: LocalDate): NewGamePage {
+    fun render(
+        plan: PagePlan,
+        template: String?,
+        started: LocalDate?,
+        today: LocalDate,
+        kind: GameTemplate = GameTemplate.OTHER,
+        state: GameState? = null,
+        exactName: Boolean = true
+    ): NewGamePage {
         val title = plan.title
         val content = if (!template.isNullOrBlank()) {
             var text = TemplateEngine.apply(template, title, now = today.atStartOfDay())
             text = FrontmatterLines.set(text, "title", VaultSchema.doubleQuoted(title))
             text = withAliases(text, plan.aliases)
-            text = FrontmatterLines.set(text, GamePages.TEMPLATE_KEY, OTHER_TEMPLATE)
-            text = FrontmatterLines.set(text, GamePages.MATCH_KEY, GamePages.MATCH_EXACT)
+            text = FrontmatterLines.set(text, GamePages.TEMPLATE_KEY, templateKey(kind))
+            if (exactName) text = FrontmatterLines.set(text, GamePages.MATCH_KEY, GamePages.MATCH_EXACT)
             if (started != null) text = FrontmatterLines.set(text, "started", VaultSchema.singleQuoted(started.toString()))
-            if (FrontmatterLines.get(text, GamePages.STATE_KEY).isNullOrBlank()) {
+            if (state != null) {
+                text = FrontmatterLines.set(text, GamePages.STATE_KEY, GamePages.stateValue(state))
+            } else if (FrontmatterLines.get(text, GamePages.STATE_KEY).isNullOrBlank()) {
                 text = FrontmatterLines.set(text, GamePages.STATE_KEY, GameState.BACKLOG.key)
             }
             text
         } else {
             val extra = buildList {
-                add(GamePages.TEMPLATE_KEY to OTHER_TEMPLATE)
-                add(GamePages.STATE_KEY to GameState.BACKLOG.key)
-                add(GamePages.MATCH_KEY to GamePages.MATCH_EXACT)
+                add(GamePages.TEMPLATE_KEY to templateKey(kind))
+                add(GamePages.STATE_KEY to GamePages.stateValue(state ?: GameState.BACKLOG))
+                if (exactName) add(GamePages.MATCH_KEY to GamePages.MATCH_EXACT)
                 if (started != null) add("started" to VaultSchema.singleQuoted(started.toString()))
                 add(GamePages.PLAYED_BEFORE_KEY to "''")
                 add(GameMaps.KEY to "[]")

@@ -52,6 +52,20 @@ object GameNames {
     }
 
     /**
+     * The page that answers to [title] (13.7, NG: New game offers it instead of a second page):
+     * [pageForTitle]'s, else, when two pages tie, the first of them by title. Null exactly when
+     * [answered] is false.
+     */
+    internal fun answering(title: String, pages: List<GamePage>): GamePage? {
+        pageForTitle(title, pages)?.let { return it }
+        val name = normalize(title)
+        if (name.isEmpty()) return null
+        return pages.filter { page ->
+            page.names.map(::normalize).any { it.isNotEmpty() && (name == it || (!page.exactName && name.startsWith("$it "))) }
+        }.minWithOrNull(compareBy<GamePage>({ it.title.lowercase() }, { it.path }))
+    }
+
+    /**
      * The page [title] looks like (13.4, the owner's call): no page answers it, but it is the first
      * whole words of a page's name or alias ("Glass Tower" beside a "Glass Tower Online" page: a
      * console that listed the game again under a shorter name, or the base game of a sequel's page).

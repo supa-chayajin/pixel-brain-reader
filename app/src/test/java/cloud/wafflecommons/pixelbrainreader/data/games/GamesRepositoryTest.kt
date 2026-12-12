@@ -612,6 +612,97 @@ class GamesRepositoryTest {
         assertNull(repository.relinkManualSessions(pagePath, gone))
     }
 
+    // --- 13.7 (NG): New game -----------------------------------------------------------------------
+
+    private val newGameDay = LocalDate.of(2026, 12, 12)
+
+    private fun created(result: NewGameResult): GamePage = (result as NewGameResult.Created).page
+
+    @Test
+    fun `New game writes from the kind's template, else the Other one, else the built-in shape`() = runTest {
+        disk[GamePageCreation.templatePath(GameTemplate.SOULS_LIKE)] =
+            "---\ntitle: \"{{title}}\"\ndate_created: '2026-11-16'\ndate_updated: '2026-11-16'\ngame_template: souls-like\n" +
+            "game_state: backlog\nstarted: ''\n---\n# 🎮 {{title}}\n\n## Bosses\n"
+        disk[GamePageCreation.TEMPLATE_PATH] =
+            "---\ntitle: \"{{title}}\"\ndate_created: '2026-11-16'\ndate_updated: '2026-11-16'\ngame_template: other\n" +
+            "game_state: backlog\nstarted: ''\n---\n# 🎮 {{title}}\n\n## Progress\n"
+
+        // The kind's own template, next to the Ring of Ash page, in a folder of its own.
+        val tower = created(repository.createGame("Glass Tower", GameTemplate.SOULS_LIKE, GameState.NEXT, newGameDay))
+        assertEquals("30_Areas/Games/Glass_Tower/Glass_Tower.md", tower.path)
+        assertEquals(
+            "---\ntitle: \"Glass Tower\"\ndate_created: '2026-12-12'\ndate_updated: '2026-12-12'\ngame_template: souls-like\n" +
+                "game_state: next\nstarted: ''\n---\n# 🎮 Glass Tower\n\n## Bosses\n",
+            disk[tower.path]
+        )
+        assertEquals(GameState.NEXT, tower.state)
+        assertFalse(tower.exactName)
+        verify { push.requestPush() }
+
+        // No template of its kind: the Other one, with the kind chosen; Playing starts today.
+        val orchard = created(repository.createGame("Tin Orchard", GameTemplate.COLLECTATHON, GameState.PLAYING, newGameDay))
+        assertEquals(
+            "---\ntitle: \"Tin Orchard\"\ndate_created: '2026-12-12'\ndate_updated: '2026-12-12'\ngame_template: collectathon\n" +
+                "game_state: playing\nstarted: '2026-12-12'\n---\n# 🎮 Tin Orchard\n\n## Progress\n",
+            disk[orchard.path]
+        )
+        assertEquals(newGameDay, orchard.started)
+
+        // A blank template of its kind counts as none.
+        disk[GamePageCreation.templatePath(GameTemplate.PLATFORMER)] = "  \n"
+        val bay = created(repository.createGame("Lantern Bay", GameTemplate.PLATFORMER, GameState.BACKLOG, newGameDay))
+        assertTrue(disk.getValue(bay.path).endsWith("# 🎮 Lantern Bay\n\n## Progress\n"))
+        assertEquals(GameTemplate.PLATFORMER, bay.template)
+
+        // Neither template: the built-in shape, Other written as the vault's other.
+        disk.remove(GamePageCreation.TEMPLATE_PATH)
+        val reef = created(repository.createGame("Coral Reef", GameTemplate.OTHER, GameState.BACKLOG, newGameDay))
+        val reefText = disk.getValue(reef.path)
+        assertTrue(reefText.startsWith("---\ntitle: \"Coral Reef\"\ndate_created: '2026-12-12'\n"))
+        assertTrue(reefText.contains("\naliases: []\ngame_template: other\ngame_state: backlog\nplayed_before: ''\ngame_maps: []\n---\n"))
+        assertTrue(reefText.endsWith("\n# Coral Reef\n"))
+        // Ring of Ash and the four new pages.
+        assertEquals(5, repository.pages().size)
+    }
+
+    @Test
+    fun `New game never writes a second page for a title, nor over what is there`() = runTest {
+        val before = disk.toMap()
+        // The Ring of Ash page answers to its title, in any case: offered, nothing written.
+        assertEquals(
+            NewGameResult.Refused(NewGameCheck.Answered(repository.page(pagePath))),
+            repository.createGame("ring of ash", GameTemplate.OTHER, GameState.BACKLOG, newGameDay)
+        )
+        // A note the notes' mirror lists where the page would go.
+        val note = "30_Areas/Games/Glass_Tower/Glass_Tower.md"
+        disk[note] = "# My notes\n"
+        coEvery { dao.pathsUnder("30_Areas/Games/") } returns listOf(pagePath, note)
+        assertEquals(
+            NewGameResult.Refused(NewGameCheck.Taken(note, null)),
+            repository.createGame("Glass Tower", GameTemplate.OTHER, GameState.BACKLOG, newGameDay)
+        )
+        assertEquals("# My notes\n", disk[note])
+        // A folder of another case on the disk that the mirror doesn't list yet: refused at write time.
+        File(root, "30_Areas/Games/tin_orchard").mkdirs()
+        assertEquals(
+            NewGameResult.Refused(NewGameCheck.Taken(null, null)),
+            repository.createGame("Tin Orchard", GameTemplate.OTHER, GameState.BACKLOG, newGameDay)
+        )
+        assertEquals(before + (note to "# My notes\n"), disk)
+        verify(exactly = 0) { push.requestPush() }
+    }
+
+    @Test
+    fun `New game writes nothing on a read-only device, nor without a page to learn from`() = runTest {
+        VaultWriteGate.readOnly = true
+        assertEquals(NewGameResult.ReadOnly, repository.createGame("Glass Tower", GameTemplate.OTHER, GameState.PLAYING, newGameDay))
+        VaultWriteGate.readOnly = false
+        disk.remove(pagePath)
+        assertEquals(NewGameResult.Refused(NewGameCheck.NoLayout), repository.createGame("Glass Tower", GameTemplate.OTHER, GameState.PLAYING, newGameDay))
+        assertTrue(disk.isEmpty())
+        verify(exactly = 0) { push.requestPush() }
+    }
+
     // --- 13.4: the owner's game pictures (P5) ----------------------------------------------------
 
     @Test

@@ -39,14 +39,29 @@ import javax.inject.Singleton
  */
 data class LinksRead(val links: GameLinks, val readable: Boolean)
 
+/** What New game did (13.7, NG): [GamesRepository.createGame]. */
+sealed interface NewGameResult {
+    /** The page written, as read back from its text. */
+    data class Created(val page: GamePage) : NewGameResult
+
+    /** Nothing written: why, as [GamePageCreation.checkNew] found it (or the disk, at write time). */
+    data class Refused(val why: NewGameCheck.Refusal) : NewGameResult
+
+    /** A read-only device: nothing written. */
+    data object ReadOnly : NewGameResult
+
+    /** The page couldn't be written. */
+    data object Failed : NewGameResult
+}
+
 /**
  * Games' vault side (RFC-009, 12.17): the game pages, the data files of [GameFiles], the day's
  * Timeline lines and a past day's edit (D11); since 13.3 also the Xbox files, a page's maps and the
- * pages the syncs create for played games; since 13.4 the owner's game pictures (P5). Every write
- * reads the disk first, moves an unreadable file aside rather than overwrite it (except links.json,
- * which is never rebuilt: the owner fixes it on the desktop), writes nothing over a file it couldn't
- * read, goes through the vault's writers (the read-only gate) and asks for a push. [changes] ticks
- * after each write so screens read again.
+ * pages the syncs create for played games; since 13.4 the owner's game pictures (P5); since 13.7
+ * the pages New game creates (NG). Every write reads the disk first, moves an unreadable file aside
+ * rather than overwrite it (except links.json, which is never rebuilt: the owner fixes it on the
+ * desktop), writes nothing over a file it couldn't read, goes through the vault's writers (the
+ * read-only gate) and asks for a push. [changes] ticks after each write so screens read again.
  */
 @Singleton
 class GamesRepository @Inject constructor(
@@ -343,6 +358,59 @@ class GamesRepository @Inject constructor(
                 }
                 created
             }
+        }
+    }
+
+    // --- New game (13.7, NG) -------------------------------------------------------------------
+
+    /**
+     * The template a new page of [kind] starts from: the vault's own for that kind
+     * ([GamePageCreation.templatePath]), else its Other template; null when neither is there or
+     * both are blank (the page then takes [GamePageCreation.render]'s built-in shape).
+     */
+    suspend fun gameTemplate(kind: GameTemplate): String? = withContext(Dispatchers.IO) {
+        read(GamePageCreation.templatePath(kind))?.takeIf { it.isNotBlank() }
+            ?: read(GamePageCreation.TEMPLATE_PATH)?.takeIf { it.isNotBlank() }
+    }
+
+    /**
+     * New game on the Games tab (13.7, NG): a page for the [title] the owner typed, of [kind] and in
+     * [state], written where and as the console syncs write theirs ([GamePageCreation.checkNew],
+     * [createPages]: never over a note, nor beside one whose path differs only by case), from
+     * [gameTemplate]; `started` is [today] for Playing only. Refused when a page answers to the
+     * title or its place is taken (what is there is offered instead), and on a read-only device.
+     * Under the git lock, as [createPageFor]: never call it while holding that lock.
+     */
+    suspend fun createGame(title: String, kind: GameTemplate, state: GameState, today: LocalDate = LocalDate.now()): NewGameResult {
+        if (VaultWriteGate.refuses()) return NewGameResult.ReadOnly
+        return gitSyncCoordinator.mutex.withLock {
+            val pages = pages()
+            val taken = GamePageCreation.layout(pages)?.let { notePathsUnder(it.root) }.orEmpty()
+            val plan = when (val check = GamePageCreation.checkNew(title, pages, taken)) {
+                is NewGameCheck.Ready -> check.plan
+                is NewGameCheck.Refusal -> return@withLock NewGameResult.Refused(check)
+            }
+            val page = GamePageCreation.render(
+                plan,
+                gameTemplate(kind),
+                started = today.takeIf { state == GameState.PLAYING },
+                today = today,
+                kind = kind,
+                state = state,
+                exactName = false
+            )
+            createPages(listOf(page)).firstOrNull()?.let { NewGameResult.Created(it) }
+                ?: withContext(Dispatchers.IO) {
+                    // Something the notes' mirror didn't list is there (a file, a folder of another case).
+                    val there = try {
+                        fileRepository.fileExists(plan.path) || caseClash(plan.path)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        false
+                    }
+                    if (there) NewGameResult.Refused(NewGameCheck.Taken(existing = null, page = null)) else NewGameResult.Failed
+                }
         }
     }
 
