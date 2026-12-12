@@ -48,4 +48,9 @@ jobs:
           path: |
             app/build/reports/
             app/build/test-results/
+            wear/build/reports/
+            wear/build/test-results/
+            watchface/build/reports/
+            wearbridge/build/reports/
+            wearbridge/build/test-results/
           retention-days: 7

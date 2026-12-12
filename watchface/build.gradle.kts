@@ -53,8 +53,10 @@ android {
 
     buildTypes {
         release {
-            // No minify and no resource shrinking (both off by default): no code, and every
-            // resource is the face's, read by name from res/raw/watchface.xml.
+            // No minify: the APK keeps the generated R classes as a 2 KB dex that never loads
+            // (android:hasCode is false). R8 would drop it, but lint then asks for resource
+            // shrinking, which could drop what res/raw/watchface.xml reads by name (a tools:keep on
+            // a values file doesn't reach the release build, as the apps' capabilities showed).
             isMinifyEnabled = false
             val releaseConfig = signingConfigs.getByName("release")
             signingConfig = if (releaseConfig.storeFile != null) releaseConfig
