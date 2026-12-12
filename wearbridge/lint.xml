@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<lint>
+    <!-- Dependency-update advisories: the bridge's libraries are the phone's own, pinned on purpose
+         (settled decision #9: app/gradle.lockfile, wear/gradle.lockfile, wearbridge/gradle.lockfile).
+         Bumps are decisions. -->
+    <issue id="GradleDependency" severity="informational" />
+    <issue id="NewerVersionAvailable" severity="informational" />
+    <issue id="AndroidGradlePluginVersion" severity="informational" />
+    <issue id="SimilarGradleDependency" severity="informational" />
+</lint>

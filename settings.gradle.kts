@@ -23,3 +23,5 @@ rootProject.name = "Pixel Brain Reader"
 include(":app")
 // The watch companion (v14, WO1).
 include(":wear")
+// The bridge's messages, shared by the phone app and the watch (v14, WO2; the owner's Q30).
+include(":wearbridge")

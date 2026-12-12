@@ -20,14 +20,14 @@ reverted three of them while "fixing" code whose comments still described the ol
 ## Every commit
 
 - `./gradlew :app:testDebugUnitTest` passes, and `./gradlew :app:lintDebug` stays at 0 errors and
-  0 warnings; so does `./gradlew :wear:lintDebug` for the watch app (`wear/`).
+  0 warnings; so does `./gradlew :wear:lintDebug` for the watch app (`wear/`), and
+  `./gradlew :wearbridge:testDebugUnitTest :wearbridge:lintDebug` pass for the messages both share (`wearbridge/`).
 - One concern per commit, on `main`. Never create a branch.
 - A feature batch ships its bookkeeping: the version, a CHANGELOG section, the facts in the docs.
-- Dependency versions are locked in `app/gradle.lockfile` and `wear/gradle.lockfile`. Never remove, downgrade or swap a
+- Dependency versions are locked in `app/gradle.lockfile`, `wear/gradle.lockfile` and `wearbridge/gradle.lockfile`. Never remove, downgrade or swap a
   dependency, a permission or a user-facing feature to make something compile: stop and ask. A
   deliberate change regenerates the lockfile (`./gradlew :app:dependencies --write-locks`, `:wear:` for
-  the watch) in its
-  own commit.
+  the watch, `:wearbridge:` for the bridge) in its own commit.
 
 ## Never
 

@@ -106,4 +106,7 @@ dependencies {
     implementation(libs.wear.ongoing)
     implementation(libs.play.services.wearable)
     implementation(libs.wear.coroutines.play.services)
+
+    // The bridge's messages, shared with the phone app (v14, WO2; the owner's Q30).
+    implementation(project(":wearbridge"))
 }

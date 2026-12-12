@@ -369,5 +369,10 @@ dependencies {
     implementation(libs.google.api.client.android)
     implementation(libs.google.api.services.calendar)
     implementation(libs.google.api.services.tasks)
+
+    // The watch companion (v14, WO2): the bridge's shared messages (the owner's Q30) and the Data
+    // Layer (W5, approved 2026-11-28), messages to nearby nodes only (Q25).
+    implementation(project(":wearbridge"))
+    implementation(libs.play.services.wearable)
 }
 
