@@ -109,4 +109,7 @@ dependencies {
 
     // The bridge's messages, shared with the phone app (v14, WO2; the owner's Q30).
     implementation(project(":wearbridge"))
+
+    // The watch's pure parts on the JVM (WO3): the outbox, the Mood screen's steps, the tile's look.
+    testImplementation(libs.junit)
 }
