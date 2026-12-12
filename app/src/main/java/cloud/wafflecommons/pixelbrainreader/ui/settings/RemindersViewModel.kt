@@ -1,5 +1,6 @@
 package cloud.wafflecommons.pixelbrainreader.ui.settings
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cloud.wafflecommons.pixelbrainreader.data.meetings.MeetingReminderScheduler
@@ -12,6 +13,7 @@ import cloud.wafflecommons.pixelbrainreader.data.notifications.NotificationModes
 import cloud.wafflecommons.pixelbrainreader.data.notifications.ReminderScheduler
 import cloud.wafflecommons.pixelbrainreader.data.repository.UserPreferencesRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -60,7 +62,7 @@ class RemindersViewModel @Inject constructor(
     fun setShownIn(key: String, shown: Set<ContextMode>) {
         viewModelScope.launch {
             userPrefs.setNotificationShownIn(key, shown)
-            if (key == NotificationModes.WATCH_MOOD) watchMoodCard.onSettingsChanged()
+            if (key == NotificationModes.WATCH_MOOD) cardFollows()
         }
     }
 
@@ -81,7 +83,21 @@ class RemindersViewModel @Inject constructor(
         viewModelScope.launch {
             block()
             reminderScheduler.reschedule(force = true)
+            cardFollows()
+        }
+    }
+
+    /**
+     * The card follows a settings change. A face waiting is logged when the card goes; a failure
+     * there (the day's mood file unreadable) is logged here, never the crash screen (13.7 review).
+     */
+    private suspend fun cardFollows() {
+        try {
             watchMoodCard.onSettingsChanged()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("RemindersViewModel", "Watch mood card didn't follow the settings: ${e.javaClass.simpleName}")
         }
     }
 
