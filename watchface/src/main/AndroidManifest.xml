@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-feature android:name="android.hardware.type.watch" />
+
+    <!-- A Watch Face Format face (v14, WF): resource only, the system's watch face runtime draws it.
+         Format version 4 (Wear OS 6, API 36, this module's minSdk) has everything the face uses.
+         The face's preview is its icon too. -->
+    <application
+        android:hasCode="false"
+        android:icon="@drawable/preview"
+        android:label="@string/watch_face_name">
+        <!-- The face draws without the phone (the time, the date, the system's complications). -->
+        <meta-data
+            android:name="com.google.android.wearable.standalone"
+            android:value="true" />
+        <property
+            android:name="com.google.wear.watchface.format.version"
+            android:value="4" />
+    </application>
+</manifest>

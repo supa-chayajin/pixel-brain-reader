@@ -37,8 +37,8 @@ jobs:
       - name: Unit tests, lint, debug build
         run: ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --stacktrace
 
-      - name: The watch app and the bridge both apps share
-        run: ./gradlew :wearbridge:testDebugUnitTest :wearbridge:lintDebug :wear:lintDebug :wear:assembleDebug --stacktrace
+      - name: The watch app, its face and the bridge both apps share
+        run: ./gradlew :wearbridge:testDebugUnitTest :wearbridge:lintDebug :wear:lintDebug :wear:assembleDebug :watchface:lintDebug :watchface:assembleDebug --stacktrace
 
       - name: Upload reports
         if: failure()
