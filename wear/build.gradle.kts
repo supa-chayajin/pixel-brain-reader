@@ -13,6 +13,9 @@ if (localPropertiesFile.exists()) {
     localProperties.load(localPropertiesFile.inputStream())
 }
 
+/** A local.properties value, null when absent or blank. */
+fun localProperty(name: String): String? = localProperties.getProperty(name)?.takeIf { it.isNotBlank() }
+
 android {
     namespace = "cloud.wafflecommons.pixelbrainreader.wear"
     compileSdk = 37
@@ -32,17 +35,12 @@ android {
     // release-signed builds; a debug build is for the emulators, paired with a debug phone.
     signingConfigs {
         create("release") {
-            val storeFilePath = localProperties.getProperty("storeFile")
-            val storePwd = localProperties.getProperty("storePassword")
-            val alias = localProperties.getProperty("keyAlias")
-            val keyPwd = localProperties.getProperty("keyPassword")
-            if (!storeFilePath.isNullOrBlank() && !storePwd.isNullOrBlank()
-                && !alias.isNullOrBlank() && !keyPwd.isNullOrBlank()
-            ) {
-                storeFile = file(storeFilePath)
-                storePassword = storePwd
-                keyAlias = alias
-                keyPassword = keyPwd
+            val keys = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
+            if (keys.all { localProperty(it) != null }) {
+                storeFile = file(localProperty("storeFile")!!)
+                storePassword = localProperty("storePassword")
+                keyAlias = localProperty("keyAlias")
+                keyPassword = localProperty("keyPassword")
                 enableV1Signing = false
                 enableV2Signing = true
                 enableV3Signing = true
