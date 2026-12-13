@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Installs release-signed builds on your own devices, each APK on the right kind of device.
 #
-#   scripts/install-release.sh [-n] [-y] [-s <serial>]... [--watch <ip:port>] <apk> [<apk>]
+#   scripts/install-release.sh [-n] [-y] [-s <serial>]... [--watch <ip:port>] <apk> [<apk>] [<apk>]
 #
 # The phone app and the watch app carry the same application id (the Data Layer
 # only joins apps that share it), so an APK on the wrong kind of device would
@@ -9,11 +9,14 @@
 # script can't tell stops it or skips that device:
 #   - an APK is the watch build only with the watch's launcher and the watch
 #     feature, the phone build only with the phone's launcher and no watch
-#     feature; it must be signed with the release key and not debuggable;
+#     feature, the watch face only with its own package, no launcher, no code,
+#     the watch feature and the face format's property; each must be signed
+#     with the release key and not debuggable;
 #   - a device is a watch only when Android lists the watch feature, a phone
 #     only when it isn't a watch, a tablet, a TV, a car or a PC;
 #   - an installed app must be the same kind as the APK and signed with the
-#     same key, and an update never goes to an older version;
+#     same key, and an update never goes to an older version; a watch gets the
+#     watch build first, then the face;
 #   - each APK is copied before it's checked, and the copy is what's installed.
 # It never uninstalls. Emulators are skipped (a release candidate goes there
 # debug-signed: documentation/how-to/release-signed-build.md, step 1), tablets
@@ -40,6 +43,8 @@ PACKAGE="cloud.wafflecommons.pixelbrainreader"
 PHONE_LAUNCHER="cloud.wafflecommons.pixelbrainreader.MainActivity"
 WATCH_LAUNCHER="cloud.wafflecommons.pixelbrainreader.wear.MainActivity"
 WATCH_FEATURE="android.hardware.type.watch"
+FACE_PACKAGE="cloud.wafflecommons.pixelbrainreader.watchface" # the watch face: a package of its own
+FACE_FORMAT_PROPERTY="com.google.wear.watchface.format.version"
 RELEASE_CERT_PREFIX="3962f21e" # CN=PixelBrainReader
 DEBUG_CERT_PREFIX="df99db49"   # CN=Android Debug
 RELEASE_CERT_SHA256="$(printf '%s' "${PBR_RELEASE_CERT_SHA256:-}" | tr 'A-F' 'a-f')"
@@ -55,6 +60,7 @@ SELECTED=" "
 APK_COUNT=0
 APK1=""
 APK2=""
+APK3=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -n) DRY=1 ;;
@@ -79,13 +85,14 @@ while [ $# -gt 0 ]; do
       case "$APK_COUNT" in
         1) APK1="$1" ;;
         2) APK2="$1" ;;
-        *) die "give one or two APKs: the phone's, the watch's, or both" ;;
+        3) APK3="$1" ;;
+        *) die "give one to three APKs: the phone's, the watch's, the watch face's" ;;
       esac
       ;;
   esac
   shift
 done
-[ "$APK_COUNT" -ge 1 ] || die "give one or two APKs: the phone's, the watch's, or both (see --help)"
+[ "$APK_COUNT" -ge 1 ] || die "give one to three APKs: the phone's, the watch's, the watch face's (see --help)"
 case "$RELEASE_CERT_SHA256" in
   "" | "$RELEASE_CERT_PREFIX"*) ;;
   *) die "PBR_RELEASE_CERT_SHA256 doesn't start with the release key's $RELEASE_CERT_PREFIX" ;;
@@ -117,19 +124,23 @@ trap 'rm -rf "$TMP"' EXIT
 
 PHONE_APK=""; PHONE_COPY=""; PHONE_VERSION=""; PHONE_CODE=""; PHONE_MIN_SDK=""; PHONE_SHA=""
 WATCH_APK=""; WATCH_COPY=""; WATCH_VERSION=""; WATCH_CODE=""; WATCH_MIN_SDK=""; WATCH_SHA=""
+FACE_APK=""; FACE_COPY=""; FACE_VERSION=""; FACE_CODE=""; FACE_MIN_SDK=""; FACE_SHA=""
 
 package_field() { # <badging> <field>: a field of aapt2's `package:` line
   printf '%s\n' "$1" | sed -n "s/^package:.* $2='\([^']*\)'.*/\1/p"
 }
 
 inspect_apk() { # <apk> <copy number>
-  local apk="$1" copy badging certs signers sha kind name code version min_sdk
+  local apk="$1" copy badging certs signers sha kind name code version min_sdk manifest label
   [ -f "$apk" ] || die "no such file: $apk"
   copy="$TMP/$2.apk"
   cp "$apk" "$copy" || die "$apk: couldn't copy it"
   badging="$("$AAPT2" dump badging "$copy" 2>/dev/null)" || die "$apk: aapt2 can't read it (not an APK?)"
   name="$(package_field "$badging" name)"
-  [ "$name" = "$PACKAGE" ] || die "$apk: its package is '$name', not $PACKAGE"
+  case "$name" in
+    "$PACKAGE" | "$FACE_PACKAGE") ;;
+    *) die "$apk: its package is '$name', not $PACKAGE or $FACE_PACKAGE" ;;
+  esac
   code="$(package_field "$badging" versionCode)"
   version="$(package_field "$badging" versionName)"
   case "$code" in "" | *[!0-9]*) die "$apk: couldn't read its versionCode" ;; esac
@@ -153,30 +164,56 @@ inspect_apk() { # <apk> <copy number>
     die "$apk: its key's SHA-256 $sha isn't PBR_RELEASE_CERT_SHA256"
   fi
   kind=""
-  case "$badging" in
-    *"launchable-activity: name='$WATCH_LAUNCHER'"*)
-      case "$badging" in *"uses-feature: name='$WATCH_FEATURE'"*) kind="watch" ;; esac
-      ;;
-    *"launchable-activity: name='$PHONE_LAUNCHER'"*)
-      case "$badging" in *"$WATCH_FEATURE"*) ;; *) kind="phone" ;; esac
-      ;;
-  esac
-  [ -n "$kind" ] || die "$apk: can't tell whether it's the phone or the watch build (its launcher and its watch feature don't agree)"
-  if [ "$kind" = "watch" ]; then
+  if [ "$name" = "$FACE_PACKAGE" ]; then
+    # The face: no launcher, no code, the watch feature and the face format's property.
+    manifest="$("$AAPT2" dump xmltree --file AndroidManifest.xml "$copy" 2>/dev/null)" || die "$apk: aapt2 can't read its manifest"
+    case "$badging" in
+      *launchable-activity*) ;;
+      *"uses-feature: name='$WATCH_FEATURE'"*)
+        case "$manifest" in
+          *"\"$FACE_FORMAT_PROPERTY\""*)
+            if [ "$(printf '%s\n' "$manifest" | awk '/android:hasCode\(/ && /(=false|\)0x0)[[:space:]]*$/ { n++ } END { print n + 0 }')" = "1" ]; then
+              kind="face"
+            fi
+            ;;
+        esac
+        ;;
+    esac
+    [ -n "$kind" ] || die "$apk: carries the face's package but isn't a watch face (no launcher, no code, the watch feature and the face format's property expected)"
+  else
+    case "$badging" in
+      *"launchable-activity: name='$WATCH_LAUNCHER'"*)
+        case "$badging" in *"uses-feature: name='$WATCH_FEATURE'"*) kind="watch" ;; esac
+        ;;
+      *"launchable-activity: name='$PHONE_LAUNCHER'"*)
+        case "$badging" in *"$WATCH_FEATURE"*) ;; *) kind="phone" ;; esac
+        ;;
+    esac
+    [ -n "$kind" ] || die "$apk: can't tell whether it's the phone or the watch build (its launcher and its watch feature don't agree)"
+  fi
+  if [ "$kind" = "face" ]; then
+    [ -z "$FACE_APK" ] || die "two watch faces given ($FACE_APK and $apk)"
+    FACE_APK="$apk"; FACE_COPY="$copy"; FACE_VERSION="$version"; FACE_CODE="$code"; FACE_MIN_SDK="$min_sdk"; FACE_SHA="$sha"
+  elif [ "$kind" = "watch" ]; then
     [ -z "$WATCH_APK" ] || die "two watch builds given ($WATCH_APK and $apk)"
     WATCH_APK="$apk"; WATCH_COPY="$copy"; WATCH_VERSION="$version"; WATCH_CODE="$code"; WATCH_MIN_SDK="$min_sdk"; WATCH_SHA="$sha"
   else
     [ -z "$PHONE_APK" ] || die "two phone builds given ($PHONE_APK and $apk)"
     PHONE_APK="$apk"; PHONE_COPY="$copy"; PHONE_VERSION="$version"; PHONE_CODE="$code"; PHONE_MIN_SDK="$min_sdk"; PHONE_SHA="$sha"
   fi
-  say "  $kind build: $apk ($version, code $code), release key, not debuggable"
+  if [ "$kind" = "face" ]; then label="watch face"; else label="$kind build"; fi
+  say "  $label: $apk ($version, code $code), release key, not debuggable"
 }
 
 say "The APKs:"
 inspect_apk "$APK1" 1
 [ -z "$APK2" ] || inspect_apk "$APK2" 2
+[ -z "$APK3" ] || inspect_apk "$APK3" 3
 if [ -n "$PHONE_APK" ] && [ -n "$WATCH_APK" ] && [ "$PHONE_CODE" != "$WATCH_CODE" ]; then
   say "  Note: the phone build is $PHONE_VERSION and the watch build $WATCH_VERSION; they normally carry the same version."
+fi
+if [ -n "$FACE_APK" ] && [ -n "$WATCH_APK" ] && [ "$FACE_CODE" != "$WATCH_CODE" ]; then
+  say "  Note: the watch build is $WATCH_VERSION and the watch face $FACE_VERSION; they normally carry the same version."
 fi
 
 # --- the devices -------------------------------------------------------------
@@ -193,11 +230,73 @@ fi
 
 prop() { "$ADB" -s "$1" shell getprop "$2" </dev/null 2>/dev/null | tr -d '\r'; }
 
+# Plans one build on one device: 0 when planned, 1 when this build isn't for it (not given, or
+# a newer one there), 2 when the device itself is in doubt: its other builds are skipped too.
+# A watch takes the watch build, then the face.
+plan_build() { # <serial> <model> <device's API level> <device kind> <build: phone | watch | face>
+  local serial="$1" model="$2" sdk="$3" kind="$4" build="$5"
+  local apk copy code version min_sdk sha package launcher other_launcher what
+  local packages dump now_sha now_version now_code line
+  case "$build" in
+    phone) apk="$PHONE_APK"; copy="$PHONE_COPY"; code="$PHONE_CODE"; version="$PHONE_VERSION"; min_sdk="$PHONE_MIN_SDK"; sha="$PHONE_SHA"
+      package="$PACKAGE"; launcher="/.MainActivity"; other_launcher="/.wear.MainActivity"; what="the phone build" ;;
+    watch) apk="$WATCH_APK"; copy="$WATCH_COPY"; code="$WATCH_CODE"; version="$WATCH_VERSION"; min_sdk="$WATCH_MIN_SDK"; sha="$WATCH_SHA"
+      package="$PACKAGE"; launcher="/.wear.MainActivity"; other_launcher="/.MainActivity"; what="the watch build" ;;
+    face) apk="$FACE_APK"; copy="$FACE_COPY"; code="$FACE_CODE"; version="$FACE_VERSION"; min_sdk="$FACE_MIN_SDK"; sha="$FACE_SHA"
+      package="$FACE_PACKAGE"; launcher=""; other_launcher=""; what="the watch face" ;;
+    *) die "plan_build: unknown build $build" ;;
+  esac
+  if [ -z "$apk" ]; then
+    say "  $serial ($model): a $kind, $what not given"
+    return 1
+  fi
+  if [ -n "$min_sdk" ] && [ -n "$sdk" ] && [ "$sdk" -lt "$min_sdk" ] 2>/dev/null; then
+    say "  $serial ($model): a $kind on Android API $sdk, older than $what's $min_sdk: skipped"
+    return 2
+  fi
+  packages="$("$ADB" -s "$serial" shell pm list packages "$package" </dev/null 2>/dev/null | tr -d '\r')" || { say "  $serial: stopped answering, skipped"; return 2; }
+  if [ "$(count_lines "$packages" "package:$package")" != "0" ]; then
+    dump="$("$ADB" -s "$serial" shell dumpsys package "$package" </dev/null 2>/dev/null | tr -d '\r')" || { say "  $serial: stopped answering, skipped"; return 2; }
+    if [ -n "$launcher" ]; then
+      case "$dump" in
+        *"$package$other_launcher "*)
+          say "  $serial ($model): Android says it's a $kind, but the app installed there is the other build: skipped, check it by hand"
+          return 2
+          ;;
+        *"$package$launcher "*) ;;
+        *)
+          say "  $serial ($model): can't tell which build is installed there: skipped"
+          return 2
+          ;;
+      esac
+    fi
+    now_sha="$(printf '%s\n' "$dump" | sed -n 's/^[^[]*signatures:\[\([0-9A-Fa-f][0-9A-Fa-f]*\)\].*/\1/p' | tr 'A-F' 'a-f' | sort -u)"
+    if [ -n "$now_sha" ] && [ "$now_sha" != "$sha" ]; then
+      say "  $serial ($model): $what there is signed with another key (${now_sha%"${now_sha#????????}"}…): Android would refuse it,"
+      say "    and installing over it would need an uninstall, which deletes its data: skipped (the how-to's step 5)"
+      return 2
+    fi
+    now_version="$(printf '%s\n' "$dump" | sed -n 's/^ *versionName=\([^ ]*\).*/\1/p' | sed -n '1p')"
+    now_code="$(printf '%s\n' "$dump" | sed -n 's/^ *versionCode=\([0-9]*\).*/\1/p' | sed -n '1p')"
+    if [ -n "$now_code" ] && [ "$now_code" -gt "$code" ] 2>/dev/null; then
+      say "  $serial ($model): $what there is $now_version (code $now_code), newer than $version: skipped, never a downgrade"
+      return 1
+    fi
+    line="$serial ($model, a $kind): $what $now_version -> $version, from $apk"
+  else
+    line="$serial ($model, a $kind): $what not installed yet -> $version (a first install), from $apk"
+  fi
+  PLAN_SERIALS+=("$serial"); PLAN_COPIES+=("$copy"); PLAN_CODES+=("$code"); PLAN_LABELS+=("$serial ($model): $what"); PLAN_LINES+=("$line"); PLAN_PACKAGES+=("$package")
+  say "  $serial ($model): a $kind, $what planned"
+  return 0
+}
+
 PLAN_SERIALS=()
 PLAN_COPIES=()
 PLAN_CODES=()
 PLAN_LABELS=()
 PLAN_LINES=()
+PLAN_PACKAGES=()
 PHONES=0
 WATCHES=0
 SEEN=" "
@@ -268,58 +367,24 @@ while IFS="$TAB" read -r serial state _; do
   esac
   SEEN="$SEEN$device_key "
 
-  if [ "$kind" = "watch" ]; then
-    apk="$WATCH_APK"; copy="$WATCH_COPY"; code="$WATCH_CODE"; version="$WATCH_VERSION"; min_sdk="$WATCH_MIN_SDK"; sha="$WATCH_SHA"; launcher="/.wear.MainActivity"; other_launcher="/.MainActivity"
-  else
-    apk="$PHONE_APK"; copy="$PHONE_COPY"; code="$PHONE_CODE"; version="$PHONE_VERSION"; min_sdk="$PHONE_MIN_SDK"; sha="$PHONE_SHA"; launcher="/.MainActivity"; other_launcher="/.wear.MainActivity"
-  fi
-  if [ -z "$apk" ]; then
-    say "  $serial ($model): a $kind, no $kind build given"
-    continue
-  fi
-  if [ -n "$min_sdk" ] && [ -n "$sdk" ] && [ "$sdk" -lt "$min_sdk" ] 2>/dev/null; then
-    say "  $serial ($model): a $kind on Android API $sdk, older than the build's $min_sdk: skipped"
-    continue
-  fi
-
-  packages="$("$ADB" -s "$serial" shell pm list packages "$PACKAGE" </dev/null 2>/dev/null | tr -d '\r')" || { say "  $serial: stopped answering, skipped"; continue; }
-  if [ "$(count_lines "$packages" "package:$PACKAGE")" != "0" ]; then
-    dump="$("$ADB" -s "$serial" shell dumpsys package "$PACKAGE" </dev/null 2>/dev/null | tr -d '\r')" || { say "  $serial: stopped answering, skipped"; continue; }
-    case "$dump" in
-      *"$PACKAGE$other_launcher "*)
-        say "  $serial ($model): Android says it's a $kind, but the app installed there is the other build: skipped, check it by hand"
-        continue
-        ;;
-      *"$PACKAGE$launcher "*) ;;
-      *)
-        say "  $serial ($model): can't tell which build is installed there: skipped"
-        continue
-        ;;
-    esac
-    now_sha="$(printf '%s\n' "$dump" | sed -n 's/^[^[]*signatures:\[\([0-9A-Fa-f][0-9A-Fa-f]*\)\].*/\1/p' | tr 'A-F' 'a-f' | sort -u)"
-    if [ -n "$now_sha" ] && [ "$now_sha" != "$sha" ]; then
-      say "  $serial ($model): the app there is signed with another key (${now_sha%"${now_sha#????????}"}…): Android would refuse it,"
-      say "    and installing over it would need an uninstall, which deletes its data: skipped (the how-to's step 5)"
-      continue
+  planned=0
+  if [ "$kind" = "watch" ]; then builds="watch face"; else builds="phone"; fi
+  for build in $builds; do
+    if plan_build "$serial" "$model" "$sdk" "$kind" "$build"; then
+      planned=1
+    elif [ "$?" = "2" ]; then
+      say "  $serial ($model): in doubt, nothing more planned on it"
+      break
     fi
-    now_version="$(printf '%s\n' "$dump" | sed -n 's/^ *versionName=\([^ ]*\).*/\1/p' | sed -n '1p')"
-    now_code="$(printf '%s\n' "$dump" | sed -n 's/^ *versionCode=\([0-9]*\).*/\1/p' | sed -n '1p')"
-    if [ -n "$now_code" ] && [ "$now_code" -gt "$code" ] 2>/dev/null; then
-      say "  $serial ($model): a $kind with $now_version (code $now_code), newer than $version: skipped, never a downgrade"
-      continue
-    fi
-    line="$serial ($model, a $kind): $now_version -> $version, from $apk"
-  else
-    line="$serial ($model, a $kind): not installed yet -> $version (a first install), from $apk"
+  done
+  if [ "$planned" = "1" ]; then
+    if [ "$kind" = "watch" ]; then WATCHES=$((WATCHES + 1)); else PHONES=$((PHONES + 1)); fi
   fi
-  if [ "$kind" = "watch" ]; then WATCHES=$((WATCHES + 1)); else PHONES=$((PHONES + 1)); fi
-  PLAN_SERIALS+=("$serial"); PLAN_COPIES+=("$copy"); PLAN_CODES+=("$code"); PLAN_LABELS+=("$serial ($model)"); PLAN_LINES+=("$line")
-  say "  $serial ($model): a $kind"
 done <<EOF
 $device_lines
 EOF
 
-if [ -n "$WATCH_APK" ] && [ "$WATCHES" = "0" ]; then
+if { [ -n "$WATCH_APK" ] || [ -n "$FACE_APK" ]; } && [ "$WATCHES" = "0" ]; then
   say "No watch to install on. On the watch: Settings > Developer options > Wireless debugging. The first time,"
   say "pair it: adb pair <ip>:<pairing port> (and the code it shows); then run this again with --watch <ip>:<port>."
 fi
@@ -327,7 +392,7 @@ if [ -n "$PHONE_APK" ] && [ "$PHONES" = "0" ]; then
   say "No phone to install on: plug it in with USB debugging on, or connect it over Wi-Fi debugging."
 fi
 [ "$PHONES" -le 1 ] || die "$PHONES phones would get the phone build: name the one with -s <serial>"
-[ "$WATCHES" -le 1 ] || die "$WATCHES watches would get the watch build: name the one with -s <serial>"
+[ "$WATCHES" -le 1 ] || die "$WATCHES watches would get the watch builds: name the one with -s <serial>"
 [ "${#PLAN_SERIALS[@]}" -gt 0 ] || die "nothing to install"
 
 say "The plan:"
@@ -352,7 +417,7 @@ while [ "$i" -lt "${#PLAN_SERIALS[@]}" ]; do
   serial="${PLAN_SERIALS[$i]}"
   say "Installing on ${PLAN_LABELS[$i]}…"
   if output="$("$ADB" -s "$serial" install -r "${PLAN_COPIES[$i]}" </dev/null 2>&1)"; then
-    dump="$("$ADB" -s "$serial" shell dumpsys package "$PACKAGE" </dev/null 2>/dev/null | tr -d '\r' || true)"
+    dump="$("$ADB" -s "$serial" shell dumpsys package "${PLAN_PACKAGES[$i]}" </dev/null 2>/dev/null | tr -d '\r' || true)"
     now_code="$(printf '%s\n' "$dump" | sed -n 's/^ *versionCode=\([0-9]*\).*/\1/p' | sed -n '1p')"
     now_version="$(printf '%s\n' "$dump" | sed -n 's/^ *versionName=\([^ ]*\).*/\1/p' | sed -n '1p')"
     if [ "$now_code" = "${PLAN_CODES[$i]}" ]; then

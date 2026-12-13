@@ -65,25 +65,30 @@ starts `df99db49` (CN=Android Debug), the debug fallback happened — stop.
 ## 3a. Install on the phone and the watch
 
 From 14.0 the watch app ships beside the phone app, and both carry the same application id:
-the Data Layer only joins two apps that share it and the release key. An APK on the wrong
+the Data Layer only joins two apps that share it and the release key. The watch face is a
+third APK, with a package of its own: the watch draws it, and it holds no code. An APK on the wrong
 kind of device would replace the app there, so install with the script. Each of its checks
 says yes only for what it recognises, and anything else stops it or skips that device:
 
 - an APK is the watch build only with the watch's launcher and watch feature, the phone build
-  only with the phone's launcher and no watch feature; step 3's check runs on its key, and a
-  debuggable build (the debug variant, even signed with the release key) is refused;
+  only with the phone's launcher and no watch feature, the watch face only with the face's
+  package, no launcher, no code, the watch feature and the face format's property; step 3's
+  check runs on its key, and a debuggable build (the debug variant, even signed with the
+  release key) is refused;
 - a device is a watch only when Android lists the watch feature, a phone only when it is none
   of a watch, a tablet, a TV, a car or a PC; emulators and tablets are skipped, and a device
   that stops answering is skipped with a line saying so;
 - the app already installed must be the same build and carry the same key, and never a newer
-  version; two phones or two watches need `-s <serial>` to name the one;
+  version; two phones or two watches need `-s <serial>` to name the one; a watch gets the
+  watch build, then the face, and a device in doubt (the other build installed there, another
+  key, no answer) gets nothing more;
 - it installs a copy of each APK taken before the checks, asks first (`-y` doesn't), reads
   the version back after each install, and never uninstalls: an install refused for its key
   says so and stops, and nothing after it is installed.
 
 ```bash
-scripts/install-release.sh -n <app-release>.apk <wear-release>.apk    # the plan, nothing installed
-scripts/install-release.sh --watch <ip>:<port> <app-release>.apk <wear-release>.apk
+scripts/install-release.sh -n <app-release>.apk <wear-release>.apk <watchface-release>.apk    # the plan, nothing installed
+scripts/install-release.sh --watch <ip>:<port> <app-release>.apk <wear-release>.apk <watchface-release>.apk
 ```
 
 The watch installs over Wi-Fi debugging (it has no data cable): on the watch, Settings ›
