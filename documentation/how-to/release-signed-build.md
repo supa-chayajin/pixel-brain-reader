@@ -48,10 +48,14 @@ first one caught this way.
 ## 2. Produce the signed APKs
 
 Build them in **Android Studio** (Build → Generate Signed App Bundle / APK → APK →
-release), using `waffle-commons/keystore.jks` — the credentials are remembered by
-Android Studio: once for the `app` module and, from 14.0, once for the `wear` module
-(the watch app). (The Gradle path via `local.properties` signing keys works too,
-but Android Studio is the flow actually used.)
+release), using `waffle-commons/keystore.jks`, once per module: `app` (the phone) and, from
+14.0, `wear` (the watch app) and `watchface` (its face), all three with the same key. The
+wizard offers only the modules of Android Studio's last Gradle sync: after a module is added,
+run File → Sync Project with Gradle Files first (14.0's watch modules were missing from the
+wizard until then). Keep the default destination: each APK lands in `<module>/release/`,
+which git ignores. (The Gradle path via `local.properties` signing keys works too, but Android
+Studio is the flow actually used; without those keys a command-line release build is signed
+with the debug key, which step 3 and the install script refuse.)
 
 ## 3. Verify the signature BEFORE touching the device
 
@@ -87,19 +91,22 @@ says yes only for what it recognises, and anything else stops it or skips that d
   says so and stops, and nothing after it is installed.
 
 ```bash
-scripts/install-release.sh -n <app-release>.apk <wear-release>.apk <watchface-release>.apk    # the plan, nothing installed
-scripts/install-release.sh --watch <ip>:<port> <app-release>.apk <wear-release>.apk <watchface-release>.apk
+scripts/install-release.sh -n app/release/app-release.apk wear/release/wear-release.apk watchface/release/watchface-release.apk    # the plan, nothing installed
+scripts/install-release.sh app/release/app-release.apk wear/release/wear-release.apk watchface/release/watchface-release.apk
 ```
 
-The watch installs over Wi-Fi debugging (it has no data cable): on the watch, Settings ›
-Developer options › Wireless debugging; the first time, pair it with
-`adb pair <ip>:<pairing port>` and the code it shows, then pass the address it lists to `--watch`.
+The script finds the watch among the devices adb lists, over USB or Wi-Fi. When adb doesn't
+list it, use Wi-Fi debugging: on the watch, Settings › Developer options › Wireless debugging;
+the first time, pair it with `adb pair <ip>:<pairing port>` and the code it shows, then pass
+the address it lists with `--watch <ip>:<port>`, which connects to it first.
 
 ## 4. Archive the R8 mapping
 
 Save `app/build/outputs/mapping/release/mapping.txt` (from the SAME build)
 alongside the release — it is the only way to deobfuscate future crash logs
-from `CrashActivity`. Attach it to the GitHub release in step 7.
+from `CrashActivity`. Attach it to the GitHub release in step 7. From 14.0 the watch app has
+its own, `wear/build/outputs/mapping/release/mapping.txt`, attached as `wear-mapping.txt`
+(two assets can't share a name); the face holds no code and has none.
 
 ## 5. One-time signature migration (debug-signed → release-signed install)
 
