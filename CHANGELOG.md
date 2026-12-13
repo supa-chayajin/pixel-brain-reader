@@ -93,7 +93,11 @@ database also moves to v36.
 - The 13.7 watch mood card stays until 14.1, where the watch's own notifications replace it.
 - 13.7.1 is released with this version, without an APK of its own.
 - Checked on a Wear OS 7.1 emulator: the Mood tile and screen, the five complications on the face,
-  its three palettes and ambient mode.
+  its three palettes and ambient mode. Then on the devices: the signed builds on the Fold and the
+  watch (a tap on the watch shows on the phone's Mood tab and comes back on the face; a tap made
+  with the phone's Bluetooth off arrives at its time once it's back), and the debug build on the
+  tablet over 13.7.0 (the database moves in place; a read-only sync brings the watch's check-in to
+  Daily and the Mood tab).
 
 ## [13.7.1] — 2026-12-12
 
