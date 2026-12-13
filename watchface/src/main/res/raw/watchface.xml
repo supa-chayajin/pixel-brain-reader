@@ -1,17 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    The watch face (v14, plan 2026-12-12-14.0: WF; the owner's Q29, Q31, Q36). Watch Face Format 4.
-    The approved previews are documentation/plans/assets/2026-12-12-watch-face-{lime,coral,lavender}.svg,
-    drawn in the same 450-unit space. Angles: 0 = 12 o'clock, clockwise.
+    The watch face (v14, plan 2026-12-12-14.0: WF; the owner's Q29, Q31, Q36, Q40, Q43 to Q46). Watch
+    Face Format 4. The approved previews are documentation/plans/assets/2026-12-12-watch-face-
+    {lime,coral,lavender}.svg and, always-on, 2026-12-12-watch-face-ambient.svg, drawn in the same
+    450-unit space. Angles: 0 = 12 o'clock, clockwise.
 
     The palette (the face editor's Color): one ColorOption per palette (5 colours at most), by role:
-        0 the rings (gauge values, edge values)   1 the values (time, pill, numbers, dots, edge text;
-        2 the icons (icons, the date)                the vitals gradient's end)
-        3 the tracks; at 87 % on black, the tonal shapes (the previews' tonal colour, to one level)
-        4 the vitals gradient's start
-    The shapes are white images tinted by the palette. Ambient: no fills, no tracks, the rest dimmed
-    (the system dims the whole ambient frame too, so the time keeps full alpha and the variants only
-    order the rest: texts and dots 210, the pill, the date and the icons 190, arcs 180, pictures 160).
+        0 the rings (gauge values, edge values); at half strength over the track, the vitals
+          gradient's start (Q45); always-on, the shapes' outlines
+        1 the values (time, numbers, dots, edge text; always-on, the pill's outline)
+        2 the icons (icons, the date)
+        3 the tracks; at 87 % on black, the tonal shapes and the pill (the previews' tonal colour)
+        4 the vitals gradient's end (lime's amber; coral's and lavender's values colour)
+    The shapes are white images tinted by the palette.
+
+    Always-on (Q44: everything as outlines, the data kept): no fills and no tracks; each shape and the
+    pill become a line, the value arcs thin (4) with a small dot, the time a lighter weight; the
+    complications' texts and icons stay. Each part that changes has a twin: the active one goes dark
+    in ambient, the ambient one (alpha 0) lights up only there, since a Variant changes only its
+    parent's own attributes, never a stroke's thickness or a font's weight. Colour goes dark: the
+    pictures and the mood's face, an emoji. The system dims the whole ambient frame itself (to about
+    42 % on the emulator), so always-on keeps the active colours, as the approved look does: only the
+    outlines are toned down (150), and the vitals gradient still starts at half strength.
 
     Text: an auto-sized box fits the font's whole line (about 1.3 em), so each box is 1.5 em tall
     to keep its size. A curved text is centred on its circle (an SVG textPath sits on it), so the
@@ -20,8 +30,10 @@
 
     Slots (the format's maximum, 8): 0 mood (clover), 1 session (squircle), 2 tasks, 3 habits
     (the scallop), 4 vitals, then along the edge 5 steps, 6 battery, 7 the next meeting.
-    Drawing order matters: the scallop's black halo comes after the pill and the edge, so it cuts
-    into both, as in the previews.
+    Nothing touches (Q40, Q46): any two elements stay 12 units apart or more, measured on each one's
+    largest ink (the longest texts, the rings' caps); the pill hugs the time and the habits' scallop
+    sits inside the battery's gauge, without the previews' black halo. No two slots share a tap: the
+    steps' and battery's rings start at radius 183, and the mood and habits ovals stop at 179 and 180.
 -->
 <WatchFace width="450" height="450" clipShape="CIRCLE">
     <Metadata key="CLOCK_TYPE" value="DIGITAL" />
@@ -30,17 +42,19 @@
     <UserConfigurations>
         <ColorConfiguration id="palette" displayName="palette_label" defaultValue="lime">
             <ColorOption id="lime" displayName="palette_lime"
-                colors="#FF7BE36A #FFFF7F5C #FF86E0C8 #FF1F3B1D #FF3E8F3A" />
+                colors="#FF7BE36A #FFFF7F5C #FF86E0C8 #FF1F3B1D #FFFFB347" />
             <ColorOption id="coral" displayName="palette_coral"
-                colors="#FFFF9E8A #FF7FE0D2 #FFFFD3C8 #FF3D1F1A #FF8A3B30" />
+                colors="#FFFF9E8A #FF7FE0D2 #FFFFD3C8 #FF3D1F1A #FF7FE0D2" />
             <ColorOption id="lavender" displayName="palette_lavender"
-                colors="#FFC2ADFF #FFFFC46B #FF9FD8FF #FF2B2446 #FF5B4A9E" />
+                colors="#FFC2ADFF #FFFFC46B #FF9FD8FF #FF2B2446 #FFFFC46B" />
         </ColorConfiguration>
     </UserConfigurations>
 
     <Scene backgroundColor="#FF000000">
 
-        <!-- The tonal shapes behind the mood, the session, the tasks and the vitals. -->
+        <!-- The tonal shapes behind the mood, the session, the tasks, the habits, the vitals and the
+             time. The vitals circle sits 2 units up and left of the tasks circle's mirror, so the
+             meeting's text clears it by 12 (Q46). -->
         <Group name="tonal_shapes" x="0" y="0" width="450" height="450" alpha="221">
             <Variant mode="AMBIENT" target="alpha" value="0" />
             <PartImage name="mood_clover" x="98" y="72" width="92" height="92"
@@ -56,33 +70,81 @@
                     <Fill color="[CONFIGURATION.palette.3]" />
                 </Ellipse>
             </PartDraw>
-            <PartDraw name="vitals_circle" x="221" y="297" width="94" height="94">
+            <PartImage name="habits_scallop" x="278" y="159" width="136" height="136"
+                tintColor="[CONFIGURATION.palette.3]">
+                <Image resource="shape_scallop" />
+            </PartImage>
+            <PartDraw name="vitals_circle" x="219" y="295" width="94" height="94">
                 <Ellipse x="0" y="0" width="94" height="94">
                     <Fill color="[CONFIGURATION.palette.3]" />
                 </Ellipse>
             </PartDraw>
+            <!-- The time's pill, filled like the other shapes (Q43), hugs the digits (Q40). The device
+                 font's digits are tabular, so any time's ink spans x 77 to 245 and y 202 to 251: the
+                 pill is centred on it, 22 units clear at mid-height, 10 at the corners. -->
+            <PartDraw name="time_pill" x="55" y="186" width="212" height="82">
+                <RoundRectangle x="0" y="0" width="212" height="82" cornerRadiusX="41" cornerRadiusY="41">
+                    <Fill color="[CONFIGURATION.palette.3]" />
+                </RoundRectangle>
+            </PartDraw>
         </Group>
 
-        <!-- The time in its outlined pill. -->
-        <PartDraw name="time_pill" x="33" y="183" width="274" height="88">
-            <Variant mode="AMBIENT" target="alpha" value="190" />
-            <RoundRectangle x="3" y="3" width="268" height="82" cornerRadiusX="41" cornerRadiusY="41">
-                <Stroke color="[CONFIGURATION.palette.1]" thickness="5" />
+        <!-- Always-on, the same shapes as lines (Q44): each one's inner edge, so no shape grows. -->
+        <Group name="outlines" x="0" y="0" width="450" height="450" alpha="0">
+            <Variant mode="AMBIENT" target="alpha" value="150" />
+            <PartImage name="mood_clover_outline" x="98" y="72" width="92" height="92"
+                tintColor="[CONFIGURATION.palette.0]">
+                <Image resource="shape_clover_outline" />
+            </PartImage>
+            <PartImage name="session_squircle_outline" x="104" y="292" width="84" height="84"
+                tintColor="[CONFIGURATION.palette.0]">
+                <Image resource="shape_squircle_outline" />
+            </PartImage>
+            <PartDraw name="tasks_circle_outline" x="221" y="57" width="98" height="98">
+                <Ellipse x="1.25" y="1.25" width="95.5" height="95.5">
+                    <Stroke color="[CONFIGURATION.palette.0]" thickness="2.5" />
+                </Ellipse>
+            </PartDraw>
+            <PartImage name="habits_scallop_outline" x="278" y="159" width="136" height="136"
+                tintColor="[CONFIGURATION.palette.0]">
+                <Image resource="shape_scallop_outline" />
+            </PartImage>
+            <PartDraw name="vitals_circle_outline" x="219" y="295" width="94" height="94">
+                <Ellipse x="1.25" y="1.25" width="91.5" height="91.5">
+                    <Stroke color="[CONFIGURATION.palette.0]" thickness="2.5" />
+                </Ellipse>
+            </PartDraw>
+        </Group>
+
+        <!-- Always-on, the pill is a line in the values' colour: only there (Q43). -->
+        <PartDraw name="time_pill_outline" x="52" y="183" width="218" height="88" alpha="0">
+            <Variant mode="AMBIENT" target="alpha" value="255" />
+            <RoundRectangle x="3" y="3" width="212" height="82" cornerRadiusX="41" cornerRadiusY="41">
+                <Stroke color="[CONFIGURATION.palette.1]" thickness="3" />
             </RoundRectangle>
         </PartDraw>
         <DigitalClock x="44" y="186" width="232" height="82">
             <TimeText format="hh:mm" hourFormat="SYNC_TO_DEVICE" align="CENTER"
                 x="0" y="0" width="232" height="82">
+                <Variant mode="AMBIENT" target="alpha" value="0" />
                 <Font family="SYNC_TO_DEVICE" size="66" weight="SEMI_BOLD"
+                    color="[CONFIGURATION.palette.1]" />
+            </TimeText>
+            <!-- Always-on, a lighter weight. -->
+            <TimeText format="hh:mm" hourFormat="SYNC_TO_DEVICE" align="CENTER"
+                x="0" y="0" width="232" height="82" alpha="0">
+                <Variant mode="AMBIENT" target="alpha" value="255" />
+                <Font family="SYNC_TO_DEVICE" size="66" weight="NORMAL"
                     color="[CONFIGURATION.palette.1]" />
             </TimeText>
         </DigitalClock>
 
-        <!-- The date, drawn by the face (Q31), along the lower left edge. -->
+        <!-- The date, drawn by the face (Q31), on the lower left edge: centred at 240 degrees, halfway
+             between the meeting and the steps, 20 units clear of the session's squircle and 32 of the
+             pill (Q46: centred at 222, it touched the squircle). -->
         <PartText name="date" x="0" y="0" width="450" height="450">
-            <Variant mode="AMBIENT" target="alpha" value="190" />
             <TextCircular centerX="225" centerY="225" width="380" height="380"
-                startAngle="240" endAngle="204" direction="COUNTER_CLOCKWISE" align="CENTER">
+                startAngle="258" endAngle="222" direction="COUNTER_CLOCKWISE" align="CENTER">
                 <Font family="SYNC_TO_DEVICE" size="18" weight="EXTRA_BOLD"
                     color="[CONFIGURATION.palette.2]">
                     <Upper>
@@ -100,7 +162,9 @@
             supportedTypes="GOAL_PROGRESS RANGED_VALUE SHORT_TEXT EMPTY">
             <DefaultProviderPolicy defaultSystemProvider="STEP_COUNT"
                 defaultSystemProviderType="SHORT_TEXT" />
-            <BoundingArc centerX="225" centerY="225" width="450" height="450" thickness="48"
+            <!-- Inward to radius 183, the steps icon's inner edge (the runtime clips the drawing to the
+                 arc), so the mood slot's oval, which reaches 179, never shares a tap with it. -->
+            <BoundingArc centerX="225" centerY="225" width="450" height="450" thickness="42"
                 startAngle="276" endAngle="360" />
             <Complication type="GOAL_PROGRESS">
                 <PartDraw name="steps_track" x="0" y="0" width="450" height="450">
@@ -111,7 +175,7 @@
                     </Arc>
                 </PartDraw>
                 <PartDraw name="steps_value" x="0" y="0" width="450" height="450">
-                    <Variant mode="AMBIENT" target="alpha" value="180" />
+                    <Variant mode="AMBIENT" target="alpha" value="0" />
                     <Arc centerX="225" centerY="225" width="424" height="424"
                         startAngle="322" endAngle="322">
                         <Transform target="endAngle"
@@ -119,13 +183,20 @@
                         <Stroke color="[CONFIGURATION.palette.0]" thickness="10" cap="ROUND" />
                     </Arc>
                 </PartDraw>
+                <PartDraw name="steps_value_ambient" alpha="0" x="0" y="0" width="450" height="450">
+                    <Variant mode="AMBIENT" target="alpha" value="255" />
+                    <Arc centerX="225" centerY="225" width="424" height="424"
+                        startAngle="322" endAngle="322">
+                        <Transform target="endAngle"
+                            value="322 + 34 * ([COMPLICATION.GOAL_PROGRESS_TARGET_VALUE] &gt; 0 ? clamp([COMPLICATION.GOAL_PROGRESS_VALUE] / [COMPLICATION.GOAL_PROGRESS_TARGET_VALUE], 0, 1) : 0)" />
+                        <Stroke color="[CONFIGURATION.palette.0]" thickness="4" cap="ROUND" />
+                    </Arc>
+                </PartDraw>
                 <PartImage name="steps_icon" x="30" y="177" width="16" height="16" angle="282"
                     tintColor="[CONFIGURATION.palette.2]">
-                    <Variant mode="AMBIENT" target="alpha" value="190" />
                     <Image resource="[COMPLICATION.MONOCHROMATIC_IMAGE]" />
                 </PartImage>
                 <PartText name="steps_text" x="0" y="0" width="450" height="450">
-                    <Variant mode="AMBIENT" target="alpha" value="210" />
                     <TextCircular centerX="225" centerY="225" width="395" height="395"
                         startAngle="288" endAngle="330" align="START" ellipsis="TRUE">
                         <Font family="SYNC_TO_DEVICE" size="18" weight="EXTRA_BOLD"
@@ -144,7 +215,7 @@
                     </Arc>
                 </PartDraw>
                 <PartDraw name="steps_value" x="0" y="0" width="450" height="450">
-                    <Variant mode="AMBIENT" target="alpha" value="180" />
+                    <Variant mode="AMBIENT" target="alpha" value="0" />
                     <Arc centerX="225" centerY="225" width="424" height="424"
                         startAngle="322" endAngle="322">
                         <Transform target="endAngle"
@@ -152,13 +223,20 @@
                         <Stroke color="[CONFIGURATION.palette.0]" thickness="10" cap="ROUND" />
                     </Arc>
                 </PartDraw>
+                <PartDraw name="steps_value_ambient" alpha="0" x="0" y="0" width="450" height="450">
+                    <Variant mode="AMBIENT" target="alpha" value="255" />
+                    <Arc centerX="225" centerY="225" width="424" height="424"
+                        startAngle="322" endAngle="322">
+                        <Transform target="endAngle"
+                            value="322 + 34 * (([COMPLICATION.RANGED_VALUE_MAX] - [COMPLICATION.RANGED_VALUE_MIN]) &gt; 0 ? clamp(([COMPLICATION.RANGED_VALUE_VALUE] - [COMPLICATION.RANGED_VALUE_MIN]) / ([COMPLICATION.RANGED_VALUE_MAX] - [COMPLICATION.RANGED_VALUE_MIN]), 0, 1) : 0)" />
+                        <Stroke color="[CONFIGURATION.palette.0]" thickness="4" cap="ROUND" />
+                    </Arc>
+                </PartDraw>
                 <PartImage name="steps_icon" x="30" y="177" width="16" height="16" angle="282"
                     tintColor="[CONFIGURATION.palette.2]">
-                    <Variant mode="AMBIENT" target="alpha" value="190" />
                     <Image resource="[COMPLICATION.MONOCHROMATIC_IMAGE]" />
                 </PartImage>
                 <PartText name="steps_text" x="0" y="0" width="450" height="450">
-                    <Variant mode="AMBIENT" target="alpha" value="210" />
                     <TextCircular centerX="225" centerY="225" width="395" height="395"
                         startAngle="288" endAngle="330" align="START" ellipsis="TRUE">
                         <Font family="SYNC_TO_DEVICE" size="18" weight="EXTRA_BOLD"
@@ -178,11 +256,9 @@
                 </PartDraw>
                 <PartImage name="steps_icon" x="30" y="177" width="16" height="16" angle="282"
                     tintColor="[CONFIGURATION.palette.2]">
-                    <Variant mode="AMBIENT" target="alpha" value="190" />
                     <Image resource="[COMPLICATION.MONOCHROMATIC_IMAGE]" />
                 </PartImage>
                 <PartText name="steps_text" x="0" y="0" width="450" height="450">
-                    <Variant mode="AMBIENT" target="alpha" value="210" />
                     <TextCircular centerX="225" centerY="225" width="395" height="395"
                         startAngle="288" endAngle="330" align="START" ellipsis="TRUE">
                         <Font family="SYNC_TO_DEVICE" size="18" weight="EXTRA_BOLD"
@@ -201,9 +277,9 @@
             supportedTypes="RANGED_VALUE GOAL_PROGRESS SHORT_TEXT EMPTY">
             <DefaultProviderPolicy defaultSystemProvider="WATCH_BATTERY"
                 defaultSystemProviderType="RANGED_VALUE" />
-            <!-- The runtime clips the slot's drawing to this arc, so it spans the whole gauge; past 70°
-                 it meets the habits slot's oval, where a tap may go to either slot. -->
-            <BoundingArc centerX="225" centerY="225" width="450" height="450" thickness="48"
+            <!-- The runtime clips the slot's drawing to this arc, so it spans the whole gauge, and inward
+                 to radius 183, the battery icon's inner edge; the habits slot's oval stops at 180. -->
+            <BoundingArc centerX="225" centerY="225" width="450" height="450" thickness="42"
                 startAngle="4" endAngle="126" />
             <Complication type="RANGED_VALUE">
                 <PartDraw name="battery_track" x="0" y="0" width="450" height="450">
@@ -214,7 +290,7 @@
                     </Arc>
                 </PartDraw>
                 <PartDraw name="battery_value" x="0" y="0" width="450" height="450">
-                    <Variant mode="AMBIENT" target="alpha" value="180" />
+                    <Variant mode="AMBIENT" target="alpha" value="0" />
                     <Arc centerX="225" centerY="225" width="424" height="424"
                         startAngle="30" endAngle="30">
                         <Transform target="endAngle"
@@ -222,13 +298,20 @@
                         <Stroke color="[CONFIGURATION.palette.0]" thickness="10" cap="ROUND" />
                     </Arc>
                 </PartDraw>
+                <PartDraw name="battery_value_ambient" alpha="0" x="0" y="0" width="450" height="450">
+                    <Variant mode="AMBIENT" target="alpha" value="255" />
+                    <Arc centerX="225" centerY="225" width="424" height="424"
+                        startAngle="30" endAngle="30">
+                        <Transform target="endAngle"
+                            value="30 + 92 * (([COMPLICATION.RANGED_VALUE_MAX] - [COMPLICATION.RANGED_VALUE_MIN]) &gt; 0 ? clamp(([COMPLICATION.RANGED_VALUE_VALUE] - [COMPLICATION.RANGED_VALUE_MIN]) / ([COMPLICATION.RANGED_VALUE_MAX] - [COMPLICATION.RANGED_VALUE_MIN]), 0, 1) : 0)" />
+                        <Stroke color="[CONFIGURATION.palette.0]" thickness="4" cap="ROUND" />
+                    </Arc>
+                </PartDraw>
                 <PartImage name="battery_icon" x="247" y="28" width="16" height="16" angle="9"
                     tintColor="[CONFIGURATION.palette.2]">
-                    <Variant mode="AMBIENT" target="alpha" value="190" />
                     <Image resource="[COMPLICATION.MONOCHROMATIC_IMAGE]" />
                 </PartImage>
                 <PartText name="battery_text" x="0" y="0" width="450" height="450">
-                    <Variant mode="AMBIENT" target="alpha" value="210" />
                     <TextCircular centerX="225" centerY="225" width="395" height="395"
                         startAngle="15" endAngle="70" align="START" ellipsis="TRUE">
                         <Font family="SYNC_TO_DEVICE" size="18" weight="EXTRA_BOLD"
@@ -247,7 +330,7 @@
                     </Arc>
                 </PartDraw>
                 <PartDraw name="battery_value" x="0" y="0" width="450" height="450">
-                    <Variant mode="AMBIENT" target="alpha" value="180" />
+                    <Variant mode="AMBIENT" target="alpha" value="0" />
                     <Arc centerX="225" centerY="225" width="424" height="424"
                         startAngle="30" endAngle="30">
                         <Transform target="endAngle"
@@ -255,13 +338,20 @@
                         <Stroke color="[CONFIGURATION.palette.0]" thickness="10" cap="ROUND" />
                     </Arc>
                 </PartDraw>
+                <PartDraw name="battery_value_ambient" alpha="0" x="0" y="0" width="450" height="450">
+                    <Variant mode="AMBIENT" target="alpha" value="255" />
+                    <Arc centerX="225" centerY="225" width="424" height="424"
+                        startAngle="30" endAngle="30">
+                        <Transform target="endAngle"
+                            value="30 + 92 * ([COMPLICATION.GOAL_PROGRESS_TARGET_VALUE] &gt; 0 ? clamp([COMPLICATION.GOAL_PROGRESS_VALUE] / [COMPLICATION.GOAL_PROGRESS_TARGET_VALUE], 0, 1) : 0)" />
+                        <Stroke color="[CONFIGURATION.palette.0]" thickness="4" cap="ROUND" />
+                    </Arc>
+                </PartDraw>
                 <PartImage name="battery_icon" x="247" y="28" width="16" height="16" angle="9"
                     tintColor="[CONFIGURATION.palette.2]">
-                    <Variant mode="AMBIENT" target="alpha" value="190" />
                     <Image resource="[COMPLICATION.MONOCHROMATIC_IMAGE]" />
                 </PartImage>
                 <PartText name="battery_text" x="0" y="0" width="450" height="450">
-                    <Variant mode="AMBIENT" target="alpha" value="210" />
                     <TextCircular centerX="225" centerY="225" width="395" height="395"
                         startAngle="15" endAngle="70" align="START" ellipsis="TRUE">
                         <Font family="SYNC_TO_DEVICE" size="18" weight="EXTRA_BOLD"
@@ -281,11 +371,9 @@
                 </PartDraw>
                 <PartImage name="battery_icon" x="247" y="28" width="16" height="16" angle="9"
                     tintColor="[CONFIGURATION.palette.2]">
-                    <Variant mode="AMBIENT" target="alpha" value="190" />
                     <Image resource="[COMPLICATION.MONOCHROMATIC_IMAGE]" />
                 </PartImage>
                 <PartText name="battery_text" x="0" y="0" width="450" height="450">
-                    <Variant mode="AMBIENT" target="alpha" value="210" />
                     <TextCircular centerX="225" centerY="225" width="395" height="395"
                         startAngle="15" endAngle="70" align="START" ellipsis="TRUE">
                         <Font family="SYNC_TO_DEVICE" size="18" weight="EXTRA_BOLD"
@@ -317,7 +405,6 @@
                     </Arc>
                 </PartDraw>
                 <PartText name="meeting_text" x="0" y="0" width="450" height="450">
-                    <Variant mode="AMBIENT" target="alpha" value="210" />
                     <TextCircular centerX="225" centerY="225" width="380" height="380"
                         startAngle="197" endAngle="139" direction="COUNTER_CLOCKWISE"
                         align="CENTER" ellipsis="TRUE">
@@ -337,7 +424,6 @@
                     </Arc>
                 </PartDraw>
                 <PartText name="meeting_text" x="0" y="0" width="450" height="450">
-                    <Variant mode="AMBIENT" target="alpha" value="210" />
                     <TextCircular centerX="225" centerY="225" width="380" height="380"
                         startAngle="197" endAngle="139" direction="COUNTER_CLOCKWISE"
                         align="CENTER" ellipsis="TRUE">
@@ -351,17 +437,8 @@
             <Complication type="EMPTY" />
         </ComplicationSlot>
 
-        <!-- The habits' scallop: its black halo first (it cuts into the pill and the edge), then the shape. -->
-        <PartImage name="habits_halo" x="287" y="150" width="154" height="154" tintColor="#FF000000">
-            <Image resource="shape_scallop" />
-        </PartImage>
-        <PartImage name="habits_scallop" x="296" y="159" width="136" height="136" alpha="221"
-            tintColor="[CONFIGURATION.palette.3]">
-            <Variant mode="AMBIENT" target="alpha" value="0" />
-            <Image resource="shape_scallop" />
-        </PartImage>
-
-        <!-- Big 1, mood on the clover (slot 0): the app's last check-in, its face then its time. -->
+        <!-- Big 1, mood on the clover (slot 0): the app's last check-in, its face then its time.
+             Always-on, the face and its time go dark: the face is an emoji, in colour (Q44). -->
         <ComplicationSlot slotId="0" name="mood" displayName="slot_mood"
             x="99" y="73" width="90" height="90"
             supportedTypes="SHORT_TEXT MONOCHROMATIC_IMAGE SMALL_IMAGE EMPTY">
@@ -372,11 +449,10 @@
             <Complication type="SHORT_TEXT">
                 <PartImage name="mood_icon" x="37" y="8" width="16" height="16"
                     tintColor="[CONFIGURATION.palette.2]">
-                    <Variant mode="AMBIENT" target="alpha" value="190" />
                     <Image resource="[COMPLICATION.MONOCHROMATIC_IMAGE]" />
                 </PartImage>
                 <PartText name="mood_text" x="5" y="18" width="80" height="54">
-                    <Variant mode="AMBIENT" target="alpha" value="190" />
+                    <Variant mode="AMBIENT" target="alpha" value="0" />
                     <Text align="CENTER" ellipsis="TRUE" isAutoSize="TRUE">
                         <Font family="SYNC_TO_DEVICE" size="36" weight="EXTRA_BOLD"
                             color="[CONFIGURATION.palette.1]">
@@ -385,7 +461,7 @@
                     </Text>
                 </PartText>
                 <PartText name="mood_title" x="15" y="62" width="60" height="20">
-                    <Variant mode="AMBIENT" target="alpha" value="190" />
+                    <Variant mode="AMBIENT" target="alpha" value="0" />
                     <Text align="CENTER" ellipsis="TRUE">
                         <Font family="SYNC_TO_DEVICE" size="13" weight="EXTRA_BOLD"
                             color="[CONFIGURATION.palette.2]">
@@ -397,7 +473,6 @@
             <Complication type="MONOCHROMATIC_IMAGE">
                 <PartImage name="mood_image" x="25" y="25" width="40" height="40"
                     tintColor="[CONFIGURATION.palette.2]">
-                    <Variant mode="AMBIENT" target="alpha" value="190" />
                     <Image resource="[COMPLICATION.MONOCHROMATIC_IMAGE]" />
                 </PartImage>
             </Complication>
@@ -420,11 +495,9 @@
             <Complication type="SHORT_TEXT">
                 <PartImage name="session_icon" x="30" y="9" width="22" height="22"
                     tintColor="[CONFIGURATION.palette.2]">
-                    <Variant mode="AMBIENT" target="alpha" value="190" />
                     <Image resource="[COMPLICATION.MONOCHROMATIC_IMAGE]" />
                 </PartImage>
                 <PartText name="session_text" x="6" y="30" width="70" height="32">
-                    <Variant mode="AMBIENT" target="alpha" value="210" />
                     <Text align="CENTER" ellipsis="TRUE" isAutoSize="TRUE">
                         <Font family="SYNC_TO_DEVICE" size="21" weight="EXTRA_BOLD"
                             color="[CONFIGURATION.palette.1]">
@@ -433,7 +506,6 @@
                     </Text>
                 </PartText>
                 <PartText name="session_title" x="11" y="57" width="60" height="18">
-                    <Variant mode="AMBIENT" target="alpha" value="190" />
                     <Text align="CENTER" ellipsis="TRUE">
                         <Font family="SYNC_TO_DEVICE" size="11" weight="EXTRA_BOLD"
                             color="[CONFIGURATION.palette.2]">
@@ -445,7 +517,6 @@
             <Complication type="MONOCHROMATIC_IMAGE">
                 <PartImage name="session_image" x="26" y="26" width="30" height="30"
                     tintColor="[CONFIGURATION.palette.2]">
-                    <Variant mode="AMBIENT" target="alpha" value="190" />
                     <Image resource="[COMPLICATION.MONOCHROMATIC_IMAGE]" />
                 </PartImage>
             </Complication>
@@ -475,15 +546,23 @@
                     </Arc>
                 </PartDraw>
                 <PartDraw name="tasks_value" x="0" y="0" width="98" height="98">
-                    <Variant mode="AMBIENT" target="alpha" value="180" />
+                    <Variant mode="AMBIENT" target="alpha" value="0" />
                     <Arc centerX="49" centerY="49" width="78" height="78" startAngle="-135" endAngle="-135">
                         <Transform target="endAngle"
                             value="-135 + 270 * (([COMPLICATION.RANGED_VALUE_MAX] - [COMPLICATION.RANGED_VALUE_MIN]) &gt; 0 ? clamp(([COMPLICATION.RANGED_VALUE_VALUE] - [COMPLICATION.RANGED_VALUE_MIN]) / ([COMPLICATION.RANGED_VALUE_MAX] - [COMPLICATION.RANGED_VALUE_MIN]), 0, 1) : 0)" />
                         <Stroke color="[CONFIGURATION.palette.0]" thickness="9" cap="ROUND" />
                     </Arc>
                 </PartDraw>
+                <PartDraw name="tasks_value_ambient" alpha="0" x="0" y="0" width="98" height="98">
+                    <Variant mode="AMBIENT" target="alpha" value="255" />
+                    <Arc centerX="49" centerY="49" width="78" height="78" startAngle="-135" endAngle="-135">
+                        <Transform target="endAngle"
+                            value="-135 + 270 * (([COMPLICATION.RANGED_VALUE_MAX] - [COMPLICATION.RANGED_VALUE_MIN]) &gt; 0 ? clamp(([COMPLICATION.RANGED_VALUE_VALUE] - [COMPLICATION.RANGED_VALUE_MIN]) / ([COMPLICATION.RANGED_VALUE_MAX] - [COMPLICATION.RANGED_VALUE_MIN]), 0, 1) : 0)" />
+                        <Stroke color="[CONFIGURATION.palette.0]" thickness="4" cap="ROUND" />
+                    </Arc>
+                </PartDraw>
                 <PartDraw name="tasks_dot" x="0" y="0" width="98" height="98" pivotX="0.5" pivotY="0.5">
-                    <Variant mode="AMBIENT" target="alpha" value="210" />
+                    <Variant mode="AMBIENT" target="alpha" value="0" />
                     <Transform target="angle"
                         value="-135 + 270 * (([COMPLICATION.RANGED_VALUE_MAX] - [COMPLICATION.RANGED_VALUE_MIN]) &gt; 0 ? clamp(([COMPLICATION.RANGED_VALUE_VALUE] - [COMPLICATION.RANGED_VALUE_MIN]) / ([COMPLICATION.RANGED_VALUE_MAX] - [COMPLICATION.RANGED_VALUE_MIN]), 0, 1) : 0)" />
                     <Ellipse x="40.4" y="1.4" width="17.2" height="17.2">
@@ -493,8 +572,15 @@
                         <Fill color="[CONFIGURATION.palette.1]" />
                     </Ellipse>
                 </PartDraw>
+                <PartDraw name="tasks_dot_ambient" alpha="0" x="0" y="0" width="98" height="98" pivotX="0.5" pivotY="0.5">
+                    <Variant mode="AMBIENT" target="alpha" value="255" />
+                    <Transform target="angle"
+                        value="-135 + 270 * (([COMPLICATION.RANGED_VALUE_MAX] - [COMPLICATION.RANGED_VALUE_MIN]) &gt; 0 ? clamp(([COMPLICATION.RANGED_VALUE_VALUE] - [COMPLICATION.RANGED_VALUE_MIN]) / ([COMPLICATION.RANGED_VALUE_MAX] - [COMPLICATION.RANGED_VALUE_MIN]), 0, 1) : 0)" />
+                    <Ellipse x="45.5" y="6.5" width="7" height="7">
+                        <Fill color="[CONFIGURATION.palette.1]" />
+                    </Ellipse>
+                </PartDraw>
                 <PartText name="tasks_text" x="19" y="31" width="60" height="36">
-                    <Variant mode="AMBIENT" target="alpha" value="210" />
                     <Text align="CENTER" ellipsis="TRUE" isAutoSize="TRUE">
                         <Font family="SYNC_TO_DEVICE" size="23" weight="EXTRA_BOLD"
                             color="[CONFIGURATION.palette.1]">
@@ -504,7 +590,6 @@
                 </PartText>
                 <PartImage name="tasks_icon" x="40" y="75" width="18" height="18"
                     tintColor="[CONFIGURATION.palette.2]">
-                    <Variant mode="AMBIENT" target="alpha" value="190" />
                     <Image resource="[COMPLICATION.MONOCHROMATIC_IMAGE]" />
                 </PartImage>
             </Complication>
@@ -516,15 +601,23 @@
                     </Arc>
                 </PartDraw>
                 <PartDraw name="tasks_value" x="0" y="0" width="98" height="98">
-                    <Variant mode="AMBIENT" target="alpha" value="180" />
+                    <Variant mode="AMBIENT" target="alpha" value="0" />
                     <Arc centerX="49" centerY="49" width="78" height="78" startAngle="-135" endAngle="-135">
                         <Transform target="endAngle"
                             value="-135 + 270 * ([COMPLICATION.GOAL_PROGRESS_TARGET_VALUE] &gt; 0 ? clamp([COMPLICATION.GOAL_PROGRESS_VALUE] / [COMPLICATION.GOAL_PROGRESS_TARGET_VALUE], 0, 1) : 0)" />
                         <Stroke color="[CONFIGURATION.palette.0]" thickness="9" cap="ROUND" />
                     </Arc>
                 </PartDraw>
+                <PartDraw name="tasks_value_ambient" alpha="0" x="0" y="0" width="98" height="98">
+                    <Variant mode="AMBIENT" target="alpha" value="255" />
+                    <Arc centerX="49" centerY="49" width="78" height="78" startAngle="-135" endAngle="-135">
+                        <Transform target="endAngle"
+                            value="-135 + 270 * ([COMPLICATION.GOAL_PROGRESS_TARGET_VALUE] &gt; 0 ? clamp([COMPLICATION.GOAL_PROGRESS_VALUE] / [COMPLICATION.GOAL_PROGRESS_TARGET_VALUE], 0, 1) : 0)" />
+                        <Stroke color="[CONFIGURATION.palette.0]" thickness="4" cap="ROUND" />
+                    </Arc>
+                </PartDraw>
                 <PartDraw name="tasks_dot" x="0" y="0" width="98" height="98" pivotX="0.5" pivotY="0.5">
-                    <Variant mode="AMBIENT" target="alpha" value="210" />
+                    <Variant mode="AMBIENT" target="alpha" value="0" />
                     <Transform target="angle"
                         value="-135 + 270 * ([COMPLICATION.GOAL_PROGRESS_TARGET_VALUE] &gt; 0 ? clamp([COMPLICATION.GOAL_PROGRESS_VALUE] / [COMPLICATION.GOAL_PROGRESS_TARGET_VALUE], 0, 1) : 0)" />
                     <Ellipse x="40.4" y="1.4" width="17.2" height="17.2">
@@ -534,8 +627,15 @@
                         <Fill color="[CONFIGURATION.palette.1]" />
                     </Ellipse>
                 </PartDraw>
+                <PartDraw name="tasks_dot_ambient" alpha="0" x="0" y="0" width="98" height="98" pivotX="0.5" pivotY="0.5">
+                    <Variant mode="AMBIENT" target="alpha" value="255" />
+                    <Transform target="angle"
+                        value="-135 + 270 * ([COMPLICATION.GOAL_PROGRESS_TARGET_VALUE] &gt; 0 ? clamp([COMPLICATION.GOAL_PROGRESS_VALUE] / [COMPLICATION.GOAL_PROGRESS_TARGET_VALUE], 0, 1) : 0)" />
+                    <Ellipse x="45.5" y="6.5" width="7" height="7">
+                        <Fill color="[CONFIGURATION.palette.1]" />
+                    </Ellipse>
+                </PartDraw>
                 <PartText name="tasks_text" x="19" y="31" width="60" height="36">
-                    <Variant mode="AMBIENT" target="alpha" value="210" />
                     <Text align="CENTER" ellipsis="TRUE" isAutoSize="TRUE">
                         <Font family="SYNC_TO_DEVICE" size="23" weight="EXTRA_BOLD"
                             color="[CONFIGURATION.palette.1]">
@@ -545,13 +645,11 @@
                 </PartText>
                 <PartImage name="tasks_icon" x="40" y="75" width="18" height="18"
                     tintColor="[CONFIGURATION.palette.2]">
-                    <Variant mode="AMBIENT" target="alpha" value="190" />
                     <Image resource="[COMPLICATION.MONOCHROMATIC_IMAGE]" />
                 </PartImage>
             </Complication>
             <Complication type="SHORT_TEXT">
                 <PartText name="tasks_title" x="19" y="16" width="60" height="18">
-                    <Variant mode="AMBIENT" target="alpha" value="190" />
                     <Text align="CENTER" ellipsis="TRUE">
                         <Font family="SYNC_TO_DEVICE" size="12" weight="EXTRA_BOLD"
                             color="[CONFIGURATION.palette.2]">
@@ -560,7 +658,6 @@
                     </Text>
                 </PartText>
                 <PartText name="tasks_text" x="19" y="31" width="60" height="36">
-                    <Variant mode="AMBIENT" target="alpha" value="210" />
                     <Text align="CENTER" ellipsis="TRUE" isAutoSize="TRUE">
                         <Font family="SYNC_TO_DEVICE" size="23" weight="EXTRA_BOLD"
                             color="[CONFIGURATION.palette.1]">
@@ -570,14 +667,12 @@
                 </PartText>
                 <PartImage name="tasks_icon" x="40" y="75" width="18" height="18"
                     tintColor="[CONFIGURATION.palette.2]">
-                    <Variant mode="AMBIENT" target="alpha" value="190" />
                     <Image resource="[COMPLICATION.MONOCHROMATIC_IMAGE]" />
                 </PartImage>
             </Complication>
             <Complication type="MONOCHROMATIC_IMAGE">
                 <PartImage name="tasks_image" x="31" y="31" width="36" height="36"
                     tintColor="[CONFIGURATION.palette.2]">
-                    <Variant mode="AMBIENT" target="alpha" value="190" />
                     <Image resource="[COMPLICATION.MONOCHROMATIC_IMAGE]" />
                 </PartImage>
             </Complication>
@@ -592,12 +687,14 @@
 
         <!-- Big 4, habits on the scallop (slot 3): the app's done of today's, "4/5". -->
         <ComplicationSlot slotId="3" name="habits" displayName="slot_habits"
-            x="296" y="159" width="136" height="136"
+            x="278" y="159" width="136" height="136"
             supportedTypes="RANGED_VALUE GOAL_PROGRESS SHORT_TEXT MONOCHROMATIC_IMAGE SMALL_IMAGE EMPTY">
             <DefaultProviderPolicy defaultSystemProvider="EMPTY" defaultSystemProviderType="EMPTY"
                 primaryProvider="cloud.wafflecommons.pixelbrainreader/cloud.wafflecommons.pixelbrainreader.wear.complication.HabitsComplicationService"
                 primaryProviderType="RANGED_VALUE" />
-            <BoundingOval x="0" y="0" width="136" height="136" />
+            <!-- The tap area holds the ring and its dot's black halo (58 units from the centre); the
+                 runtime clips the drawing to it too. -->
+            <BoundingOval x="9" y="9" width="118" height="118" />
             <Complication type="RANGED_VALUE">
                 <PartDraw name="habits_track" x="0" y="0" width="136" height="136">
                     <Variant mode="AMBIENT" target="alpha" value="0" />
@@ -606,15 +703,23 @@
                     </Arc>
                 </PartDraw>
                 <PartDraw name="habits_value" x="0" y="0" width="136" height="136">
-                    <Variant mode="AMBIENT" target="alpha" value="180" />
+                    <Variant mode="AMBIENT" target="alpha" value="0" />
                     <Arc centerX="68" centerY="68" width="94" height="94" startAngle="-135" endAngle="-135">
                         <Transform target="endAngle"
                             value="-135 + 270 * (([COMPLICATION.RANGED_VALUE_MAX] - [COMPLICATION.RANGED_VALUE_MIN]) &gt; 0 ? clamp(([COMPLICATION.RANGED_VALUE_VALUE] - [COMPLICATION.RANGED_VALUE_MIN]) / ([COMPLICATION.RANGED_VALUE_MAX] - [COMPLICATION.RANGED_VALUE_MIN]), 0, 1) : 0)" />
                         <Stroke color="[CONFIGURATION.palette.0]" thickness="13" cap="ROUND" />
                     </Arc>
                 </PartDraw>
+                <PartDraw name="habits_value_ambient" alpha="0" x="0" y="0" width="136" height="136">
+                    <Variant mode="AMBIENT" target="alpha" value="255" />
+                    <Arc centerX="68" centerY="68" width="94" height="94" startAngle="-135" endAngle="-135">
+                        <Transform target="endAngle"
+                            value="-135 + 270 * (([COMPLICATION.RANGED_VALUE_MAX] - [COMPLICATION.RANGED_VALUE_MIN]) &gt; 0 ? clamp(([COMPLICATION.RANGED_VALUE_VALUE] - [COMPLICATION.RANGED_VALUE_MIN]) / ([COMPLICATION.RANGED_VALUE_MAX] - [COMPLICATION.RANGED_VALUE_MIN]), 0, 1) : 0)" />
+                        <Stroke color="[CONFIGURATION.palette.0]" thickness="4" cap="ROUND" />
+                    </Arc>
+                </PartDraw>
                 <PartDraw name="habits_dot" x="0" y="0" width="136" height="136" pivotX="0.5" pivotY="0.5">
-                    <Variant mode="AMBIENT" target="alpha" value="210" />
+                    <Variant mode="AMBIENT" target="alpha" value="0" />
                     <Transform target="angle"
                         value="-135 + 270 * (([COMPLICATION.RANGED_VALUE_MAX] - [COMPLICATION.RANGED_VALUE_MIN]) &gt; 0 ? clamp(([COMPLICATION.RANGED_VALUE_VALUE] - [COMPLICATION.RANGED_VALUE_MIN]) / ([COMPLICATION.RANGED_VALUE_MAX] - [COMPLICATION.RANGED_VALUE_MIN]), 0, 1) : 0)" />
                     <Ellipse x="56.9" y="9.9" width="22.2" height="22.2">
@@ -624,8 +729,15 @@
                         <Fill color="[CONFIGURATION.palette.1]" />
                     </Ellipse>
                 </PartDraw>
+                <PartDraw name="habits_dot_ambient" alpha="0" x="0" y="0" width="136" height="136" pivotX="0.5" pivotY="0.5">
+                    <Variant mode="AMBIENT" target="alpha" value="255" />
+                    <Transform target="angle"
+                        value="-135 + 270 * (([COMPLICATION.RANGED_VALUE_MAX] - [COMPLICATION.RANGED_VALUE_MIN]) &gt; 0 ? clamp(([COMPLICATION.RANGED_VALUE_VALUE] - [COMPLICATION.RANGED_VALUE_MIN]) / ([COMPLICATION.RANGED_VALUE_MAX] - [COMPLICATION.RANGED_VALUE_MIN]), 0, 1) : 0)" />
+                    <Ellipse x="64" y="17" width="8" height="8">
+                        <Fill color="[CONFIGURATION.palette.1]" />
+                    </Ellipse>
+                </PartDraw>
                 <PartText name="habits_text" x="35" y="43" width="66" height="50">
-                    <Variant mode="AMBIENT" target="alpha" value="210" />
                     <Text align="CENTER" ellipsis="TRUE" isAutoSize="TRUE">
                         <Font family="SYNC_TO_DEVICE" size="33" weight="EXTRA_BOLD"
                             color="[CONFIGURATION.palette.1]">
@@ -635,7 +747,6 @@
                 </PartText>
                 <PartImage name="habits_icon" x="57" y="99" width="22" height="22"
                     tintColor="[CONFIGURATION.palette.2]">
-                    <Variant mode="AMBIENT" target="alpha" value="190" />
                     <Image resource="[COMPLICATION.MONOCHROMATIC_IMAGE]" />
                 </PartImage>
             </Complication>
@@ -647,15 +758,23 @@
                     </Arc>
                 </PartDraw>
                 <PartDraw name="habits_value" x="0" y="0" width="136" height="136">
-                    <Variant mode="AMBIENT" target="alpha" value="180" />
+                    <Variant mode="AMBIENT" target="alpha" value="0" />
                     <Arc centerX="68" centerY="68" width="94" height="94" startAngle="-135" endAngle="-135">
                         <Transform target="endAngle"
                             value="-135 + 270 * ([COMPLICATION.GOAL_PROGRESS_TARGET_VALUE] &gt; 0 ? clamp([COMPLICATION.GOAL_PROGRESS_VALUE] / [COMPLICATION.GOAL_PROGRESS_TARGET_VALUE], 0, 1) : 0)" />
                         <Stroke color="[CONFIGURATION.palette.0]" thickness="13" cap="ROUND" />
                     </Arc>
                 </PartDraw>
+                <PartDraw name="habits_value_ambient" alpha="0" x="0" y="0" width="136" height="136">
+                    <Variant mode="AMBIENT" target="alpha" value="255" />
+                    <Arc centerX="68" centerY="68" width="94" height="94" startAngle="-135" endAngle="-135">
+                        <Transform target="endAngle"
+                            value="-135 + 270 * ([COMPLICATION.GOAL_PROGRESS_TARGET_VALUE] &gt; 0 ? clamp([COMPLICATION.GOAL_PROGRESS_VALUE] / [COMPLICATION.GOAL_PROGRESS_TARGET_VALUE], 0, 1) : 0)" />
+                        <Stroke color="[CONFIGURATION.palette.0]" thickness="4" cap="ROUND" />
+                    </Arc>
+                </PartDraw>
                 <PartDraw name="habits_dot" x="0" y="0" width="136" height="136" pivotX="0.5" pivotY="0.5">
-                    <Variant mode="AMBIENT" target="alpha" value="210" />
+                    <Variant mode="AMBIENT" target="alpha" value="0" />
                     <Transform target="angle"
                         value="-135 + 270 * ([COMPLICATION.GOAL_PROGRESS_TARGET_VALUE] &gt; 0 ? clamp([COMPLICATION.GOAL_PROGRESS_VALUE] / [COMPLICATION.GOAL_PROGRESS_TARGET_VALUE], 0, 1) : 0)" />
                     <Ellipse x="56.9" y="9.9" width="22.2" height="22.2">
@@ -665,8 +784,15 @@
                         <Fill color="[CONFIGURATION.palette.1]" />
                     </Ellipse>
                 </PartDraw>
+                <PartDraw name="habits_dot_ambient" alpha="0" x="0" y="0" width="136" height="136" pivotX="0.5" pivotY="0.5">
+                    <Variant mode="AMBIENT" target="alpha" value="255" />
+                    <Transform target="angle"
+                        value="-135 + 270 * ([COMPLICATION.GOAL_PROGRESS_TARGET_VALUE] &gt; 0 ? clamp([COMPLICATION.GOAL_PROGRESS_VALUE] / [COMPLICATION.GOAL_PROGRESS_TARGET_VALUE], 0, 1) : 0)" />
+                    <Ellipse x="64" y="17" width="8" height="8">
+                        <Fill color="[CONFIGURATION.palette.1]" />
+                    </Ellipse>
+                </PartDraw>
                 <PartText name="habits_text" x="35" y="43" width="66" height="50">
-                    <Variant mode="AMBIENT" target="alpha" value="210" />
                     <Text align="CENTER" ellipsis="TRUE" isAutoSize="TRUE">
                         <Font family="SYNC_TO_DEVICE" size="33" weight="EXTRA_BOLD"
                             color="[CONFIGURATION.palette.1]">
@@ -676,13 +802,11 @@
                 </PartText>
                 <PartImage name="habits_icon" x="57" y="99" width="22" height="22"
                     tintColor="[CONFIGURATION.palette.2]">
-                    <Variant mode="AMBIENT" target="alpha" value="190" />
                     <Image resource="[COMPLICATION.MONOCHROMATIC_IMAGE]" />
                 </PartImage>
             </Complication>
             <Complication type="SHORT_TEXT">
                 <PartText name="habits_title" x="35" y="27" width="66" height="22">
-                    <Variant mode="AMBIENT" target="alpha" value="190" />
                     <Text align="CENTER" ellipsis="TRUE">
                         <Font family="SYNC_TO_DEVICE" size="14" weight="EXTRA_BOLD"
                             color="[CONFIGURATION.palette.2]">
@@ -691,7 +815,6 @@
                     </Text>
                 </PartText>
                 <PartText name="habits_text" x="35" y="43" width="66" height="50">
-                    <Variant mode="AMBIENT" target="alpha" value="210" />
                     <Text align="CENTER" ellipsis="TRUE" isAutoSize="TRUE">
                         <Font family="SYNC_TO_DEVICE" size="33" weight="EXTRA_BOLD"
                             color="[CONFIGURATION.palette.1]">
@@ -701,14 +824,12 @@
                 </PartText>
                 <PartImage name="habits_icon" x="57" y="99" width="22" height="22"
                     tintColor="[CONFIGURATION.palette.2]">
-                    <Variant mode="AMBIENT" target="alpha" value="190" />
                     <Image resource="[COMPLICATION.MONOCHROMATIC_IMAGE]" />
                 </PartImage>
             </Complication>
             <Complication type="MONOCHROMATIC_IMAGE">
                 <PartImage name="habits_image" x="46" y="46" width="44" height="44"
                     tintColor="[CONFIGURATION.palette.2]">
-                    <Variant mode="AMBIENT" target="alpha" value="190" />
                     <Image resource="[COMPLICATION.MONOCHROMATIC_IMAGE]" />
                 </PartImage>
             </Complication>
@@ -721,9 +842,9 @@
             <Complication type="EMPTY" />
         </ComplicationSlot>
 
-        <!-- Big 5, vitals (slot 4): the app's sleep, minutes of 480, "7h12"; the ring a gradient. -->
+        <!-- Big 5, vitals (slot 4): the app's sleep, minutes of 480, "7h12"; the ring a gradient (Q45). -->
         <ComplicationSlot slotId="4" name="vitals" displayName="slot_vitals"
-            x="221" y="297" width="94" height="94"
+            x="219" y="295" width="94" height="94"
             supportedTypes="RANGED_VALUE GOAL_PROGRESS SHORT_TEXT MONOCHROMATIC_IMAGE SMALL_IMAGE EMPTY">
             <DefaultProviderPolicy defaultSystemProvider="EMPTY" defaultSystemProviderType="EMPTY"
                 primaryProvider="cloud.wafflecommons.pixelbrainreader/cloud.wafflecommons.pixelbrainreader.wear.complication.VitalsComplicationService"
@@ -736,18 +857,26 @@
                         <Stroke color="[CONFIGURATION.palette.3]" thickness="9" cap="ROUND" />
                     </Arc>
                 </PartDraw>
-                <PartDraw name="vitals_value" x="0" y="0" width="94" height="94">
-                    <Variant mode="AMBIENT" target="alpha" value="180" />
+                <PartDraw name="vitals_value" alpha="128" x="0" y="0" width="94" height="94">
+                    <Variant mode="AMBIENT" target="alpha" value="0" />
                     <Arc centerX="47" centerY="47" width="74" height="74" startAngle="-135" endAngle="-135">
                         <Transform target="endAngle"
                             value="-135 + 270 * (([COMPLICATION.RANGED_VALUE_MAX] - [COMPLICATION.RANGED_VALUE_MIN]) &gt; 0 ? clamp(([COMPLICATION.RANGED_VALUE_VALUE] - [COMPLICATION.RANGED_VALUE_MIN]) / ([COMPLICATION.RANGED_VALUE_MAX] - [COMPLICATION.RANGED_VALUE_MIN]), 0, 1) : 0)" />
-                        <Stroke color="[CONFIGURATION.palette.4]" thickness="9" cap="ROUND" />
+                        <Stroke color="[CONFIGURATION.palette.0]" thickness="9" cap="ROUND" />
                     </Arc>
                 </PartDraw>
-                <!-- The gradient: the value colour fades in along the value, over the start colour. -->
+                <PartDraw name="vitals_value_ambient" alpha="0" x="0" y="0" width="94" height="94">
+                    <Variant mode="AMBIENT" target="alpha" value="128" />
+                    <Arc centerX="47" centerY="47" width="74" height="74" startAngle="-135" endAngle="-135">
+                        <Transform target="endAngle"
+                            value="-135 + 270 * (([COMPLICATION.RANGED_VALUE_MAX] - [COMPLICATION.RANGED_VALUE_MIN]) &gt; 0 ? clamp(([COMPLICATION.RANGED_VALUE_VALUE] - [COMPLICATION.RANGED_VALUE_MIN]) / ([COMPLICATION.RANGED_VALUE_MAX] - [COMPLICATION.RANGED_VALUE_MIN]), 0, 1) : 0)" />
+                        <Stroke color="[CONFIGURATION.palette.0]" thickness="4" cap="ROUND" />
+                    </Arc>
+                </PartDraw>
+                <!-- The gradient (Q45): the end colour fades in along the value, over the ring colour at half strength. -->
                 <PartDraw name="vitals_gradient" x="0" y="0" width="94" height="94"
-                    tintColor="[CONFIGURATION.palette.1]">
-                    <Variant mode="AMBIENT" target="alpha" value="180" />
+                    tintColor="[CONFIGURATION.palette.4]">
+                    <Variant mode="AMBIENT" target="alpha" value="0" />
                     <Arc centerX="47" centerY="47" width="74" height="74" startAngle="-135" endAngle="-135">
                         <Transform target="endAngle"
                             value="-135 + 270 * (([COMPLICATION.RANGED_VALUE_MAX] - [COMPLICATION.RANGED_VALUE_MIN]) &gt; 0 ? clamp(([COMPLICATION.RANGED_VALUE_VALUE] - [COMPLICATION.RANGED_VALUE_MIN]) / ([COMPLICATION.RANGED_VALUE_MAX] - [COMPLICATION.RANGED_VALUE_MIN]), 0, 1) : 0)" />
@@ -760,8 +889,23 @@
                         </Stroke>
                     </Arc>
                 </PartDraw>
+                <PartDraw name="vitals_gradient_ambient" alpha="0" x="0" y="0" width="94" height="94"
+                    tintColor="[CONFIGURATION.palette.4]">
+                    <Variant mode="AMBIENT" target="alpha" value="255" />
+                    <Arc centerX="47" centerY="47" width="74" height="74" startAngle="-135" endAngle="-135">
+                        <Transform target="endAngle"
+                            value="-135 + 270 * (([COMPLICATION.RANGED_VALUE_MAX] - [COMPLICATION.RANGED_VALUE_MIN]) &gt; 0 ? clamp(([COMPLICATION.RANGED_VALUE_VALUE] - [COMPLICATION.RANGED_VALUE_MIN]) / ([COMPLICATION.RANGED_VALUE_MAX] - [COMPLICATION.RANGED_VALUE_MIN]), 0, 1) : 0)" />
+                        <Stroke color="#FFFFFFFF" thickness="4" cap="ROUND">
+                            <SweepGradient centerX="47" centerY="47" startAngle="-143" endAngle="-135"
+                                colors="#00FFFFFF #FFFFFFFF" positions="0 1">
+                                <Transform target="endAngle"
+                                    value="-135 + 270 * (([COMPLICATION.RANGED_VALUE_MAX] - [COMPLICATION.RANGED_VALUE_MIN]) &gt; 0 ? clamp(([COMPLICATION.RANGED_VALUE_VALUE] - [COMPLICATION.RANGED_VALUE_MIN]) / ([COMPLICATION.RANGED_VALUE_MAX] - [COMPLICATION.RANGED_VALUE_MIN]), 0, 1) : 0)" />
+                            </SweepGradient>
+                        </Stroke>
+                    </Arc>
+                </PartDraw>
                 <PartDraw name="vitals_dot" x="0" y="0" width="94" height="94" pivotX="0.5" pivotY="0.5">
-                    <Variant mode="AMBIENT" target="alpha" value="210" />
+                    <Variant mode="AMBIENT" target="alpha" value="0" />
                     <Transform target="angle"
                         value="-135 + 270 * (([COMPLICATION.RANGED_VALUE_MAX] - [COMPLICATION.RANGED_VALUE_MIN]) &gt; 0 ? clamp(([COMPLICATION.RANGED_VALUE_VALUE] - [COMPLICATION.RANGED_VALUE_MIN]) / ([COMPLICATION.RANGED_VALUE_MAX] - [COMPLICATION.RANGED_VALUE_MIN]), 0, 1) : 0)" />
                     <Ellipse x="38.4" y="1.4" width="17.2" height="17.2">
@@ -771,8 +915,15 @@
                         <Fill color="[CONFIGURATION.palette.1]" />
                     </Ellipse>
                 </PartDraw>
+                <PartDraw name="vitals_dot_ambient" alpha="0" x="0" y="0" width="94" height="94" pivotX="0.5" pivotY="0.5">
+                    <Variant mode="AMBIENT" target="alpha" value="255" />
+                    <Transform target="angle"
+                        value="-135 + 270 * (([COMPLICATION.RANGED_VALUE_MAX] - [COMPLICATION.RANGED_VALUE_MIN]) &gt; 0 ? clamp(([COMPLICATION.RANGED_VALUE_VALUE] - [COMPLICATION.RANGED_VALUE_MIN]) / ([COMPLICATION.RANGED_VALUE_MAX] - [COMPLICATION.RANGED_VALUE_MIN]), 0, 1) : 0)" />
+                    <Ellipse x="43.5" y="6.5" width="7" height="7">
+                        <Fill color="[CONFIGURATION.palette.1]" />
+                    </Ellipse>
+                </PartDraw>
                 <PartText name="vitals_text" x="17" y="31" width="60" height="32">
-                    <Variant mode="AMBIENT" target="alpha" value="210" />
                     <Text align="CENTER" ellipsis="TRUE" isAutoSize="TRUE">
                         <Font family="SYNC_TO_DEVICE" size="21" weight="EXTRA_BOLD"
                             color="[CONFIGURATION.palette.1]">
@@ -782,7 +933,6 @@
                 </PartText>
                 <PartImage name="vitals_icon" x="38" y="69" width="18" height="18"
                     tintColor="[CONFIGURATION.palette.2]">
-                    <Variant mode="AMBIENT" target="alpha" value="190" />
                     <Image resource="[COMPLICATION.MONOCHROMATIC_IMAGE]" />
                 </PartImage>
             </Complication>
@@ -793,17 +943,25 @@
                         <Stroke color="[CONFIGURATION.palette.3]" thickness="9" cap="ROUND" />
                     </Arc>
                 </PartDraw>
-                <PartDraw name="vitals_value" x="0" y="0" width="94" height="94">
-                    <Variant mode="AMBIENT" target="alpha" value="180" />
+                <PartDraw name="vitals_value" alpha="128" x="0" y="0" width="94" height="94">
+                    <Variant mode="AMBIENT" target="alpha" value="0" />
                     <Arc centerX="47" centerY="47" width="74" height="74" startAngle="-135" endAngle="-135">
                         <Transform target="endAngle"
                             value="-135 + 270 * ([COMPLICATION.GOAL_PROGRESS_TARGET_VALUE] &gt; 0 ? clamp([COMPLICATION.GOAL_PROGRESS_VALUE] / [COMPLICATION.GOAL_PROGRESS_TARGET_VALUE], 0, 1) : 0)" />
-                        <Stroke color="[CONFIGURATION.palette.4]" thickness="9" cap="ROUND" />
+                        <Stroke color="[CONFIGURATION.palette.0]" thickness="9" cap="ROUND" />
+                    </Arc>
+                </PartDraw>
+                <PartDraw name="vitals_value_ambient" alpha="0" x="0" y="0" width="94" height="94">
+                    <Variant mode="AMBIENT" target="alpha" value="128" />
+                    <Arc centerX="47" centerY="47" width="74" height="74" startAngle="-135" endAngle="-135">
+                        <Transform target="endAngle"
+                            value="-135 + 270 * ([COMPLICATION.GOAL_PROGRESS_TARGET_VALUE] &gt; 0 ? clamp([COMPLICATION.GOAL_PROGRESS_VALUE] / [COMPLICATION.GOAL_PROGRESS_TARGET_VALUE], 0, 1) : 0)" />
+                        <Stroke color="[CONFIGURATION.palette.0]" thickness="4" cap="ROUND" />
                     </Arc>
                 </PartDraw>
                 <PartDraw name="vitals_gradient" x="0" y="0" width="94" height="94"
-                    tintColor="[CONFIGURATION.palette.1]">
-                    <Variant mode="AMBIENT" target="alpha" value="180" />
+                    tintColor="[CONFIGURATION.palette.4]">
+                    <Variant mode="AMBIENT" target="alpha" value="0" />
                     <Arc centerX="47" centerY="47" width="74" height="74" startAngle="-135" endAngle="-135">
                         <Transform target="endAngle"
                             value="-135 + 270 * ([COMPLICATION.GOAL_PROGRESS_TARGET_VALUE] &gt; 0 ? clamp([COMPLICATION.GOAL_PROGRESS_VALUE] / [COMPLICATION.GOAL_PROGRESS_TARGET_VALUE], 0, 1) : 0)" />
@@ -816,8 +974,23 @@
                         </Stroke>
                     </Arc>
                 </PartDraw>
+                <PartDraw name="vitals_gradient_ambient" alpha="0" x="0" y="0" width="94" height="94"
+                    tintColor="[CONFIGURATION.palette.4]">
+                    <Variant mode="AMBIENT" target="alpha" value="255" />
+                    <Arc centerX="47" centerY="47" width="74" height="74" startAngle="-135" endAngle="-135">
+                        <Transform target="endAngle"
+                            value="-135 + 270 * ([COMPLICATION.GOAL_PROGRESS_TARGET_VALUE] &gt; 0 ? clamp([COMPLICATION.GOAL_PROGRESS_VALUE] / [COMPLICATION.GOAL_PROGRESS_TARGET_VALUE], 0, 1) : 0)" />
+                        <Stroke color="#FFFFFFFF" thickness="4" cap="ROUND">
+                            <SweepGradient centerX="47" centerY="47" startAngle="-143" endAngle="-135"
+                                colors="#00FFFFFF #FFFFFFFF" positions="0 1">
+                                <Transform target="endAngle"
+                                    value="-135 + 270 * ([COMPLICATION.GOAL_PROGRESS_TARGET_VALUE] &gt; 0 ? clamp([COMPLICATION.GOAL_PROGRESS_VALUE] / [COMPLICATION.GOAL_PROGRESS_TARGET_VALUE], 0, 1) : 0)" />
+                            </SweepGradient>
+                        </Stroke>
+                    </Arc>
+                </PartDraw>
                 <PartDraw name="vitals_dot" x="0" y="0" width="94" height="94" pivotX="0.5" pivotY="0.5">
-                    <Variant mode="AMBIENT" target="alpha" value="210" />
+                    <Variant mode="AMBIENT" target="alpha" value="0" />
                     <Transform target="angle"
                         value="-135 + 270 * ([COMPLICATION.GOAL_PROGRESS_TARGET_VALUE] &gt; 0 ? clamp([COMPLICATION.GOAL_PROGRESS_VALUE] / [COMPLICATION.GOAL_PROGRESS_TARGET_VALUE], 0, 1) : 0)" />
                     <Ellipse x="38.4" y="1.4" width="17.2" height="17.2">
@@ -827,8 +1000,15 @@
                         <Fill color="[CONFIGURATION.palette.1]" />
                     </Ellipse>
                 </PartDraw>
+                <PartDraw name="vitals_dot_ambient" alpha="0" x="0" y="0" width="94" height="94" pivotX="0.5" pivotY="0.5">
+                    <Variant mode="AMBIENT" target="alpha" value="255" />
+                    <Transform target="angle"
+                        value="-135 + 270 * ([COMPLICATION.GOAL_PROGRESS_TARGET_VALUE] &gt; 0 ? clamp([COMPLICATION.GOAL_PROGRESS_VALUE] / [COMPLICATION.GOAL_PROGRESS_TARGET_VALUE], 0, 1) : 0)" />
+                    <Ellipse x="43.5" y="6.5" width="7" height="7">
+                        <Fill color="[CONFIGURATION.palette.1]" />
+                    </Ellipse>
+                </PartDraw>
                 <PartText name="vitals_text" x="17" y="31" width="60" height="32">
-                    <Variant mode="AMBIENT" target="alpha" value="210" />
                     <Text align="CENTER" ellipsis="TRUE" isAutoSize="TRUE">
                         <Font family="SYNC_TO_DEVICE" size="21" weight="EXTRA_BOLD"
                             color="[CONFIGURATION.palette.1]">
@@ -838,13 +1018,11 @@
                 </PartText>
                 <PartImage name="vitals_icon" x="38" y="69" width="18" height="18"
                     tintColor="[CONFIGURATION.palette.2]">
-                    <Variant mode="AMBIENT" target="alpha" value="190" />
                     <Image resource="[COMPLICATION.MONOCHROMATIC_IMAGE]" />
                 </PartImage>
             </Complication>
             <Complication type="SHORT_TEXT">
                 <PartText name="vitals_title" x="17" y="16" width="60" height="17">
-                    <Variant mode="AMBIENT" target="alpha" value="190" />
                     <Text align="CENTER" ellipsis="TRUE">
                         <Font family="SYNC_TO_DEVICE" size="11" weight="EXTRA_BOLD"
                             color="[CONFIGURATION.palette.2]">
@@ -853,7 +1031,6 @@
                     </Text>
                 </PartText>
                 <PartText name="vitals_text" x="17" y="31" width="60" height="32">
-                    <Variant mode="AMBIENT" target="alpha" value="210" />
                     <Text align="CENTER" ellipsis="TRUE" isAutoSize="TRUE">
                         <Font family="SYNC_TO_DEVICE" size="21" weight="EXTRA_BOLD"
                             color="[CONFIGURATION.palette.1]">
@@ -863,14 +1040,12 @@
                 </PartText>
                 <PartImage name="vitals_icon" x="38" y="69" width="18" height="18"
                     tintColor="[CONFIGURATION.palette.2]">
-                    <Variant mode="AMBIENT" target="alpha" value="190" />
                     <Image resource="[COMPLICATION.MONOCHROMATIC_IMAGE]" />
                 </PartImage>
             </Complication>
             <Complication type="MONOCHROMATIC_IMAGE">
                 <PartImage name="vitals_image" x="29" y="29" width="36" height="36"
                     tintColor="[CONFIGURATION.palette.2]">
-                    <Variant mode="AMBIENT" target="alpha" value="190" />
                     <Image resource="[COMPLICATION.MONOCHROMATIC_IMAGE]" />
                 </PartImage>
             </Complication>

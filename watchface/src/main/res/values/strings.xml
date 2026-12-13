@@ -2,9 +2,9 @@
 <!-- The format reads its resources by name (res/raw/watchface.xml names the drawables and the
      strings; the system reads watchface.xml and watch_face_info.xml): tools:keep says so to lint. -->
 <resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@raw/watchface,@xml/watch_face_info,@drawable/shape_clover,@drawable/shape_scallop,@drawable/shape_squircle,@string/palette_*,@string/slot_*">
+    tools:keep="@raw/watchface,@xml/watch_face_info,@drawable/shape_*,@string/palette_*,@string/slot_*">
     <!-- The face's name in the watch face picker. -->
-    <string name="watch_face_name">Cortex</string>
+    <string name="watch_face_name">Orbit</string>
 
     <!-- The face editor: the palettes (Q31). -->
     <string name="palette_label">Color</string>

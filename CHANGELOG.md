@@ -56,11 +56,12 @@ database also moves to v36.
     the day's first check-in), today's tasks and habits as progress ("3/7", "2/5"), last night's
     sleep, and the next meeting (Work mode only). A day the phone hasn't sent yet shows nothing,
     never yesterday's numbers.
-  - A watch face of its own, installed beside the watch app as a third APK: the time in its pill and
-    eight complication slots, the app's mood, tasks, habits, sleep and next meeting first, then the
-    steps, the battery and the heart rate (the running session's timer takes that slot in 14.1).
-    Three palettes to pick in the watch's face editor: lime, coral and lavender. In ambient mode it
-    draws no fills.
+  - A watch face of its own, Orbit, installed beside the watch app as a third APK: the time in a
+    pill that hugs it and eight complication slots, the app's mood, tasks, habits, sleep and next
+    meeting first, then the steps, the battery and the heart rate (the running session's timer takes
+    that slot in 14.1). Nothing on it touches anything else, and a tap always reaches one slot.
+    Three palettes to pick in the watch's face editor: lime, coral and lavender. Always-on, every
+    shape becomes a fine line, with no fills, and the numbers stay.
   - The phone and the watch talk only while they're near each other, never through a cloud. The
     watch never receives the private journal, People or a note's text; a read-only phone says so
     on the watch and takes nothing.
