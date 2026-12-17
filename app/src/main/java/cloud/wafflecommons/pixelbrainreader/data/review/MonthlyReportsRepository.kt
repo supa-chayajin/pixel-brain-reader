@@ -4,6 +4,7 @@ import android.util.Log
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.games.GamingReport
 import cloud.wafflecommons.pixelbrainreader.data.games.GamingStatsRepository
+import cloud.wafflecommons.pixelbrainreader.data.local.dao.FileDao
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.FileRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.UserPreferencesRepository
@@ -38,7 +39,8 @@ class MonthlyReportsRepository @Inject constructor(
     private val fileRepository: FileRepository,
     private val draftWriter: DraftWriter,
     private val userPrefs: UserPreferencesRepository,
-    private val gamingStats: GamingStatsRepository
+    private val gamingStats: GamingStatsRepository,
+    private val fileDao: FileDao
 ) {
 
     /** Writes the most recent due month's reports unless they were written before; what was written. */
@@ -80,8 +82,11 @@ class MonthlyReportsRepository @Inject constructor(
         if (workFolders.isNotEmpty()) {
             try {
                 val personal = evidenceRepository.figures(period, EvidenceScope.PERSONAL)
-                val path = MonthlyReports.personalPath(month)
-                if (EvidenceReport.facts(personal).isNotEmpty() && !fileRepository.fileExists(path)) {
+                // 14.1 (Q91): beside the newest earlier personal report, wherever the owner moved it.
+                val known = fileDao.getAllPaths()
+                val path = MonthlyReports.personalPath(month, known)
+                val already = MonthlyReports.personalCandidates(month, known).any { fileRepository.fileExists(it) }
+                if (EvidenceReport.facts(personal).isNotEmpty() && !already) {
                     val report = EvidenceReport.render(period, personal, today, at = path)
                     // 13.6 (GV3): the month's play ends the personal report; gaming alone writes none.
                     val gaming = gamingSection(month)

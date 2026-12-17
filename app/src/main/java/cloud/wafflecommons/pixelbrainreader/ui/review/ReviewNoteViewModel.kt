@@ -1,6 +1,7 @@
 package cloud.wafflecommons.pixelbrainreader.ui.review
 
 import androidx.lifecycle.ViewModel
+import cloud.wafflecommons.pixelbrainreader.data.local.dao.FileDao
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.FileRepository
 import cloud.wafflecommons.pixelbrainreader.data.review.MonthlyReports
@@ -21,7 +22,8 @@ import javax.inject.Inject
 class ReviewNoteViewModel @Inject constructor(
     private val fileRepository: FileRepository,
     private val modesRepository: ModesRepository,
-    private val missionLogRepository: MissionLogRepository
+    private val missionLogRepository: MissionLogRepository,
+    private val fileDao: FileDao
 ) : ViewModel() {
 
     suspend fun resolve(kind: String?, now: LocalDateTime = LocalDateTime.now()): String? = when (kind) {
@@ -33,7 +35,8 @@ class ReviewNoteViewModel @Inject constructor(
                 // An encrypted log's report opens through the private vault, never from here.
                 !visibility.hideWork && !missionLogRepository.reloadSettings().encrypted && fileRepository.fileExists(path)
             }
-            work ?: MonthlyReports.personalPath(month).takeIf { fileRepository.fileExists(it) }
+            // 14.1 (Q91): the personal report wherever it was written or moved since.
+            work ?: MonthlyReports.personalCandidates(month, fileDao.getAllPaths()).firstOrNull { fileRepository.fileExists(it) }
         }
         SECURITY -> {
             // 13.6 (WM1): this week's watch, else last week's; a work note opens in Work mode only.

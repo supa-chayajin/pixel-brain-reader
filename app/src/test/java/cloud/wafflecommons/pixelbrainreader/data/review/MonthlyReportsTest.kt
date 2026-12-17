@@ -4,6 +4,7 @@ import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.games.GameMinutes
 import cloud.wafflecommons.pixelbrainreader.data.games.GamingPeriod
 import cloud.wafflecommons.pixelbrainreader.data.games.GamingStatsRepository
+import cloud.wafflecommons.pixelbrainreader.data.local.dao.FileDao
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesConfig
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.FileRepository
@@ -51,8 +52,9 @@ class MonthlyReportsTest {
     private val gamingStats: GamingStatsRepository = mockk {
         coEvery { period(any(), any(), any(), any()) } returns null
     }
+    private val fileDao: FileDao = mockk { coEvery { getAllPaths() } returns emptyList() }
     private val repository =
-        MonthlyReportsRepository(evidenceRepository, missionLogRepository, modesRepository, fileRepository, draftWriter, userPrefs, gamingStats)
+        MonthlyReportsRepository(evidenceRepository, missionLogRepository, modesRepository, fileRepository, draftWriter, userPrefs, gamingStats, fileDao)
     private val written = mutableMapOf<String, String>()
 
     private val workFigures = EvidenceFigures(
@@ -206,5 +208,43 @@ class MonthlyReportsTest {
         )
         assertFalse(written.getValue(personalPath).contains("Jeux"))
         coVerify { userPrefs.setMonthlyReportsWritten("2026-10") }
+    }
+
+    @Test
+    fun `the personal report follows the newest earlier one wherever it was moved, never into an archive`() {
+        val september = "Rapport d'activité personnel 2026-09.md"
+        val august = "Rapport d'activité personnel 2026-08.md"
+
+        assertEquals("30_Areas/Me/Reports/Rapport d'activité personnel 2026-10.md", MonthlyReports.personalPath(october, listOf("30_Areas/Me/Reports/$september")))
+        // Of two copies, the one out of the inbox; a month without one looks further back.
+        assertEquals("30_Areas/Me/Reports/Rapport d'activité personnel 2026-10.md", MonthlyReports.personalPath(october, listOf("00_Inbox/$september", "30_Areas/Me/Reports/$september")))
+        assertEquals("30_Areas/Me/Reports/Rapport d'activité personnel 2026-10.md", MonthlyReports.personalPath(october, listOf("30_Areas/Me/Reports/$august")))
+        // An archived one is passed over; a vault-root one keeps the root.
+        assertEquals("30_Areas/Me/Reports/Rapport d'activité personnel 2026-10.md", MonthlyReports.personalPath(october, listOf("90_Archives/Old/$september", "30_Areas/Me/Reports/$august")))
+        assertEquals(personalPath, MonthlyReports.personalPath(october, listOf("90_Archives/Old/$september")))
+        assertEquals("Rapport d'activité personnel 2026-10.md", MonthlyReports.personalPath(october, listOf(september)))
+        // A work report or another name never leads it.
+        assertEquals(personalPath, MonthlyReports.personalPath(october, listOf("Travail/Rapports/Rapport d'activité 2026-09.md")))
+    }
+
+    @Test
+    fun `this month's personal report is found where it was written or moved since`() {
+        val moved = "30_Areas/Me/Reports/Rapport d'activité personnel 2026-10.md"
+
+        assertEquals(listOf(moved, personalPath), MonthlyReports.personalCandidates(october, listOf(moved)))
+        assertEquals(listOf(personalPath), MonthlyReports.personalCandidates(october, emptyList()))
+    }
+
+    @Test
+    fun `the personal report is written beside last month's, and not again once moved`() = runTest {
+        val beside = "30_Areas/Me/Reports/Rapport d'activité personnel 2026-10.md"
+        coEvery { fileDao.getAllPaths() } returns listOf("30_Areas/Me/Reports/Rapport d'activité personnel 2026-09.md")
+
+        assertEquals(listOf(WrittenReport(workPath, EvidenceScope.WORK), WrittenReport(beside, EvidenceScope.PERSONAL)), repository.writeDue(lastNight))
+
+        written.clear()
+        coEvery { fileDao.getAllPaths() } returns listOf("Elsewhere/Rapport d'activité personnel 2026-10.md")
+        coEvery { fileRepository.fileExists("Elsewhere/Rapport d'activité personnel 2026-10.md") } returns true
+        assertFalse(repository.writeDue(lastNight).any { it.scope == EvidenceScope.PERSONAL })
     }
 }

@@ -1,5 +1,6 @@
 package cloud.wafflecommons.pixelbrainreader.data.review
 
+import cloud.wafflecommons.pixelbrainreader.data.local.dao.FileDao
 import cloud.wafflecommons.pixelbrainreader.data.modes.ContextMode
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
 import cloud.wafflecommons.pixelbrainreader.data.modes.Visibility
@@ -46,7 +47,8 @@ class ReviewNotificationsTest {
     private val fileRepository: FileRepository = mockk()
     private val modesRepository: ModesRepository = mockk()
     private val missionLogRepository: MissionLogRepository = mockk()
-    private val opener = ReviewNoteViewModel(fileRepository, modesRepository, missionLogRepository)
+    private val fileDao: FileDao = mockk { coEvery { getAllPaths() } returns emptyList() }
+    private val opener = ReviewNoteViewModel(fileRepository, modesRepository, missionLogRepository, fileDao)
     private val now = LocalDateTime.of(2026, 11, 16, 9, 0)
 
     @Before
