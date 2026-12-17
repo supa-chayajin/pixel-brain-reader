@@ -22,6 +22,7 @@ import cloud.wafflecommons.pixelbrainreader.data.utils.SoundEffectManager
 import cloud.wafflecommons.pixelbrainreader.domain.gamification.GrantXpUseCase
 import cloud.wafflecommons.pixelbrainreader.domain.gamification.XpActionType
 import cloud.wafflecommons.pixelbrainreader.domain.lifeos.HabitStatsCalculator
+import cloud.wafflecommons.pixelbrainreader.domain.lifeos.HabitValues
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -176,11 +177,7 @@ class LifeOSViewModel @Inject constructor(
         if (!habitConfig.autoSource.isNullOrBlank()) return
 
         val date = state.selectedDate
-        val status = when {
-            newValue >= habitConfig.targetValue -> HabitStatus.COMPLETED
-            newValue > 0 -> HabitStatus.PARTIAL
-            else -> HabitStatus.SKIPPED
-        }
+        val status = HabitValues.statusOf(newValue, habitConfig.targetValue)
         // Reward only the transition to COMPLETED. The completion state used to be read from a map
         // that was never populated, so EVERY update at or above the target granted XP again.
         val rewardKey = "$habitId@$date"

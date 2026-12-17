@@ -44,6 +44,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.core.graphics.toColorInt
 import cloud.wafflecommons.pixelbrainreader.data.model.HabitType
 import cloud.wafflecommons.pixelbrainreader.data.model.TimelineEvent
+import cloud.wafflecommons.pixelbrainreader.domain.lifeos.HabitValues
 
 
 @Composable
@@ -366,7 +367,7 @@ fun HabitEditDialog(
     var tempValue by remember { mutableDoubleStateOf(habit.currentValue) }
 
     // Quick Add Steps (e.g. 250ml for water)
-    val step = if (config.unit.lowercase() in listOf("ml", "mg", "g")) 250.0 else 1.0
+    val step = HabitValues.stepOf(config.unit)
 
     AlertDialog(
         onDismissRequest = onDismiss,
