@@ -48,7 +48,8 @@ class DayTogglesTest {
         assertEquals(DayToggles.Outcome.DONE, toggles.toggleHabit(day, "water", done = true))
 
         assertEquals(HabitLogEntry("water", "2026-12-12", 6.0, HabitStatus.COMPLETED, logged.captured.timestamp), logged.captured)
-        coVerify(exactly = 1) { grantXp.execute("water", XpActionType.HABIT_DONE) }
+        // Its value, the target: a measurable habit's full XP, not a partial one's (14.1).
+        coVerify(exactly = 1) { grantXp.execute("water", XpActionType.HABIT_DONE, 6.0) }
     }
 
     @Test

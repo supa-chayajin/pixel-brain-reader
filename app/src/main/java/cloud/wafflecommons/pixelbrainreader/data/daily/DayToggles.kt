@@ -72,7 +72,8 @@ class DayToggles @Inject constructor(
                 status = if (done) HabitStatus.COMPLETED else HabitStatus.SKIPPED
             )
         )
-        if (done && !alreadyCompleted) grant(habitId, XpActionType.HABIT_DONE)
+        // The value written: a measurable habit ticked at its target earns the full XP, as on the Habits screen.
+        if (done && !alreadyCompleted) grant(habitId, XpActionType.HABIT_DONE, completedValue)
         return Outcome.DONE
     }
 
@@ -91,9 +92,9 @@ class DayToggles @Inject constructor(
     }
 
     /** XP never undoes a write that went through: a failure is only logged. */
-    private suspend fun grant(sourceId: String, type: XpActionType) {
+    private suspend fun grant(sourceId: String, type: XpActionType, value: Double = 1.0) {
         try {
-            grantXp.execute(sourceId, type)
+            grantXp.execute(sourceId, type, value)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
