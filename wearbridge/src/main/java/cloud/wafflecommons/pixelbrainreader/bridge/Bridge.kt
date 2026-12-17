@@ -58,6 +58,11 @@ object WatchLimits {
 
     /** The most used mood tags, as 13.7's watch card offered them. */
     const val TAGS = 6
+    /**
+     * The tag book's tags in all (14.1, Q66): three times the owner's tags of December 2026, and the
+     * widest state, every tag at its longest, still fits in one message.
+     */
+    const val TAG_BOOK = 60
 
     /**
      * Today's meetings still to come, the next one first: a whole day's, since no state is sent when a

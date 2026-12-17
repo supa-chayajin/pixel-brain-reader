@@ -17,6 +17,7 @@ import cloud.wafflecommons.pixelbrainreader.bridge.WatchMoodToday
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchNextAction
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchQuadrant
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchSessions
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchTagGroup
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchState
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchTask
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchTasks
@@ -44,6 +45,8 @@ import cloud.wafflecommons.pixelbrainreader.data.mood.MoodMeter
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodQuadrant
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodRows
 import cloud.wafflecommons.pixelbrainreader.data.repository.MoodEntry
+import cloud.wafflecommons.pixelbrainreader.data.repository.MoodTagCategory
+import cloud.wafflecommons.pixelbrainreader.ui.mood.MoodTagCategories
 import cloud.wafflecommons.pixelbrainreader.domain.lifeos.HabitScheduler
 import java.time.LocalDate
 import java.time.ZoneId
@@ -75,6 +78,8 @@ data class WatchMoodInputs(
     val tags: List<String> = emptyList(),
     /** Each tag's check-ins ever (`MoodTagUsage.byTag`). */
     val tagUses: Map<String, Int> = emptyMap(),
+    /** Each tag's category, as the Mood pages show it (`MoodTagCategories.of`). */
+    val tagCategories: Map<String, MoodTagCategory> = emptyMap(),
     val today: List<MoodEntry> = emptyList()
 )
 
@@ -197,6 +202,23 @@ object WatchStateBuilder {
             .sortedWith(compareByDescending<String> { uses[it] ?: 0 }.thenBy { it.lowercase() })
             .take(WatchLimits.TAGS)
 
+    /**
+     * The tag book (14.1, the owner's Q66): every tag that travels back unchanged (one line, at most
+     * [WatchActions.MAX_KEY] characters), the [WatchLimits.TAG_BOOK] most used if there are more, by
+     * category in the check-in sheet's order ([MoodTagCategories.ORDER]: a tag without one is an
+     * activity, as there), the most used first in each, a tie A to Z; a category without a tag is left out.
+     */
+    fun tagBook(tags: List<String>, uses: Map<String, Int>, categories: Map<String, MoodTagCategory>): List<WatchTagGroup> {
+        val kept = tags.distinct()
+            .filter { it.isNotEmpty() && it.length <= WatchActions.MAX_KEY && BridgeText.line(it, WatchActions.MAX_KEY) == it }
+            .sortedWith(compareByDescending<String> { uses[it] ?: 0 }.thenBy { it.lowercase() })
+            .take(WatchLimits.TAG_BOOK)
+        return MoodTagCategories.ORDER.mapNotNull { category ->
+            val inIt = kept.filter { (categories[it] ?: MoodTagCategory.ACTIVITIES) == category }
+            if (inIt.isEmpty()) null else WatchTagGroup(category.key, MoodTagCategories.title(category), inIt)
+        }
+    }
+
     private fun modes(visibility: Visibility, until: Long?) = WatchModes(
         current = WearModes.keyOf(visibility.mode),
         styles = WatchModeKeys.CYCLE.mapNotNull { key ->
@@ -242,7 +264,8 @@ object WatchStateBuilder {
                 words = MoodFeelings.of(quadrant).map { WatchWord(it.key, it.label) }
             )
         },
-        today = if (hideToday) null else today(inputs.today, inputs.faces)
+        today = if (hideToday) null else today(inputs.today, inputs.faces),
+        tagBook = tagBook(inputs.tags, inputs.tagUses, inputs.tagCategories)
     )
 
     /** How many check-ins today and the latest (by time, then its place in the day): never its note, tags or words. */

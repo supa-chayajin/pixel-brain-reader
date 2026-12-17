@@ -97,7 +97,8 @@ data class WatchHabit(
  * What a check-in on the wrist needs (W7, WO3): the device's [faces] for scores 1 to 5 and the
  * owner's score [words], the [WatchLimits.TAGS] most used [tags], and the Mood Meter's vocabulary
  * ([meter]: each quadrant's words, sent by the phone so an edit there reaches the watch). [today]:
- * today's check-ins, absent under screen-share safe.
+ * today's check-ins, absent under screen-share safe. [tagBook] (14.1, the owner's Q66): every tag, by
+ * category; a 14.0 phone sends none, and the watch then offers [tags].
  */
 @Serializable
 data class WatchMood(
@@ -105,8 +106,19 @@ data class WatchMood(
     val words: List<String> = emptyList(),
     val tags: List<String> = emptyList(),
     val meter: List<WatchQuadrant> = emptyList(),
-    val today: WatchMoodToday? = null
+    val today: WatchMoodToday? = null,
+    val tagBook: List<WatchTagGroup> = emptyList()
 )
+
+/**
+ * One category of the tag book (14.1, the owner's Q66), as the phone's check-in sheet groups the tags:
+ * [key] the phone's persisted category key (`activities`, `people`, `places`), [label] its name on the
+ * phone's screens, [tags] the most used first, a tie A to Z. Only a tag that travels back unchanged is
+ * listed (one line, at most [WatchActions.MAX_KEY] characters), at most [WatchLimits.TAG_BOOK] in all,
+ * the least used left out first.
+ */
+@Serializable
+data class WatchTagGroup(val key: String, val label: String, val tags: List<String> = emptyList())
 
 /** One quadrant of the Mood Meter: its key (`charged`, `calm`, `tense`, `drained`), its English label and its words. */
 @Serializable

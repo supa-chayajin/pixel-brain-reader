@@ -106,6 +106,15 @@ class BridgeCodecTest {
     }
 
     @Test
+    fun `a 14_0 phone's mood part reads with no tag book, so the watch offers the six tags`() {
+        val state = BridgeCodec.decodeState(
+            """{"v":1,"body":{"day":"2026-12-12","mood":{"tags":["Work","Rain"]}}}""".encodeToByteArray()
+        )
+        assertEquals(listOf("Work", "Rain"), state?.mood?.tags)
+        assertEquals(emptyList<WatchTagGroup>(), state?.mood?.tagBook)
+    }
+
+    @Test
     fun `an ack status a newer phone sends reads as failed, so the watch tries again`() {
         val bytes = """{"v":1,"body":{"id":"a1","status":"postponed"}}""".encodeToByteArray()
 
@@ -250,7 +259,12 @@ class BridgeCodecTest {
             meter = listOf("charged", "calm", "tense", "drained").map { key ->
                 WatchQuadrant(key, key.replaceFirstChar { it.uppercase() }, List(6) { WatchWord("$key-word-$it", text.take(20)) })
             },
-            today = WatchMoodToday(count = 4, last = WatchCheckIn("14:05", 4, "🙂", "calm"))
+            today = WatchMoodToday(count = 4, last = WatchCheckIn("14:05", 4, "🙂", "calm")),
+            tagBook = listOf("activities" to "Activities", "people" to "People", "places" to "Places").mapIndexed { g, (key, label) ->
+                // The cap shared by the three categories, every tag at the longest that travels back.
+                val count = WatchLimits.TAG_BOOK / 3 + if (g < WatchLimits.TAG_BOOK % 3) 1 else 0
+                WatchTagGroup(key, label, List(count) { text.take(WatchActions.MAX_KEY) })
+            }
         ),
         sessions = WatchSessions(
             focus = WatchFocus(at, 50),

@@ -1,6 +1,7 @@
 package cloud.wafflecommons.pixelbrainreader.data.wear
 
 import cloud.wafflecommons.pixelbrainreader.bridge.BridgeCodec
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchActions
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchCheckIn
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchFocus
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchLimits
@@ -25,6 +26,7 @@ import cloud.wafflecommons.pixelbrainreader.data.modes.ModeStyle
 import cloud.wafflecommons.pixelbrainreader.data.modes.Visibility
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEmojiSets
 import cloud.wafflecommons.pixelbrainreader.data.repository.MoodEntry
+import cloud.wafflecommons.pixelbrainreader.data.repository.MoodTagCategory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -157,6 +159,41 @@ class WatchStateBuilderTest {
         val tags = WatchStateBuilder.build(inputs().copy(mood = WatchMoodInputs(tags = names, tagUses = uses))).mood.tags
 
         assertEquals(listOf("Tag3", "Tag9", "alpha", "Tag1", "Tag2", "Tag4"), tags)
+    }
+
+    @Test
+    fun `the tag book is every tag, by category in the sheet's order, the most used first`() {
+        val names = listOf("Walk", "Mum", "Home", "Gym", "Office", "Read", "Friends")
+        val uses = mapOf("Walk" to 3, "Gym" to 7, "Read" to 3, "Home" to 1, "Office" to 9, "Friends" to 2)
+        val categories = mapOf(
+            "Walk" to MoodTagCategory.ACTIVITIES, "Gym" to MoodTagCategory.ACTIVITIES,
+            "Mum" to MoodTagCategory.PEOPLE, "Friends" to MoodTagCategory.PEOPLE,
+            "Home" to MoodTagCategory.PLACES, "Office" to MoodTagCategory.PLACES
+            // "Read" has none: an activity, as on the check-in sheet.
+        )
+
+        val book = WatchStateBuilder.build(
+            inputs().copy(mood = WatchMoodInputs(tags = names, tagUses = uses, tagCategories = categories))
+        ).mood.tagBook
+
+        assertEquals(listOf("activities", "people", "places"), book.map { it.key })
+        assertEquals(listOf("Activities", "People", "Places"), book.map { it.label })
+        assertEquals(listOf("Gym", "Read", "Walk"), book[0].tags)
+        assertEquals(listOf("Friends", "Mum"), book[1].tags)
+        assertEquals(listOf("Office", "Home"), book[2].tags)
+    }
+
+    @Test
+    fun `the tag book leaves out an empty category, a tag that can't travel back, and the least used past its cap`() {
+        val tooLong = "x".repeat(WatchActions.MAX_KEY + 1)
+        val names = List(WatchLimits.TAG_BOOK + 5) { "Tag$it" } + tooLong + "Two  spaces" + ""
+        val uses = names.withIndex().associate { (i, name) -> name to 1_000 - i }
+
+        val book = WatchStateBuilder.tagBook(names, uses, emptyMap())
+
+        assertEquals(listOf("activities"), book.map { it.key })
+        assertEquals(List(WatchLimits.TAG_BOOK) { "Tag$it" }, book.single().tags)
+        assertEquals(emptyList<Any>(), WatchStateBuilder.tagBook(emptyList(), emptyMap(), emptyMap()))
     }
 
     @Test

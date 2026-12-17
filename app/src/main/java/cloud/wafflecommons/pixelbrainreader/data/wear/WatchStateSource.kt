@@ -18,7 +18,9 @@ import cloud.wafflecommons.pixelbrainreader.data.repository.DailyDashboardReposi
 import cloud.wafflecommons.pixelbrainreader.data.repository.HabitRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.HealthMetricsRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.MoodRepository
+import cloud.wafflecommons.pixelbrainreader.data.repository.MoodTagCategory
 import cloud.wafflecommons.pixelbrainreader.data.repository.MoodTagRepository
+import cloud.wafflecommons.pixelbrainreader.ui.mood.MoodTagCategories
 import cloud.wafflecommons.pixelbrainreader.data.system.AppClock
 import cloud.wafflecommons.pixelbrainreader.data.work.ProjectArrangementRepository
 import cloud.wafflecommons.pixelbrainreader.data.work.ProjectFormat
@@ -160,23 +162,34 @@ class WatchStateSource @Inject constructor(
             }
             .orEmptyOnFailure("habits", HabitPart())
 
-    /** The faces, the score words, the tag book's tags with their uses, and today's check-ins. */
+    /** The faces, the score words, the tag book's tags with their uses and categories, and today's check-ins. */
     private fun mood(day: LocalDate): Flow<WatchMoodInputs> =
         combine(
             moods.getDailyMood(day).map { it?.entries.orEmpty() },
             gamification.moodEmojiSetFlow,
             gamification.moodScoreWordsFlow,
             tagUses()
-        ) { todayEntries, faces, words, (names, uses) ->
-            WatchMoodInputs(faces = faces.faces, words = words.words, tags = names, tagUses = uses, today = todayEntries)
+        ) { todayEntries, faces, words, book ->
+            WatchMoodInputs(
+                faces = faces.faces, words = words.words,
+                tags = book.names, tagUses = book.uses, tagCategories = book.categories,
+                today = todayEntries
+            )
         }.orEmptyOnFailure("mood", WatchMoodInputs())
 
-    private fun tagUses(): Flow<Pair<List<String>, Map<String, Int>>> = flow {
+    /** The tag book as the watch needs it: the names in its order, each one's uses and category. */
+    private class TagBookPart(val names: List<String>, val uses: Map<String, Int>, val categories: Map<String, MoodTagCategory>)
+
+    private fun tagUses(): Flow<TagBookPart> = flow {
         tags.ensureLoaded()
         emitAll(
             combine(tags.tags, tags.aliases, moods.getMoodFlow()) { tagList, aliases, rows ->
                 val book = MoodTagBook(tagList, aliases)
-                book.tags.map { it.name } to MoodTagUsage.of(rows, book).byTag.mapValues { it.value.uses }
+                TagBookPart(
+                    names = book.tags.map { it.name },
+                    uses = MoodTagUsage.of(rows, book).byTag.mapValues { it.value.uses },
+                    categories = book.tags.associate { it.name to MoodTagCategories.of(it) }
+                )
             }
         )
     }
