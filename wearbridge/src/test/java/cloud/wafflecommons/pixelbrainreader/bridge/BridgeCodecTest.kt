@@ -40,7 +40,8 @@ class BridgeCodecTest {
         WatchAction.KeepPlaying("a21", at, startId = "a11"),
         WatchAction.MoodDetails("a22", at, checkIn = "a1", energy = "", quadrant = "", score = 4),
         WatchAction.SetHabitValue("a23", at, habitId = "water", value = 1750.0),
-        WatchAction.SetHabitValue("a24", at, habitId = "water", value = 0.0)
+        WatchAction.SetHabitValue("a24", at, habitId = "water", value = 0.0),
+        WatchAction.StartGame("a25", at, page = "0123456789abcdef0123456789abcdef")
     )
 
     @Test
@@ -278,12 +279,16 @@ class BridgeCodecTest {
             game = WatchGame(at, text, askedAt = at + 1, answerBy = at + 2),
             focusMinutes = listOf(25, 50, 90),
             focusOffered = true,
-            nextGame = text
+            nextGame = text,
+            nextGameKey = "0123456789abcdef0123456789abcdef"
         ),
         work = WatchWork(
             meetings = List(WatchLimits.MEETINGS) { WatchMeeting(at + it, text) },
             next = WatchNextAction(text, text)
         ),
-        vitals = WatchVitals(sleepMinutes = 432, steps = 12_345, recovery = "In your usual range")
+        vitals = WatchVitals(
+            sleepMinutes = 432, steps = 12_345, recovery = "In your usual range",
+            recoveryLevel = WatchRecoveryKeys.USUAL, measuredAt = at - 3_600_000L
+        )
     )
 }

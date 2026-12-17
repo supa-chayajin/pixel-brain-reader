@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import java.time.LocalDate
 import javax.inject.Inject
@@ -52,6 +53,14 @@ class HealthMetricsRepository @Inject constructor(
         }
         emit(history)
     }.flowOn(Dispatchers.IO)
+
+    /**
+     * When [date]'s metrics were last written on this device (their file's time, 14.1: the watch's
+     * vitals say how old they are), or null without a file. Never Health Connect.
+     */
+    suspend fun writtenAt(date: LocalDate): Long? = withContext(Dispatchers.IO) {
+        fileRepository.getLocalFile(pathFor(date)).lastModified().takeIf { it > 0L }
+    }
 
     /** The last metrics persisted for [date] by a foreground health sync, or null. */
     suspend fun getMetrics(date: LocalDate): DailyHealthMetrics? = decodeMetricsAt(pathFor(date))

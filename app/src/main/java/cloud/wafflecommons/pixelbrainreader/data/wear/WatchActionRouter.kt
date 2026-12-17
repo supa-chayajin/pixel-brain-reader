@@ -9,6 +9,7 @@ import cloud.wafflecommons.pixelbrainreader.data.daily.DayToggles
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.focus.FocusRepository
 import cloud.wafflecommons.pixelbrainreader.data.games.GameSessionController
+import cloud.wafflecommons.pixelbrainreader.data.games.GamesRepository
 import cloud.wafflecommons.pixelbrainreader.data.local.preferences.GamificationPreferences
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModeBlocks
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
@@ -54,7 +55,8 @@ class WatchActionRouter @Inject constructor(
     private val grantXp: GrantXpUseCase,
     private val modes: ModesRepository,
     private val focus: FocusRepository,
-    private val games: GameSessionController
+    private val games: GameSessionController,
+    private val gamesRepository: GamesRepository
 ) {
     private val lock = Mutex()
 
@@ -118,7 +120,7 @@ class WatchActionRouter @Inject constructor(
             is WatchAction.CycleMode -> Outcome(cycleMode(action, moment, LocalDateTime.ofInstant(Instant.ofEpochMilli(now), zone)))
             is WatchAction.StartFocus -> startFocus(action.minutes, at, now)
             is WatchAction.StopFocus -> Outcome(stopFocus(action))
-            is WatchAction.StartGame -> startGame(at, now, zone)
+            is WatchAction.StartGame -> startGame(action.page, at, now, zone)
             is WatchAction.StopGame -> Outcome(stopGame(action, at, now, zone))
             is WatchAction.KeepPlaying -> Outcome(keepPlaying(action, now))
         }
@@ -244,14 +246,20 @@ class WatchActionRouter @Inject constructor(
      * runs (never a switch), from the tap exactly, so a start the watch queued keeps its real time and
      * the stop queued behind it names it ([GAME_START_MAX_AGE_MS] at most).
      */
-    private suspend fun startGame(at: Long, now: Long, zone: ZoneId): Outcome {
+    private suspend fun startGame(pageKey: String?, at: Long, now: Long, zone: ZoneId): Outcome {
         val running = games.current()
         // Its own session, sent again (the answer, or the ledger's line, lost): applied as the first time.
         if (running != null) {
             return if (running.startMillis == at) Outcome(AckStatus.APPLIED, startRef(at)) else Outcome(AckStatus.REJECTED)
         }
         if (now - at > GAME_START_MAX_AGE_MS) return Outcome(AckStatus.REJECTED)
-        val page = games.defaultPage(zone) ?: return Outcome(AckStatus.REJECTED)
+        // The game the watch showed (14.1, Q50), refused once no page answers to its key; without one
+        // (a 14.0 watch), the phone's own pick, as the Game tile's.
+        val page = if (pageKey != null) {
+            gamesRepository.pages().firstOrNull { WatchGameKeys.of(it.path) == pageKey }
+        } else {
+            games.defaultPage(zone)
+        } ?: return Outcome(AckStatus.REJECTED)
         games.start(page, now = now, zone = zone, onlyWhenIdle = true, exactStart = at) ?: return Outcome(AckStatus.REJECTED)
         val started = games.current()?.startMillis ?: return Outcome(AckStatus.FAILED)
         return Outcome(AckStatus.APPLIED, startRef(started))

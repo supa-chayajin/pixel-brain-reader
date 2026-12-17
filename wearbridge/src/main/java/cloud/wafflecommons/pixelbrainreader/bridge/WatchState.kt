@@ -160,6 +160,8 @@ data class WatchCheckIn(
 /**
  * The sessions (W3): the running [focus] and [game] ones (both can run), what a start offers, and
  * whether this mode offers Focus at all ([focusOffered], 13.7's Shows in; a running session still stops).
+ * [nextGameKey] (14.1, Q50): an opaque key of [nextGame]'s page, never its path, which a start sends
+ * back ([WatchAction.StartGame.page]) so the game the watch showed is the one that starts.
  */
 @Serializable
 data class WatchSessions(
@@ -169,7 +171,8 @@ data class WatchSessions(
     val focusMinutes: List<Int> = emptyList(),
     val focusOffered: Boolean = true,
     /** The game a start begins (the game played last, as the phone's Game tile picks it); null without one. */
-    val nextGame: String? = null
+    val nextGame: String? = null,
+    val nextGameKey: String? = null
 )
 
 /** A running focus session: started at [startedAt] for [minutes]; the watch counts down to [endsAt]. */
@@ -209,11 +212,17 @@ data class WatchMeeting(val startsAt: Long, val title: String)
 @Serializable
 data class WatchNextAction(val project: String, val text: String)
 
-/** The vitals as the phone computed them (W4): each null when not measured. */
+/**
+ * The vitals as the phone computed them (W4): each null when not measured. 14.1 (Q49): the verdict as
+ * a [WatchRecoveryKeys] key too ([recoveryLevel], so the watch says it in its own short words; null
+ * while the phone has no verdict), and [measuredAt], when this phone last wrote today's health.
+ */
 @Serializable
 data class WatchVitals(
     val sleepMinutes: Int? = null,
     val steps: Int? = null,
     /** Last night's recovery in a few words, as Daily's Mood & health says it. */
-    val recovery: String? = null
+    val recovery: String? = null,
+    val recoveryLevel: String? = null,
+    val measuredAt: Long? = null
 )

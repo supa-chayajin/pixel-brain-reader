@@ -146,11 +146,13 @@ sealed interface WatchAction {
     /**
      * A session on the game played last ([WatchSessions.nextGame]), only while no game session runs,
      * from the tap ([at], never later than the phone's clock), so a session sent late keeps its real
-     * start. A stop or a keep names it by this action's [id] ([StopGame.startId]).
+     * start. A stop or a keep names it by this action's [id] ([StopGame.startId]). [page] (14.1,
+     * Q50): the [WatchSessions.nextGameKey] the watch showed, so that game starts; refused when no page
+     * answers to it any more. A 14.0 phone ignores it and starts its own pick.
      */
     @Serializable
     @SerialName("game_start")
-    data class StartGame(override val id: String, override val at: Long) : WatchAction
+    data class StartGame(override val id: String, override val at: Long, val page: String? = null) : WatchAction
 
     /**
      * The running game session ends at [at] and is kept. The session is named by [startId], the
@@ -285,7 +287,7 @@ object WatchActions {
             is WatchAction.StopFocus -> isMoment(action.startedAt) && isOptionalId(action.startId)
             is WatchAction.StopGame -> isMoment(action.startedAt) && isOptionalId(action.startId)
             is WatchAction.KeepPlaying -> isMoment(action.startedAt) && isOptionalId(action.startId)
-            is WatchAction.StartGame -> true
+            is WatchAction.StartGame -> action.page == null || (action.page.isNotEmpty() && action.page.length <= MAX_KEY)
         }
     }
 

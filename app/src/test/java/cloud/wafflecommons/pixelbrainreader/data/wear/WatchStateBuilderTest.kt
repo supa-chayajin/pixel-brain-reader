@@ -9,11 +9,13 @@ import cloud.wafflecommons.pixelbrainreader.bridge.WatchLimits
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchModeKeys
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchModeStyle
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchNextAction
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchRecoveryKeys
 import cloud.wafflecommons.pixelbrainreader.data.focus.FocusSession
 import cloud.wafflecommons.pixelbrainreader.data.games.GameSessionGuard
 import cloud.wafflecommons.pixelbrainreader.data.games.RunningGame
 import cloud.wafflecommons.pixelbrainreader.data.games.SessionCheck
 import cloud.wafflecommons.pixelbrainreader.data.health.DailyHealthMetrics
+import cloud.wafflecommons.pixelbrainreader.data.health.RecoveryStatus
 import cloud.wafflecommons.pixelbrainreader.data.local.entity.DailyTaskEntity
 import cloud.wafflecommons.pixelbrainreader.data.local.entity.TimelineEntryEntity
 import cloud.wafflecommons.pixelbrainreader.data.model.HabitConfig
@@ -142,6 +144,41 @@ class WatchStateBuilderTest {
         val unmeasured = inputs().copy(health = WatchHealthInputs())
         assertEquals(null, WatchStateBuilder.build(unmeasured).vitals?.sleepMinutes)
         assertNotNull(WatchStateBuilder.build(unmeasured).vitals)
+    }
+
+    @Test
+    fun `the verdict travels as its key too, and the vitals say when they were written`() {
+        val written = now - 2 * 3_600_000L
+        fun vitalsFor(status: RecoveryStatus?, measuredAt: Long? = written, metrics: Boolean = true) = WatchStateBuilder.build(
+            inputs().copy(
+                health = WatchHealthInputs(
+                    metrics = if (metrics) metrics(steps = 4321, sleep = 410) else null,
+                    recovery = "Verdict", recoveryStatus = status, measuredAt = measuredAt
+                )
+            )
+        ).vitals
+
+        assertEquals(WatchRecoveryKeys.BELOW, vitalsFor(RecoveryStatus.STRAINED)?.recoveryLevel)
+        assertEquals(WatchRecoveryKeys.USUAL, vitalsFor(RecoveryStatus.IN_RANGE)?.recoveryLevel)
+        assertEquals(WatchRecoveryKeys.BETTER, vitalsFor(RecoveryStatus.RESTED)?.recoveryLevel)
+        assertNull(vitalsFor(RecoveryStatus.BUILDING_BASELINE)?.recoveryLevel)
+        assertNull(vitalsFor(RecoveryStatus.NO_DATA)?.recoveryLevel)
+        assertNull(vitalsFor(null)?.recoveryLevel)
+        assertEquals(written, vitalsFor(RecoveryStatus.IN_RANGE)?.measuredAt)
+        assertNull(vitalsFor(RecoveryStatus.IN_RANGE, metrics = false)?.measuredAt)
+        assertNull(vitalsFor(RecoveryStatus.IN_RANGE, measuredAt = 0L)?.measuredAt)
+    }
+
+    @Test
+    fun `the next game's page travels as an opaque key, never its path`() {
+        val idle = inputs().copy(sessions = WatchSessionInputs(nextGame = "Some game", nextGamePage = "Games/Some_Game/Some_Game.md"))
+
+        val state = WatchStateBuilder.build(idle)
+
+        assertEquals(WatchGameKeys.of("Games/Some_Game/Some_Game.md"), state.sessions.nextGameKey)
+        assertEquals(32, state.sessions.nextGameKey?.length)
+        assertFalse(BridgeCodec.encode(state).decodeToString().contains("Games/"))
+        assertNull(WatchStateBuilder.build(inputs().copy(sessions = WatchSessionInputs(nextGamePage = "Games/X/X.md"))).sessions.nextGameKey)
     }
 
     @Test

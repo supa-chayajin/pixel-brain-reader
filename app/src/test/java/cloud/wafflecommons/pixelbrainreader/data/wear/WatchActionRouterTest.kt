@@ -10,6 +10,7 @@ import cloud.wafflecommons.pixelbrainreader.data.focus.FocusSession
 import cloud.wafflecommons.pixelbrainreader.data.games.GameNightOutcome
 import cloud.wafflecommons.pixelbrainreader.data.games.GamePage
 import cloud.wafflecommons.pixelbrainreader.data.games.GameSessionController
+import cloud.wafflecommons.pixelbrainreader.data.games.GamesRepository
 import cloud.wafflecommons.pixelbrainreader.data.games.RunningGame
 import cloud.wafflecommons.pixelbrainreader.data.local.preferences.GamificationPreferences
 import cloud.wafflecommons.pixelbrainreader.data.modes.ContextMode
@@ -54,7 +55,8 @@ class WatchActionRouterTest {
     private val modes = mockk<ModesRepository>(relaxed = true)
     private val focus = mockk<FocusRepository>(relaxed = true)
     private val games = mockk<GameSessionController>(relaxed = true)
-    private val router = WatchActionRouter(store, toggles, moods, gamification, grantXp, modes, focus, games)
+    private val gamesRepository = mockk<GamesRepository>(relaxed = true)
+    private val router = WatchActionRouter(store, toggles, moods, gamification, grantXp, modes, focus, games, gamesRepository)
 
     private val zone = ZoneId.of("Europe/Paris")
     private val now = LocalDateTime.of(2026, 12, 12, 14, 30).atZone(zone).toInstant().toEpochMilli()
@@ -417,6 +419,23 @@ class WatchActionRouterTest {
 
         coEvery { games.current() } returns RunningGame(now, "Games/A/A.md")
         assertEquals(AckStatus.REJECTED, handle(WatchAction.StartGame("a2", now - minute)))
+    }
+
+    @Test
+    fun `a start names the game the watch showed by its key, refused once that page is gone`() = runTest {
+        val shown = mockk<GamePage> { every { path } returns "Games/B/B.md" }
+        val other = mockk<GamePage> { every { path } returns "Games/A/A.md" }
+        coEvery { gamesRepository.pages() } returns listOf(other, shown)
+        coEvery { games.start(shown, any(), any(), any(), any(), any()) } returns GameNightOutcome.NONE
+        coEvery { games.current() } returns null andThen RunningGame(now, "Games/B/B.md")
+
+        assertEquals(AckStatus.APPLIED, handle(WatchAction.StartGame("a1", now, page = WatchGameKeys.of("Games/B/B.md"))))
+        coVerify { games.start(shown, now = now, zone = zone, onlyWhenIdle = true, exactStart = now) }
+        coVerify(exactly = 0) { games.defaultPage(any()) }
+
+        coEvery { games.current() } returns null
+        assertEquals(AckStatus.REJECTED, handle(WatchAction.StartGame("a2", now, page = WatchGameKeys.of("Games/Gone/Gone.md"))))
+        coVerify(exactly = 1) { games.start(any(), any(), any(), any(), any(), any()) }
     }
 
     @Test

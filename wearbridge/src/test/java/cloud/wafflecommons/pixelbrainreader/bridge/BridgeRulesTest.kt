@@ -133,4 +133,12 @@ class BridgeRulesTest {
         assertTrue(BridgeVersions.phoneReads(number, BridgeVersions.V14_1))
         assertTrue(BridgeVersions.phoneReads(number, 150000L))
     }
+
+    @Test
+    fun `a game start names the page the watch showed, by a key that fits, or none`() {
+        assertTrue(WatchActions.isWellFormed(WatchAction.StartGame("a", at)))
+        assertTrue(WatchActions.isWellFormed(WatchAction.StartGame("a", at, page = "0123456789abcdef0123456789abcdef")))
+        assertFalse(WatchActions.isWellFormed(WatchAction.StartGame("a", at, page = "")))
+        assertFalse(WatchActions.isWellFormed(WatchAction.StartGame("a", at, page = "k".repeat(WatchActions.MAX_KEY + 1))))
+    }
 }

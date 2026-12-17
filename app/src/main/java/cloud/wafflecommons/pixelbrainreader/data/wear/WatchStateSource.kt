@@ -203,12 +203,14 @@ class WatchStateSource @Inject constructor(
             Triple(focusSession, game, check)
         }
             .mapLatest { (focusSession, game, check) ->
+                val next = if (game == null) games.defaultPage() else null
                 WatchSessionInputs(
                     focus = focusSession,
                     game = game,
                     gameTitle = game?.let { gamesRepository.page(it.page)?.title },
                     check = check,
-                    nextGame = if (game == null) games.defaultPage()?.title else null
+                    nextGame = next?.title,
+                    nextGamePage = next?.path
                 )
             }
             .orEmptyOnFailure("sessions", WatchSessionInputs())
@@ -240,8 +242,13 @@ class WatchStateSource @Inject constructor(
         return healthMetrics.changes
             .mapLatest {
                 val metrics = healthMetrics.getMetrics(day)
-                val verdict = RecoveryMath.readout(recovery.history(day, RecoveryMath.BASELINE_NIGHTS + 1).nights, day).verdict
-                WatchHealthInputs(metrics = metrics, recovery = verdict)
+                val readout = RecoveryMath.readout(recovery.history(day, RecoveryMath.BASELINE_NIGHTS + 1).nights, day)
+                WatchHealthInputs(
+                    metrics = metrics,
+                    recovery = readout.verdict,
+                    recoveryStatus = readout.status,
+                    measuredAt = healthMetrics.writtenAt(day)
+                )
             }
             .orEmptyOnFailure("health", null)
     }

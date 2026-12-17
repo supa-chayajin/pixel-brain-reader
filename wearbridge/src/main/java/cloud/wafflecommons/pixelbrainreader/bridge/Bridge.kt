@@ -71,6 +71,13 @@ object BridgeVersions {
     fun phoneReads(action: WatchAction, phoneVersion: Long): Boolean = phoneVersion >= minPhone(action)
 }
 
+/** Last night's recovery verdict as the bridge names it (14.1, Q49; persisted, never renamed). */
+object WatchRecoveryKeys {
+    const val BELOW = "below"
+    const val USUAL = "usual"
+    const val BETTER = "better"
+}
+
 /** What the phone's builder keeps the state within: one small Data Layer message, and a watch screen. */
 object WatchLimits {
     /** Today's tasks sent, open ones first. */

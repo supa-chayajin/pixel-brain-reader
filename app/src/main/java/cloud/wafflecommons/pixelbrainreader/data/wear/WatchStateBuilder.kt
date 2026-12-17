@@ -16,6 +16,7 @@ import cloud.wafflecommons.pixelbrainreader.bridge.WatchMood
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchMoodToday
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchNextAction
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchQuadrant
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchRecoveryKeys
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchSessions
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchTagGroup
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchState
@@ -29,6 +30,7 @@ import cloud.wafflecommons.pixelbrainreader.data.games.GameSessionGuard
 import cloud.wafflecommons.pixelbrainreader.data.games.RunningGame
 import cloud.wafflecommons.pixelbrainreader.data.games.SessionCheck
 import cloud.wafflecommons.pixelbrainreader.data.health.DailyHealthMetrics
+import cloud.wafflecommons.pixelbrainreader.data.health.RecoveryStatus
 import cloud.wafflecommons.pixelbrainreader.data.local.entity.DailyTaskEntity
 import cloud.wafflecommons.pixelbrainreader.data.local.entity.TimelineEntryEntity
 import cloud.wafflecommons.pixelbrainreader.data.meetings.MeetingPrep
@@ -101,7 +103,9 @@ data class WatchSessionInputs(
     val game: RunningGame? = null,
     val gameTitle: String? = null,
     val check: SessionCheck? = null,
-    val nextGame: String? = null
+    val nextGame: String? = null,
+    /** [nextGame]'s page (14.1, Q50): only its key ([WatchGameKeys]) travels. */
+    val nextGamePage: String? = null
 )
 
 /** The Work glances' sources: today's timeline and the top project's next action (its name and line). */
@@ -115,7 +119,11 @@ data class WatchWorkInputs(
 data class WatchHealthInputs(
     val metrics: DailyHealthMetrics? = null,
     val sleepFromHabit: Long? = null,
-    val recovery: String? = null
+    val recovery: String? = null,
+    /** Last night's verdict as a status (14.1, Q49): its key on the watch. */
+    val recoveryStatus: RecoveryStatus? = null,
+    /** When today's metrics were last written on this phone (`HealthMetricsRepository.writtenAt`). */
+    val measuredAt: Long? = null
 )
 
 /** What the phone knows at one moment ([WatchStateSource]); [WatchStateBuilder] turns it into the watch's state. */
@@ -325,7 +333,8 @@ object WatchStateBuilder {
         },
         focusMinutes = FocusSession.DURATIONS,
         focusOffered = ModeBlocks.FOCUS !in visibility.hiddenBlocks,
-        nextGame = inputs.nextGame?.let { BridgeText.line(it) }?.takeIf { it.isNotEmpty() }
+        nextGame = inputs.nextGame?.let { BridgeText.line(it) }?.takeIf { it.isNotEmpty() },
+        nextGameKey = inputs.nextGamePage?.takeIf { inputs.nextGame?.isNotBlank() == true }?.let(WatchGameKeys::of)
     )
 
     /** Today's meetings (calendar entries) still to come, the next first, and the top project's next action. */
@@ -349,7 +358,15 @@ object WatchStateBuilder {
         return WatchVitals(
             sleepMinutes = sleep?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt(),
             steps = inputs.metrics?.steps?.coerceIn(0L, Int.MAX_VALUE.toLong())?.toInt(),
-            recovery = inputs.recovery?.let { BridgeText.line(it) }?.takeIf { it.isNotEmpty() }
+            recovery = inputs.recovery?.let { BridgeText.line(it) }?.takeIf { it.isNotEmpty() },
+            recoveryLevel = when (inputs.recoveryStatus) {
+                RecoveryStatus.STRAINED -> WatchRecoveryKeys.BELOW
+                RecoveryStatus.IN_RANGE -> WatchRecoveryKeys.USUAL
+                RecoveryStatus.RESTED -> WatchRecoveryKeys.BETTER
+                RecoveryStatus.NO_DATA, RecoveryStatus.BUILDING_BASELINE, null -> null
+            },
+            // The time of what was read: none without today's metrics.
+            measuredAt = inputs.measuredAt?.takeIf { it > 0L && inputs.metrics != null }
         )
     }
 
