@@ -115,15 +115,18 @@ enum class WatchComplication {
         }
     },
 
-    /** Last night's sleep, "7h12", its ring toward 8 hours; nothing when it wasn't measured. */
+    /**
+     * Last night's sleep, "7h12", its ring toward 8 hours; nothing when it wasn't measured. The time
+     * alone, no "Sleep" word (14.1, the owner's Q81): the moon says it, and TalkBack reads the description.
+     */
     VITALS {
         override fun at(state: WatchState?, moment: Instant, zone: ZoneId): Shown? {
             val minutes = state.ofDay(moment, zone)?.vitals?.sleepMinutes?.takeIf { it > 0 } ?: return null
             val text = sleepText(minutes)
             return Shown(
                 text = text,
-                title = "Sleep",
-                longText = "Sleep $text",
+                title = null,
+                longText = text,
                 description = "Slept ${spokenDuration(minutes)} last night",
                 progress = Progress(minutes, SLEEP_GOAL_MINUTES)
             )

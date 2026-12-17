@@ -130,10 +130,10 @@ class WatchComplicationTest {
     }
 
     @Test
-    fun `the sleep shows its hours and minutes toward 8 hours, and nothing when not measured`() {
+    fun `the sleep shows its hours and minutes toward 8 hours, no word, and nothing when not measured`() {
         val shown = WatchComplication.VITALS.at(state, morning, zone)
 
-        assertEquals(Shown("7h12", "Sleep", "Sleep 7h12", "Slept 7 hours 12 minutes last night", Progress(432, 480)), shown)
+        assertEquals(Shown("7h12", null, "7h12", "Slept 7 hours 12 minutes last night", Progress(432, 480)), shown)
         fun sleep(minutes: Int?) = WatchComplication.VITALS.at(state.copy(vitals = WatchVitals(sleepMinutes = minutes)), morning, zone)
         assertEquals("0h45", sleep(45)?.text)
         assertEquals("Slept 45 minutes last night", sleep(45)?.description)

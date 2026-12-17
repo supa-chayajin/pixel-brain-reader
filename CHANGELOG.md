@@ -24,6 +24,11 @@ and with it the Capture screen.
   its tags added on the phone afterwards. Up to 60 tags travel; a tag over 64 characters stays on the
   phone. A 14.0 watch keeps its six.
 
+
+### Changed
+
+- **The sleep complication shows the time alone** (Q81): "7h12", without "Sleep"; the moon beside it
+  says it, and TalkBack still reads "Slept 7 hours 12 minutes last night".
 ### Fixed
 
 - **The 23:50 burn no longer writes an archived daily note back** (Q67): Room keeps every board it
