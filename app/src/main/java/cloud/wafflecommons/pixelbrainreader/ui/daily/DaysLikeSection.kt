@@ -28,7 +28,7 @@ import androidx.lifecycle.viewModelScope
 import cloud.wafflecommons.pixelbrainreader.data.days.DayLine
 import cloud.wafflecommons.pixelbrainreader.data.days.DaysLikeRepository
 import cloud.wafflecommons.pixelbrainreader.data.days.SimilarDay
-import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
+import cloud.wafflecommons.pixelbrainreader.data.device.ReadOnlyIndexing
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
 import cloud.wafflecommons.pixelbrainreader.data.modes.Visibility
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEmojiSet
@@ -113,7 +113,7 @@ class DaysLikeViewModel @Inject constructor(
     fun reload() = reads.update { it + 1 }
 
     private suspend fun load(today: LocalDate, visibility: Visibility): DaysLikeRead {
-        if (VaultWriteGate.readOnly) return DaysLikeRead(today, emptyList())
+        if (!ReadOnlyIndexing.indexes) return DaysLikeRead(today, emptyList())
         val similar = try {
             repository.likeToday(today, visibility)
         } catch (e: CancellationException) {

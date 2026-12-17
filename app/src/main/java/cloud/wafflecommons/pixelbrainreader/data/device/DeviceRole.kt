@@ -20,10 +20,11 @@ class DeviceRole @Inject constructor(@param:ApplicationContext private val conte
     /** The role saved for the next start, without changing the running one (see [apply]). */
     fun saved(): Boolean = load(context)
 
-    /** Saves the role and switches every writer to it at once. */
+    /** Saves the role and switches every writer to it at once; the debug indexing switch starts off (IX). */
     fun apply(readOnly: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean(KEY_READ_ONLY, readOnly) }
         VaultWriteGate.readOnly = readOnly
+        ReadOnlyIndexing.apply(context, false)
     }
 
     companion object {

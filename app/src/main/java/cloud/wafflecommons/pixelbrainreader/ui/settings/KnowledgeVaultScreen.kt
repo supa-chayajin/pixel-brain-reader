@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DeveloperMode
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Science
@@ -26,12 +27,14 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cloud.wafflecommons.pixelbrainreader.data.ai.GoldenSet
+import cloud.wafflecommons.pixelbrainreader.data.device.ReadOnlyIndexing
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 
 /**
  * Settings › AI & search › Knowledge vault (13.4, S-b and S-j): the vault's indexing, hybrid search,
  * the golden set's measure, and related notes while writing (the editor's bulb keeps its own switch).
- * The AI is off on a read-only device: nothing is embedded there, so the AI's controls are off.
+ * The AI is off on a read-only device: nothing is embedded there, so the AI's controls are off. A debug
+ * build lets it index into its own database (IX, 15.0), for Days like this and the measure.
  */
 @Composable
 fun KnowledgeVaultScreen(onBack: () -> Unit, viewModel: KnowledgeVaultViewModel = hiltViewModel()) {
@@ -41,22 +44,36 @@ fun KnowledgeVaultScreen(onBack: () -> Unit, viewModel: KnowledgeVaultViewModel 
     val goldenRunning = viewModel.isGoldenRunning.collectAsStateWithLifecycle().value
     val related = viewModel.relatedWhileWriting.collectAsStateWithLifecycle().value
     val readOnly = VaultWriteGate.readOnly
+    val readOnlyIndexing = viewModel.readOnlyIndexing.collectAsStateWithLifecycle().value
+    // IX (15.0): a read-only device embeds only under its debug switch.
+    val indexes = !readOnly || (ReadOnlyIndexing.offered && readOnlyIndexing)
 
     SettingsPageScaffold(page = SettingsPage.KNOWLEDGE, onBack = onBack) {
         SettingsGroup {
+            if (ReadOnlyIndexing.offered) {
+                row {
+                    SettingsSwitchRow(
+                        title = "Index on this read-only device",
+                        checked = readOnlyIndexing,
+                        onCheckedChange = viewModel::setReadOnlyIndexing,
+                        description = "Debug builds only: embeds the notes and the days into this device's own database, the days first, for Days like this. Gemini Nano, Chat and Coach stay off, private notes stay out, and nothing is written to the vault.",
+                        icon = Icons.Rounded.DeveloperMode
+                    )
+                }
+            }
             row {
                 SettingsNote(
-                    if (readOnly) {
-                        "The AI is off on this read-only device: the vault is not embedded. Search and the link check still work."
-                    } else {
-                        "Notes are embedded on this phone in the background each time the app starts, only the passages that changed. Tap below to start now."
+                    when {
+                        !readOnly -> "Notes are embedded on this phone in the background each time the app starts, only the passages that changed. Tap below to start now."
+                        indexes -> "The debug switch is on: this read-only device embeds the notes and the days into its own database. The vault is never written."
+                        else -> "The AI is off on this read-only device: the vault is not embedded. Search and the link check still work."
                     }
                 )
             }
             row {
                 VaultIndexRow(
                     state = indexing,
-                    enabled = !readOnly,
+                    enabled = indexes,
                     onIndex = viewModel::index,
                     onDismiss = viewModel::dismissIndexingState
                 )
@@ -94,7 +111,7 @@ fun KnowledgeVaultScreen(onBack: () -> Unit, viewModel: KnowledgeVaultViewModel 
                 )
             }
             // R1: the retrieval harness, on the vault's golden set (read-only, on the device).
-            if (!readOnly) {
+            if (indexes) {
                 row { MeasureRetrievalRow(summary = goldenSummary, running = goldenRunning, onRun = viewModel::runGoldenSet) }
             }
         }

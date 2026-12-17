@@ -7,7 +7,7 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.WorkManager
 import cloud.wafflecommons.pixelbrainreader.data.ai.GoldenSet
 import cloud.wafflecommons.pixelbrainreader.data.ai.GoldenSetRunner
-import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
+import cloud.wafflecommons.pixelbrainreader.data.device.ReadOnlyIndexing
 import cloud.wafflecommons.pixelbrainreader.data.repository.UserPreferencesRepository
 import cloud.wafflecommons.pixelbrainreader.data.workers.IndexingWorker
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -46,6 +46,10 @@ class KnowledgeVaultViewModel @Inject constructor(
     private val _isGoldenRunning = MutableStateFlow(false)
     val isGoldenRunning: StateFlow<Boolean> = _isGoldenRunning.asStateFlow()
 
+    /** IX (15.0): a read-only device's debug switch (only a debug build offers it). */
+    private val _readOnlyIndexing = MutableStateFlow(ReadOnlyIndexing.switchedOn)
+    val readOnlyIndexing: StateFlow<Boolean> = _readOnlyIndexing.asStateFlow()
+
     init {
         // Re-attach to any run in flight (a run started before the process died, a chain of runs).
         viewModelScope.launch {
@@ -60,13 +64,29 @@ class KnowledgeVaultViewModel @Inject constructor(
      * Battery only: requiring device-idle would wait for Doze, and the tap would seem to do nothing.
      */
     fun index() {
-        // No embedding on a read-only device: its AI is off.
-        if (VaultWriteGate.readOnly) return
+        // No embedding on a read-only device (its AI is off), unless its debug switch (IX).
+        if (!ReadOnlyIndexing.indexes) return
         WorkManager.getInstance(context).enqueueUniqueWork(
             IndexingWorker.UNIQUE_WORK_NAME,
             ExistingWorkPolicy.KEEP,
             IndexingWorker.request(tag = "manual_indexing")
         )
+    }
+
+    /**
+     * IX (15.0): turns a read-only device's debug switch on (a run starts at once) or off (the run in
+     * progress stops; the vectors stay, so turning it back on is instant).
+     */
+    fun setReadOnlyIndexing(on: Boolean) {
+        if (!ReadOnlyIndexing.offered) return
+        ReadOnlyIndexing.apply(context, on)
+        _readOnlyIndexing.value = on
+        val work = WorkManager.getInstance(context)
+        if (on) {
+            work.enqueueUniqueWork(IndexingWorker.UNIQUE_WORK_NAME, ExistingWorkPolicy.KEEP, IndexingWorker.request(tag = "manual_indexing"))
+        } else {
+            work.cancelUniqueWork(IndexingWorker.UNIQUE_WORK_NAME)
+        }
     }
 
     /** Acknowledge a finished run (success or failure): the row goes back to idle. */
@@ -83,7 +103,7 @@ class KnowledgeVaultViewModel @Inject constructor(
     }
 
     fun runGoldenSet() {
-        if (VaultWriteGate.readOnly || _isGoldenRunning.value) return
+        if (!ReadOnlyIndexing.indexes || _isGoldenRunning.value) return
         viewModelScope.launch {
             _isGoldenRunning.value = true
             try {

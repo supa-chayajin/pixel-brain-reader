@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 The int8 encoder waits, without a date.
 
+### Added
+
+- **Index on this read-only device** (debug builds only; 15.0's IX, the owner's R17): a switch on
+  Settings › Knowledge vault lets a read-only device embed the notes and the days into its own
+  database, the days first, so Days like this works on real notes before a signed build. Gemini
+  Nano, Chat and Coach stay off, private notes stay out, nothing is written to the vault, and a
+  release build never offers it.
+
 ### Fixed
 
 - **Settings › Reminders' lines** (found in 14.1's tablet check): the Reminders row says "monthly

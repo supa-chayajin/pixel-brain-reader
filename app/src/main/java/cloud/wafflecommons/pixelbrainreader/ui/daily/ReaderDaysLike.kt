@@ -19,7 +19,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import cloud.wafflecommons.pixelbrainreader.data.days.DaysLikeRepository
 import cloud.wafflecommons.pixelbrainreader.data.days.DaysLikeResult
-import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
+import cloud.wafflecommons.pixelbrainreader.data.device.ReadOnlyIndexing
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEmojiSet
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodScoreWords
@@ -70,7 +70,7 @@ fun ReaderDaysLikeCard(
     modifier: Modifier = Modifier,
     viewModel: ReaderDaysLikeViewModel = hiltViewModel()
 ) {
-    if (VaultWriteGate.readOnly) return
+    if (!ReadOnlyIndexing.indexes) return
     // A new day starts afresh: never the previous note's days under this one.
     key(day) {
         var near by remember { mutableStateOf(false) }

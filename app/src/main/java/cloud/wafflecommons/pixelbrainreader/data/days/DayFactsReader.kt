@@ -1,6 +1,7 @@
 package cloud.wafflecommons.pixelbrainreader.data.days
 
 import android.util.Log
+import cloud.wafflecommons.pixelbrainreader.data.device.ReadOnlyIndexing
 import cloud.wafflecommons.pixelbrainreader.data.games.GamesRepository
 import cloud.wafflecommons.pixelbrainreader.data.games.GamingStats
 import cloud.wafflecommons.pixelbrainreader.data.local.dao.DailyDashboardDao
@@ -87,7 +88,8 @@ class DayFactsReader @Inject constructor(
         build(mapOf(today to parsed)).first().copy(steps = null)
     }
 
-    override suspend fun privateSwitchOn(): Boolean = userPreferences.privateNotesInAi.first()
+    // IX (15.0): never on a read-only device, whatever a stale preference says.
+    override suspend fun privateSwitchOn(): Boolean = ReadOnlyIndexing.privateNotes(userPreferences.privateNotesInAi.first())
 
     /** Private notes may count now: the switch is on and the journal unlocked (settled decisions #20, #21). */
     suspend fun privateAllowed(): Boolean = privateSwitchOn() && privateVaultSession.isOpen()

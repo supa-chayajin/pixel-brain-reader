@@ -2,7 +2,7 @@ package cloud.wafflecommons.pixelbrainreader.data.days
 
 import cloud.wafflecommons.pixelbrainreader.data.ai.DaysLikeQuestion
 import cloud.wafflecommons.pixelbrainreader.data.ai.VectorSearchEngine
-import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
+import cloud.wafflecommons.pixelbrainreader.data.device.ReadOnlyIndexing
 import cloud.wafflecommons.pixelbrainreader.data.local.dao.DayVectorDao
 import cloud.wafflecommons.pixelbrainreader.data.local.dao.DayVectorTableSignature
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
@@ -80,11 +80,11 @@ class DaysLikeRepository @Inject constructor(
      * The past days most like [day] (a daily note open in the reader) under [visibility]. A past day
      * is compared through its stored vector, so the model never loads; today through what Daily's
      * block reads ([likeToday]). The day itself, today and later never come back ([DayRanking]).
-     * Nothing on a read-only device.
+     * Nothing on a read-only device, unless its debug switch (IX).
      */
     suspend fun likeDay(day: LocalDate, today: LocalDate, visibility: Visibility): DaysLikeResult =
         withContext(Dispatchers.IO) {
-            if (VaultWriteGate.readOnly) return@withContext DaysLikeResult.Found(emptyList())
+            if (!ReadOnlyIndexing.indexes) return@withContext DaysLikeResult.Found(emptyList())
             vectorSearchEngine.ensureSchemaVersion()
             val vectors = storedVectors()
             when {
@@ -115,7 +115,7 @@ class DaysLikeRepository @Inject constructor(
 
     private suspend fun find(today: LocalDate, visibility: Visibility): Pair<DayFacts, List<SimilarDay>>? =
         withContext(Dispatchers.IO) {
-            if (VaultWriteGate.readOnly) return@withContext null
+            if (!ReadOnlyIndexing.indexes) return@withContext null
             // A new embedder wipes the days' vectors first: none is compared across two models.
             vectorSearchEngine.ensureSchemaVersion()
             val vectors = storedVectors()

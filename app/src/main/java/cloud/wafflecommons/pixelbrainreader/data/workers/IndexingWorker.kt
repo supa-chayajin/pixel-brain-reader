@@ -24,7 +24,7 @@ import cloud.wafflecommons.pixelbrainreader.data.days.DayFactsReader
 import cloud.wafflecommons.pixelbrainreader.data.days.DayIndexer
 import cloud.wafflecommons.pixelbrainreader.data.days.DayVariant
 import cloud.wafflecommons.pixelbrainreader.data.days.RoomDayVectorStore
-import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
+import cloud.wafflecommons.pixelbrainreader.data.device.ReadOnlyIndexing
 import cloud.wafflecommons.pixelbrainreader.data.local.AppDatabase
 import cloud.wafflecommons.pixelbrainreader.data.local.dao.EmbeddingDao
 import cloud.wafflecommons.pixelbrainreader.data.local.dao.FileDao
@@ -112,7 +112,8 @@ class IndexingWorker @AssistedInject constructor(
     private var lastProgressAt = 0L
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        if (VaultWriteGate.readOnly) return@withContext Result.success() // no embeddings (AI) on a read-only device
+        // No embeddings (AI) on a read-only device, unless its debug switch (IX, 15.0).
+        if (!ReadOnlyIndexing.indexes) return@withContext Result.success()
         val budget = RunBudget(RUN_BUDGET_MS)
         val startTime = System.currentTimeMillis()
         try {
@@ -121,10 +122,15 @@ class IndexingWorker @AssistedInject constructor(
             vectorSearchEngine.ensureSchemaVersion()
             purgeNeverEmbedded()
 
+            // IX (15.0): under a read-only device's debug switch the days come first, so Days like this
+            // works in minutes instead of after the whole vault.
+            val daysFirst = ReadOnlyIndexing.active
+            if (daysFirst && !indexDays(budget)) return@withContext handOver(Tally(0))
+
             val candidates = findCandidates()
             if (candidates.isEmpty()) {
                 Log.d(TAG, "No embeddable candidates — only the days, if any changed.")
-                if (!indexDays(budget)) return@withContext handOver(Tally(0))
+                if (!daysFirst && !indexDays(budget)) return@withContext handOver(Tally(0))
                 userPrefs.setLastIndexTime(startTime)
                 return@withContext Result.success()
             }
@@ -143,7 +149,7 @@ class IndexingWorker @AssistedInject constructor(
                 tally.notesDone++
                 reportProgress(tally)
             }
-            if (!indexDays(budget)) return@withContext handOver(tally)
+            if (!daysFirst && !indexDays(budget)) return@withContext handOver(tally)
 
             userPrefs.setLastIndexTime(startTime)
             Log.i(TAG, "IndexingWorker done: ${tally.summary()}")
@@ -291,14 +297,14 @@ class IndexingWorker @AssistedInject constructor(
         // Days like this (13.6, SB4): with the switch off, the days' private vectors go at once too,
         // not only once the notes are done (a run may hand over, or the model fail, before the days).
         try {
-            if (!userPrefs.privateNotesInAi.first()) dayVectorStore.deleteVariant(DayVariant.WITH_PRIVATE)
+            if (!ReadOnlyIndexing.privateNotes(userPrefs.privateNotesInAi.first())) dayVectorStore.deleteVariant(DayVariant.WITH_PRIVATE)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "Purge of the days' private vectors skipped: ${e.javaClass.simpleName}")
         }
         try {
-            val stale = neverEmbedded(embeddingDao.fileIds(), includePrivate = userPrefs.privateNotesInAi.first())
+            val stale = neverEmbedded(embeddingDao.fileIds(), includePrivate = ReadOnlyIndexing.privateNotes(userPrefs.privateNotesInAi.first()))
             stale.forEach { embeddingDao.deleteByFileId(it) }
             if (stale.isNotEmpty()) Log.i(TAG, "IndexingWorker: dropped the vectors of ${stale.size} note(s) kept out of the index")
         } catch (e: CancellationException) {
@@ -312,7 +318,8 @@ class IndexingWorker @AssistedInject constructor(
         val today = java.time.LocalDate.now()
         // Settled decision #20: private notes only when the owner switched them on, and only while the
         // journal is unlocked to decrypt them (12.18, V3; checked before the model is loaded).
-        val includePrivate = userPrefs.privateNotesInAi.first() && privateVaultSession.isOpen()
+        // IX (15.0): never on a read-only device, whatever a stale preference says.
+        val includePrivate = ReadOnlyIndexing.privateNotes(userPrefs.privateNotesInAi.first()) && privateVaultSession.isOpen()
         val candidates = embeddingCandidates(files, today, includePrivate)
         if (candidates.isEmpty() && files.isNotEmpty()) {
             val byType = files.groupingBy { it.type }.eachCount()

@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScope
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
+import cloud.wafflecommons.pixelbrainreader.data.device.ReadOnlyIndexing
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.ui.utils.isWideLayout
 import androidx.compose.foundation.lazy.items
@@ -166,7 +167,7 @@ fun DailyNoteScreen(
     val visibility by modesViewModel.visibility.collectAsStateWithLifecycle()
     // 13.7 (OH, the owner's A9): a block the mode hides shows neither on screen nor in "More today".
     val modeShows = { section: DailySection -> section.key !in visibility.hiddenBlocks }
-    val daysLikeOffered = !VaultWriteGate.readOnly && state.date == daysLikeToday && modeShows(DailySection.DAYS_LIKE)
+    val daysLikeOffered = ReadOnlyIndexing.indexes && state.date == daysLikeToday && modeShows(DailySection.DAYS_LIKE)
     val daysLikeShowing = daysLikeOffered && (DailySection.DAYS_LIKE in shownSections || moreExpanded)
     LaunchedEffect(daysLikeShowing) { daysLikeViewModel.setShown(daysLikeShowing) }
     // Rows built under another screen-share safe than the current one never show, not even a frame.

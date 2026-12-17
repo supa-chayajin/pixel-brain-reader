@@ -177,6 +177,12 @@ owner asked for it on 2026-11-08 to read the real vault on a tablet. Writes from
 device (health, habits, chores, mood) are a separate plan
 (`documentation/plans/2026-11-08-read-only-device.md`, "Phase 2"), never a quiet exception.
 
+*One nuance, debug builds only* (15.0's IX, the owner's answer of 2026-12-17): a switch on the
+Knowledge vault page lets a read-only device embed the notes and the days into its own database,
+never the vault, so Days like this and the brain map are tuned on real notes before a signed
+build. Gemini Nano, Chat and Coach stay off there, private notes never enter it, the switch never
+makes the device a writer, and a release build neither offers nor honours it.
+
 ## 19. Every tag has a GitHub release
 
 A version tag never reaches GitHub on its own. Pushing `vX.Y.Z` and creating its release

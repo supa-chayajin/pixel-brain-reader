@@ -1,6 +1,7 @@
 package cloud.wafflecommons.pixelbrainreader
 
 import cloud.wafflecommons.pixelbrainreader.data.device.DeviceRole
+import cloud.wafflecommons.pixelbrainreader.data.device.ReadOnlyIndexing
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import android.app.Application
 import android.util.Log
@@ -62,6 +63,7 @@ class PixelBrainApplication : Application(), Configuration.Provider {
         // The device's role first, before Hilt builds anything that could write the vault
         // (VaultWriteGate) or start the AI (LocalAiManager).
         VaultWriteGate.readOnly = DeviceRole.load(this)
+        ReadOnlyIndexing.switchedOn = ReadOnlyIndexing.load(this)
         super.onCreate()
         // CrashActivity runs in a separate `:crash` process (see manifest);
         // that process boots its own Application instance. Skip all of the
@@ -97,7 +99,8 @@ class PixelBrainApplication : Application(), Configuration.Provider {
         // app (and the mutation baseline) is the real saved state from the first frame.
         appScope.launch { safely("Gamification hydrate") { gamificationRepository.get().loadState() } }
         runStartupReconcile()
-        if (!VaultWriteGate.readOnly) scheduleVaultIndexing() // no embeddings (AI) on a read-only device
+        // No embeddings (AI) on a read-only device, unless its debug switch (IX, 15.0).
+        if (ReadOnlyIndexing.indexes) scheduleVaultIndexing()
         registerBackgroundObserver()
         // (Re)schedule reminder notifications from the saved preferences. Also
         // creates the notification channels. Cheap; runs off the main thread.
