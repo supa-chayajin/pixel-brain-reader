@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 The int8 encoder waits, without a date.
 
+### Fixed
+
+- **Settings › Reminders' lines** (found in 14.1's tablet check): the Reminders row says "monthly
+  reports" where it still named the weekly review's "reviews" (gone in 14.1, Q88), and the evening
+  check-in's description names the energy step it asks since 14.0 (MM4).
+
 ## [14.1.0] — 2026-12-17
 
 The rest of the watch companion (RFC-010 in the vault), from the owner's answers of 17 December
