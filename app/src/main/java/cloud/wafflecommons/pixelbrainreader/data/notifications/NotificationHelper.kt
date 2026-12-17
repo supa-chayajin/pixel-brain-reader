@@ -49,7 +49,6 @@ object NotificationHelper {
     private const val NOTIF_GUARD = 2003
     private const val NOTIF_OBJECTIVES = 2004
     private const val NOTIF_CHECKIN = 2005
-    private const val NOTIF_WEEKLY_REVIEW = 2006
     private const val NOTIF_MONTHLY_REPORTS = 2007
     private const val NOTIF_SECURITY_WATCH = 2008
     /** One per meeting: this base plus a hash of the entry, so two meetings never replace each other. */
@@ -137,21 +136,13 @@ object NotificationHelper {
         nm.createNotificationChannel(
             NotificationChannel(
                 CHANNEL_REVIEWS,
-                "Weekly review & monthly reports",
+                "Monthly reports",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
                 description = "When the weekly review or a monthly report is written. Quiet."
                 group = GROUP_REMINDERS
             }
         )
-    }
-
-    /** The weekly review is written (12.13, opt-in): opens it. [copy] (14.1, WO7): the watch posts its own. */
-    fun postWeeklyReview(context: Context, week: Int, copy: PhoneCopy? = null) {
-        ensureChannels(context)
-        val builder = baseBuilder(context, CHANNEL_REVIEWS, title = ReminderPrompts.weeklyTitle(week), text = ReminderPrompts.WEEKLY_TEXT)
-            .setContentIntent(activityPending(context, 5, marked(WidgetNav.openIntent(context, WidgetNav.SCREEN_WEEKLY_REVIEW), copy)))
-        notify(context, NOTIF_WEEKLY_REVIEW, builder.withCopy(context, copy))
     }
 
     /** Last month's reports are written (12.13, opt-in): opens the one the mode shows. */
@@ -366,7 +357,7 @@ object NotificationHelper {
         when (kind) {
             WatchPromptKinds.VAULT -> manager.cancel(NOTIF_VAULT)
             WatchPromptKinds.CHORES -> manager.cancel(NOTIF_CHORES)
-            WatchPromptKinds.REVIEWS -> manager.cancel(if (occurrence.startsWith("week:")) NOTIF_WEEKLY_REVIEW else NOTIF_MONTHLY_REPORTS)
+            WatchPromptKinds.REVIEWS -> manager.cancel(NOTIF_MONTHLY_REPORTS)
             WatchPromptKinds.MEETING_PREP -> manager.cancel(NOTIF_MEETING_BASE + (occurrence.hashCode() and 0x7FF))
             WatchPromptKinds.ONE_ON_ONE -> manager.cancel(NOTIF_ONE_ON_ONE_BASE + (occurrence.hashCode() and 0x7FF))
             WatchPromptKinds.CHECK_IN -> manager.cancel(NOTIF_CHECKIN)

@@ -72,7 +72,7 @@ class RemindersViewModel @Inject constructor(
         }
     }
 
-    /** A notification when the weekly review or a monthly report is written (12.13): off until switched on. */
+    /** A notification when the monthly reports are written (12.13): off until switched on. */
     val reviewNotificationsEnabled: StateFlow<Boolean> =
         userPrefs.reviewNotifications.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 

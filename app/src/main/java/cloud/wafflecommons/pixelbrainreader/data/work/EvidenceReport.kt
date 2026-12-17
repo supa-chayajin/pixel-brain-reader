@@ -8,7 +8,7 @@ import java.time.format.TextStyle
 import java.time.temporal.IsoFields
 import java.util.Locale
 
-/** A reporting period: a month or a quarter (a week only inside the weekly review). */
+/** A reporting period: a month or a quarter (a week was only the weekly review's, retired in 14.1). */
 sealed class ReportPeriod {
     abstract val start: LocalDate
     abstract val end: LocalDate
@@ -26,7 +26,7 @@ sealed class ReportPeriod {
         override fun next() = Month(month.plusMonths(1))
     }
 
-    /** An ISO week (Monday to Sunday), for the weekly review's work counts (D6); never a report of its own. */
+    /** An ISO week (Monday to Sunday): the weekly review's work counts (D6) until 14.1 (Q88); never a report of its own. */
     data class Week(val monday: LocalDate) : ReportPeriod() {
         override val start: LocalDate get() = monday
         override val end: LocalDate get() = monday.plusDays(6)

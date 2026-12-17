@@ -169,7 +169,6 @@ fun MainScreen(
     viewModel: MainViewModel = hiltViewModel(),
     shareImportViewModel: cloud.wafflecommons.pixelbrainreader.ui.share.ShareImportViewModel = hiltViewModel(),
     moodViewModel: cloud.wafflecommons.pixelbrainreader.ui.mood.MoodViewModel = hiltViewModel(),
-    weeklyCoachViewModel: cloud.wafflecommons.pixelbrainreader.ui.review.WeeklyCoachViewModel = hiltViewModel(),
     chatScopeViewModel: cloud.wafflecommons.pixelbrainreader.ui.ai.ChatScopeViewModel = hiltViewModel(),
     syncMarksViewModel: SyncMarksViewModel = hiltViewModel(),
     navViewModel: NavViewModel = hiltViewModel()
@@ -959,11 +958,6 @@ fun MainScreen(
                                                         navController.navigate(V11Routes.handoff(path.substringBeforeLast('/'), link))
                                                     }
                                                 },
-                                            // A weekly review asks the Coach about its week (12.13, D6), then opens Chat.
-                                            onAskCoach = uiState.selectedFilePath
-                                                ?.takeIf(weeklyCoachViewModel::canAsk)
-                                                // Chat opens as its tab: a second Chat pushed over the list left the tabs' saved stacks lost.
-                                                ?.let { path -> { weeklyCoachViewModel.askCoach(path) { navigateToTab(Screen.Chat) } } },
                                             // K2 (12.20): Chat on this note alone; never a private note, no AI read-only.
                                             onAskNote = uiState.selectedFilePath
                                                 ?.takeUnless { VaultWriteGate.readOnly }

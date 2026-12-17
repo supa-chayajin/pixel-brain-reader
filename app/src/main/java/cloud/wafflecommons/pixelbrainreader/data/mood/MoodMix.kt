@@ -5,7 +5,7 @@ import cloud.wafflecommons.pixelbrainreader.data.repository.MoodEntry
 /**
  * What a set of check-ins says on the Mood Meter (v14, MM5): how many fall in each quadrant and at each
  * energy, a day's quadrant (the owner's Q19) and the words a day named most. Pure: the day card, Daily's
- * face, the weekly review, Days like this and Wrapped all count through it, so they agree.
+ * face, Days like this and Wrapped all count through it, so they agree.
  *
  * A check-in's quadrant is the one the screens show ([MoodMeter.quadrantOf]): derived from its face and
  * energy, else its pick while that is still a candidate; a key this version doesn't know counts as none.

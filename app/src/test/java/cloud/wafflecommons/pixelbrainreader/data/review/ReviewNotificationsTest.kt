@@ -59,10 +59,8 @@ class ReviewNotificationsTest {
     }
 
     @Test
-    fun `the weekly key opens the last due week's review, when it exists`() = runTest {
-        assertEquals("10_Journal/Weekly/2026-W46.md", opener.resolve(ReviewNoteViewModel.WEEKLY, now))
-        coEvery { fileRepository.fileExists(any()) } returns false
-        assertNull(opener.resolve(ReviewNoteViewModel.WEEKLY, now))
+    fun `the weekly key leads nowhere since the weekly review went (14_1, Q88)`() = runTest {
+        assertNull(opener.resolve("weekly", now))
     }
 
     @Test

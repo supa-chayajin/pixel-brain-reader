@@ -13,7 +13,6 @@ import cloud.wafflecommons.pixelbrainreader.data.repository.DailyDashboardReposi
 import cloud.wafflecommons.pixelbrainreader.data.review.MonthlyReports
 import cloud.wafflecommons.pixelbrainreader.data.review.MonthlyReportsRepository
 import cloud.wafflecommons.pixelbrainreader.data.review.ReviewNotifier
-import cloud.wafflecommons.pixelbrainreader.data.review.WeeklyReviewRepository
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.CancellationException
@@ -26,7 +25,6 @@ class DailyExportWorker @AssistedInject constructor(
     @Assisted appContext: Context,
     @Assisted workerParams: WorkerParameters,
     private val dashboardRepository: DailyDashboardRepository,
-    private val weeklyReviewRepository: WeeklyReviewRepository,
     private val monthlyReportsRepository: MonthlyReportsRepository,
     private val reviewNotifier: ReviewNotifier
 ) : CoroutineWorker(appContext, workerParams) {
@@ -58,18 +56,11 @@ class DailyExportWorker @AssistedInject constructor(
     }
 
     /**
-     * The weekly review (D6) and the monthly reports (D7) once the period's last board is burned.
+     * The monthly reports (D7) once the month's last board is burned (the weekly review went in 14.1, Q88).
      * Never fails the burn: what can't be written is logged and tried again the next night.
      */
     private suspend fun writeReviews() {
         val now = LocalDateTime.now()
-        try {
-            weeklyReviewRepository.writeDue(now)?.let { reviewNotifier.weeklyWritten(it) }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w("DailyExportWorker", "Weekly review not written (non-fatal)", e)
-        }
         try {
             reviewNotifier.monthlyWritten(MonthlyReports.lastDue(now), monthlyReportsRepository.writeDue(now))
         } catch (e: CancellationException) {

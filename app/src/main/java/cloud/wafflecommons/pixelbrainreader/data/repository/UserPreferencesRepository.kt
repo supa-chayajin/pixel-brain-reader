@@ -74,7 +74,9 @@ class UserPreferencesRepository @Inject constructor(
         stringPreferencesKey("embedding_model_filename"),
         stringPreferencesKey("llm_model_name"),
         booleanPreferencesKey("briefing_expanded_state"),
-        booleanPreferencesKey("oracle_expanded_state")
+        booleanPreferencesKey("oracle_expanded_state"),
+        // 14.1 (Q88): the weekly review's last week written; the review went.
+        stringPreferencesKey("weekly_review_written")
     )
 
     /**
@@ -240,15 +242,6 @@ class UserPreferencesRepository @Inject constructor(
 
     suspend fun setOneOnOneReminders(enabled: Boolean) {
         context.dataStore.edit { preferences -> preferences[KEY_ONE_ON_ONE_REMINDERS] = enabled }
-    }
-
-    // --- Weekly review (12.13, D6): the last week written, so a deleted note isn't written again ---
-    private val KEY_WEEKLY_REVIEW_WRITTEN = stringPreferencesKey("weekly_review_written")
-
-    val weeklyReviewWritten: Flow<String?> = setting { it[KEY_WEEKLY_REVIEW_WRITTEN] }
-
-    suspend fun setWeeklyReviewWritten(weekKey: String) {
-        context.dataStore.edit { preferences -> preferences[KEY_WEEKLY_REVIEW_WRITTEN] = weekKey }
     }
 
     // --- Security watch (13.6, WM1): the last ISO week written ("2026-W49"), so a deleted note isn't written again ---

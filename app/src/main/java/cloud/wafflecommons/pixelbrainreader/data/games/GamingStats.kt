@@ -39,7 +39,7 @@ data class GamingCard(
 }
 
 /**
- * A period's play for the weekly note and the monthly report (13.6, GV3): its minutes, the [days]
+ * A period's play for the monthly report (13.6, GV3): its minutes, the [days]
  * played, every game of the period (most first), the awards earned in it, and the period before's
  * minutes.
  */

@@ -31,7 +31,7 @@ sealed interface SecurityWatchOutcome {
  * The security watch (13.6, WM1): once a week, one osv.dev query per package of the watchlist
  * ([SecurityWatchlist.PATH]), then the week's French note ([SecurityWatchNote]). No watchlist, or an
  * empty one, means no network call and no note. A week already written (remembered on the phone,
- * like the weekly review's key, so a deleted note doesn't come back) or a note already on disk is
+ * like the monthly reports' month, so a deleted note doesn't come back) or a note already on disk is
  * kept. Nothing on a read-only device.
  */
 @Singleton

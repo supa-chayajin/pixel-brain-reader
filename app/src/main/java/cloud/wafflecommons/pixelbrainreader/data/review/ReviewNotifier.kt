@@ -43,21 +43,13 @@ class ReviewNotifier @Inject constructor(
     private val watchCopies: WatchCopies
 ) {
 
-    suspend fun weeklyWritten(path: String) {
-        if (!userPrefs.reviewNotifications.first()) return
-        val week = ReviewWeek.fromPath(path) ?: return
-        // Notifications per mode (13.6, WM3): the mode read from disk at post time.
-        if (!userPrefs.notificationShows(NotificationModes.REVIEWS, modesRepository.modeAtPostTime())) return
-        // 14.1 (WO7, Q57): the watch posts its own; the phone's then stays off the wrist.
-        val copy = watchCopies.offer(ReminderPrompts.weekly(week.week, System.currentTimeMillis(), ZoneId.systemDefault()))
-        NotificationHelper.postWeeklyReview(context, week.week, copy)
-    }
-
     suspend fun monthlyWritten(month: YearMonth, reports: List<WrittenReport>) {
         if (reports.isEmpty() || !userPrefs.reviewNotifications.first()) return
+        // Notifications per mode (13.6, WM3): the mode read from disk at post time.
         if (!userPrefs.notificationShows(NotificationModes.REVIEWS, modesRepository.modeAtPostTime())) return
         val visibility = modesRepository.currentVisibility()
         if (ReviewNotifications.announceMonthly(reports, !visibility.muteWorkNotifications, visibility.workFolders.isNotEmpty())) {
+            // 14.1 (WO7, Q57): the watch posts its own; the phone's then stays off the wrist.
             val copy = watchCopies.offer(ReminderPrompts.monthly(month, System.currentTimeMillis(), ZoneId.systemDefault()))
             NotificationHelper.postMonthlyReports(context, month, copy)
         }

@@ -29,7 +29,7 @@ class RecoveryRepository @Inject constructor(
     suspend fun history(last: LocalDate, nights: Int): RecoveryHistory {
         val first = last.minusDays(nights.toLong() - 1)
         // Health Connect answers a foreground app only (13.6, SM1): the ON_STOP and nightly burns, the
-        // weekly review, the console syncs and the widgets read the vault's nights instead of logging a
+        // console syncs and the widgets read the vault's nights instead of logging a
         // refusal each time.
         val live = appClock.isInForeground.value &&
             healthConnectManager.getSdkStatus() == HealthConnectClient.SDK_AVAILABLE

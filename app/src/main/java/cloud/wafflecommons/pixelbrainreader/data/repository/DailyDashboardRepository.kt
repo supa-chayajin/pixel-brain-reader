@@ -320,7 +320,7 @@ class DailyDashboardRepository @Inject constructor(
 
         // One full sync for the night's burns: settled decision #6's one exception, kept on purpose
         // (owner, 2026-12-17): it pushes the night's note even when the desktop pushed first, and brings
-        // the desktop's changes in before the Sunday weekly review lists the week's notes.
+        // the desktop's changes in before the monthly reports read the vault.
         if (days.isNotEmpty()) {
             fileRepository.syncRepository(null, null, "main")
         }

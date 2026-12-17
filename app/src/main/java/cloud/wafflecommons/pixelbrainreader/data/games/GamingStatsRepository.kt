@@ -15,7 +15,7 @@ import javax.inject.Singleton
 
 /**
  * Gaming in the stats (13.6, GV3): Life Stats' Gaming card, the gaming rows of Honest insights, and
- * the weekly note's and monthly report's 🎮 section. Reads only: the sessions files, the game pages
+ * the monthly report's 🎮 section. Reads only: the sessions files, the game pages
  * and their links, and the trophy and achievement files a console sync wrote since the period began
  * (a sync rewrites the file after each earn, so the files changed since then hold every earn of the
  * period). Health comes through [HealthInsightsRepository], so the insights are for a screen only.

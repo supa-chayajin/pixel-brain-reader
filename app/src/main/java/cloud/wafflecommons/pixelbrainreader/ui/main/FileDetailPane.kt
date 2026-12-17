@@ -52,7 +52,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Hub
-import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.QuestionAnswer
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.AssistChip
@@ -183,8 +182,6 @@ fun FileDetailPane(
     onOpenNote: (String) -> Unit = {},
     /** Hands the note off to a desktop session (a link to it); null when it can't be. */
     onHandOff: (() -> Unit)? = null,
-    /** Asks the Coach about the week a weekly review covers (12.13, D6); null for any other note. */
-    onAskCoach: (() -> Unit)? = null,
     /** "Ask this note" (K2, 12.20): Chat on this note alone; null where it can't be asked. */
     onAskNote: (() -> Unit)? = null,
     /** What the last sync did to this note, which its history opens on (K3, D4); null if nothing. */
@@ -302,15 +299,6 @@ fun FileDetailPane(
                                 Icon(
                                     imageVector = Icons.Rounded.QuestionAnswer,
                                     contentDescription = "Ask this note",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                        if (onAskCoach != null) {
-                            IconButton(onClick = onAskCoach, shapes = IconButtonDefaults.shapes(), modifier = Modifier.size(36.dp)) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Psychology,
-                                    contentDescription = "Ask Coach about this week",
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }

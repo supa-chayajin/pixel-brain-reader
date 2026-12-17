@@ -194,7 +194,7 @@ object SettingsIndex {
         on(SettingsPage.REMINDERS, "reminders.vault", "Private vault reminder", "A daily nudge to journal at the time you choose", Icons.Rounded.Lock, SettingsAnchors.VAULT_REMINDER),
         on(SettingsPage.REMINDERS, "reminders.meeting_prep", "Meeting prep", "Before a meeting, what your notes and the mission log hold about it", Icons.Rounded.Groups, SettingsAnchors.MEETING_PREP),
         on(SettingsPage.REMINDERS, "reminders.one_on_one", "1:1 reminders", "Thirty minutes before a 1:1, or a meeting linked to a person", Icons.Rounded.Diversity3, SettingsAnchors.ONE_ON_ONE),
-        on(SettingsPage.REMINDERS, "reminders.reviews", "Weekly review & monthly reports", "A quiet notification when a review or a report is written", Icons.Rounded.EditCalendar, SettingsAnchors.REVIEWS),
+        on(SettingsPage.REMINDERS, "reminders.reviews", "Monthly reports", "A quiet notification when last month's reports are written", Icons.Rounded.EditCalendar, SettingsAnchors.REVIEWS),
         on(SettingsPage.REMINDERS, "reminders.chores", "Chores & habits reminder", "At each window, the chores due and the habits left", Icons.Rounded.CleaningServices, SettingsAnchors.CHORES),
         on(SettingsPage.REMINDERS, "reminders.focus_done", "Focus done", "The notification at a focus session's end, and the modes it shows in", Icons.Rounded.Timer, SettingsAnchors.FOCUS_DONE),
         on(SettingsPage.REMINDERS, "reminders.still_playing", "Still playing?", "The question three hours into a game session, and the modes it shows in", Icons.Rounded.SportsEsports, SettingsAnchors.STILL_PLAYING)

@@ -14,7 +14,7 @@ import javax.inject.Inject
 
 /**
  * Where a review notification leads (12.13): the app finds the note itself, so the notification
- * carries a fixed screen key and never a path. The weekly review, or the month's report the mode
+ * carries a fixed screen key and never a path. The month's report the mode
  * shows (the work one in Work mode, else the personal one), or the security watch's newest note
  * (13.6); null when there is none to open.
  */
@@ -27,7 +27,6 @@ class ReviewNoteViewModel @Inject constructor(
 ) : ViewModel() {
 
     suspend fun resolve(kind: String?, now: LocalDateTime = LocalDateTime.now()): String? = when (kind) {
-        WEEKLY -> ReviewWeek.lastDue(now).path.takeIf { fileRepository.fileExists(it) }
         MONTHLY -> {
             val month = MonthlyReports.lastDue(now)
             val visibility = modesRepository.currentVisibility()
@@ -50,7 +49,6 @@ class ReviewNoteViewModel @Inject constructor(
     }
 
     companion object {
-        const val WEEKLY = "weekly"
         const val MONTHLY = "monthly"
         const val SECURITY = "security"
     }

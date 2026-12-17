@@ -25,7 +25,7 @@ Watch's Active face. Voice from the watch is dropped (Q60), and with it the Capt
   phone. A 14.0 watch keeps its six.
 - **The watch's own notifications** (WO7, Q53–Q59): with 14.1's watch app allowed to post, the
   evening check-in, "Still playing?", Focus done and Settings › Reminders' reminders (the private vault,
-  chores & habits, the weekly review and monthly reports, meeting prep and the 1:1, the last two in Work
+  chores & habits, the monthly reports, meeting prep and the 1:1, the last two in Work
   mode only) come from the watch app itself, their buttons on the wrist: the check-in's five faces, then
   its energy (the line to type stays on the phone), Keep playing and Stop, Focus done's Log it, a habit
   ticked from the chores reminder. A tap counts at once, the phone near or not, and reaches the phone when
@@ -102,6 +102,14 @@ Watch's Active face. Voice from the watch is dropped (Q60), and with it the Capt
   fold's "Looks like…?". A game page made for a title that isn't a game (a hub, a launcher, an app) has
   **Not a game** in its menu: the page's console titles are hidden from Games, then the page is deleted
   (its own picture and folder too); its sessions stay as they were.
+
+### Removed
+
+- **The weekly review** (Q83, Q88): the nightly note in `10_Journal/Weekly/`, Daily's "Plan your week"
+  banner, "Ask Coach about this week" and the weekly notification. A week was written only after its
+  Sunday, so during week 51 the phone showed week 50's, and it said too much; the monthly reports
+  stay, with their notification (Settings › Reminders › Monthly reports). The notes already written
+  stay as plain notes.
 
 ### Fixed
 

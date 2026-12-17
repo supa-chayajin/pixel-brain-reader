@@ -163,15 +163,15 @@ fun RemindersScreen(
             }
         }
 
-        // --- Weekly review & monthly reports (12.13) ---
+        // --- Monthly reports (12.13; the weekly review went in 14.1, Q88) ---
         SettingsGroup {
             row {
                 SettingsSwitchRow(
-                    title = "Weekly review & monthly reports",
+                    title = "Monthly reports",
                     checked = reviewNotificationsEnabled,
                     onCheckedChange = viewModel::setReviewNotificationsEnabled,
-                    description = "One quiet notification when Sunday night's review or last month's reports are " +
-                        "written, opening them. The work report's only in $workLabel mode.",
+                    description = "One quiet notification when last month's reports are written, opening them. " +
+                        "The work report's only in $workLabel mode.",
                     icon = Icons.Rounded.EditCalendar,
                     anchor = SettingsAnchors.REVIEWS
                 )

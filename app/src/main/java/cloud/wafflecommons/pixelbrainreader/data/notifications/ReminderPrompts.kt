@@ -22,10 +22,7 @@ object ReminderPrompts {
 
     const val VAULT_TITLE = "🔒 Time to write"
     const val VAULT_TEXT = "Take a moment to journal in your private vault."
-    const val WEEKLY_TEXT = "Your habits, mood, sleep and notes of the week. Plan the next one at its end."
     const val MONTHLY_TEXT = "Drafts from your log, projects and objectives, to check before you use them."
-
-    fun weeklyTitle(week: Int): String = "Week $week's review is ready"
 
     fun monthlyTitle(month: YearMonth): String =
         month.month.getDisplayName(TextStyle.FULL_STANDALONE, Locale.ENGLISH) + "'s reports are ready"
@@ -62,9 +59,6 @@ object ReminderPrompts {
         )
         return one(WatchPromptKinds.CHORES, "${day(now, zone)}:${minuteOf(now, zone)}", step, now, zone)
     }
-
-    fun weekly(week: Int, now: Long, zone: ZoneId): KeptPrompt =
-        one(WatchPromptKinds.REVIEWS, "week:$week", WatchPromptStep(title = weeklyTitle(week), text = WEEKLY_TEXT), now, zone)
 
     fun monthly(month: YearMonth, now: Long, zone: ZoneId): KeptPrompt =
         one(WatchPromptKinds.REVIEWS, "month:$month", WatchPromptStep(title = monthlyTitle(month), text = MONTHLY_TEXT), now, zone)

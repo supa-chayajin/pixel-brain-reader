@@ -19,7 +19,7 @@ class GamingReportTest {
     ) = GamingPeriod(LocalDate.of(2026, 11, 23), LocalDate.of(2026, 11, 29), minutes, days, games, trophies, achievements, previous)
 
     @Test
-    fun `the week reads in French, each game a link to its page`() {
+    fun `the month reads in French, each game a link to its page`() {
         val week = period(
             400, 4,
             listOf(game("Glass_Tower", "Glass Tower", 200), game("Ring", "Ring of Ash", 145), game("Tin_Orchard", "Tin Orchard", 55)),
@@ -27,13 +27,13 @@ class GamingReportTest {
         )
         assertEquals(
             listOf(
-                "- Temps de jeu : 6 h 40 sur 4 jours (semaine précédente : 3 h 10)",
+                "- Temps de jeu : 6 h 40 sur 4 jours (mois précédent : 3 h 10)",
                 "- [[30_Areas/Games/Glass_Tower/Glass_Tower|Glass Tower]] : 3 h 20",
                 "- [[30_Areas/Games/Ring/Ring|Ring of Ash]] : 2 h 25",
                 "- [[30_Areas/Games/Tin_Orchard/Tin_Orchard|Tin Orchard]] : 55 min",
                 "- Trophées : 3 · Succès : 5"
             ),
-            GamingReport.weekLines(week)
+            GamingReport.monthLines(week)
         )
     }
 
@@ -41,8 +41,8 @@ class GamingReportTest {
     fun `beyond five games the rest is one line, and a part that is 0 is left out`() {
         // 69, 68, 67, 66, 65 minutes listed; 64 + 63 on one line.
         val games = (1..7).map { game("Game_$it", "Game $it", 70 - it) }
-        val lines = GamingReport.weekLines(period(games.sumOf { it.minutes }, 1, games, achievements = 2))
-        assertEquals("- Temps de jeu : 7 h 42 sur 1 jour (semaine précédente : rien)", lines.first())
+        val lines = GamingReport.monthLines(period(games.sumOf { it.minutes }, 1, games, achievements = 2))
+        assertEquals("- Temps de jeu : 7 h 42 sur 1 jour (mois précédent : rien)", lines.first())
         assertEquals("- [[30_Areas/Games/Game_5/Game_5|Game 5]] : 1 h 05", lines[5])
         assertEquals("- Autres jeux (2) : 2 h 07", lines[6])
         assertEquals("- Succès : 2", lines[7])
@@ -51,7 +51,7 @@ class GamingReportTest {
 
     @Test
     fun `a title a link can't hold is cleaned, a path a link can't hold is plain text`() {
-        val lines = GamingReport.weekLines(period(60, 1, listOf(game("Tower", "Tower [II] | Ember", 30), GameMinutes("30_Areas/Games/A#B/A#B.md", "Tower #2", 30))))
+        val lines = GamingReport.monthLines(period(60, 1, listOf(game("Tower", "Tower [II] | Ember", 30), GameMinutes("30_Areas/Games/A#B/A#B.md", "Tower #2", 30))))
         assertEquals("- [[30_Areas/Games/Tower/Tower|Tower II Ember]] : 30 min", lines[1])
         assertEquals("- Tower #2 : 30 min", lines[2])
     }
@@ -64,7 +64,7 @@ class GamingReportTest {
             GamingReport.monthSection(month)
         )
         assertEquals("", GamingReport.monthSection(period(0, 0, emptyList())))
-        assertEquals(listOf("- Trophées : 1"), GamingReport.weekLines(period(0, 0, emptyList(), trophies = 1)))
+        assertEquals(listOf("- Trophées : 1"), GamingReport.monthLines(period(0, 0, emptyList(), trophies = 1)))
     }
 
     @Test

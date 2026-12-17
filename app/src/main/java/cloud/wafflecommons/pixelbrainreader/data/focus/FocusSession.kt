@@ -76,7 +76,7 @@ object FocusNotes {
     const val TAG = "focus"
 
     /**
-     * The notes last changed during [session] (git's author time), with the weekly review's
+     * The notes last changed during [session] (git's author time), with [WeeklyActivity]'s
      * exclusions: never a daily or weekly note, data, a private or People note, a mirror. [keep]
      * drops what the caller knows is gone or generated.
      */
