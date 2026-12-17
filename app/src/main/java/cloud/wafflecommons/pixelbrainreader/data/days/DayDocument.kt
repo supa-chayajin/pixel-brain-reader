@@ -1,5 +1,6 @@
 package cloud.wafflecommons.pixelbrainreader.data.days
 
+import cloud.wafflecommons.pixelbrainreader.data.vault.DailyNotePaths
 import cloud.wafflecommons.pixelbrainreader.data.ai.VectorSearchEngine
 import cloud.wafflecommons.pixelbrainreader.data.local.entity.TimelineEntryEntity
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEnergy
@@ -44,11 +45,10 @@ data class DayFacts(
     val moodWords: List<String> = emptyList(),
     val sleepMinutes: Long? = null,
     val steps: Long? = null,
-    val games: List<DayGame> = emptyList()
+    val games: List<DayGame> = emptyList(),
+    /** The daily note this day opens: the live one, else its archived copy (DA, 15.0). */
+    val path: String = DayDocument.notePath(day)
 ) {
-    /** The daily note this day opens. */
-    val path: String get() = DayDocument.notePath(day)
-
     /**
      * The day with its mood and health left out (screen-share safe): every mood field, the Mood Meter's
      * included (v14, MM5), and the measures. One place, so a mood field added later can't slip through.
@@ -109,7 +109,6 @@ object DayDocument {
      */
     val MARKERS_FROM: LocalDate = LocalDate.of(2026, 8, 1)
 
-    private val DAILY_NOTE = Regex("""10_Journal/([0-9]{4}-[0-9]{2}-[0-9]{2})\.md""")
     /** The calendar import's shape, "[<calendar>] <title>"; neither a `[[link]]` nor a `[text](url)` has it. */
     private val CALENDAR_ROW = Regex("""^\[[^\]]+\] """)
     private val WIKI_TARGET = Regex("""\[\[([^\]|#]+)""")
@@ -117,9 +116,8 @@ object DayDocument {
 
     fun notePath(day: LocalDate): String = "$JOURNAL_FOLDER$day.md"
 
-    /** The day of a daily note's path (`10_Journal/yyyy-MM-dd.md`), or null for any other note. */
-    fun dayOf(path: String): LocalDate? =
-        DAILY_NOTE.matchEntire(path)?.let { runCatching { LocalDate.parse(it.groupValues[1]) }.getOrNull() }
+    /** The day of a daily note's path, live or archived (DA, 15.0: [DailyNotePaths]), or null for any other note. */
+    fun dayOf(path: String): LocalDate? = DailyNotePaths.dayOf(path)
 
     /**
      * The day's writing from its parsed note: Google's rows and every line linking a work note

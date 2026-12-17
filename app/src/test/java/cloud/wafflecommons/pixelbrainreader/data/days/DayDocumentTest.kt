@@ -216,6 +216,15 @@ class DayDocumentTest {
         assertNull(DayDocument.dayOf("10_Journal/Weekly/2026-W46.md"))
         assertNull(DayDocument.dayOf("00_Inbox/2026-11-12.md"))
         assertNull(DayDocument.dayOf("10_Journal/2026-13-40.md"))
+        // DA (15.0): an archived daily note names its day too.
+        assertEquals(LocalDate.of(2025, 10, 18), DayDocument.dayOf("90_Archives/91_Journal/2025/10/2025-10-18.md"))
+    }
+
+    @Test
+    fun `a day's facts carry its note's real path, the live one by default`() {
+        assertEquals("10_Journal/2026-11-12.md", DayFacts(day).path)
+        val archived = DayFacts(day, moodAverage = 4.0, path = "90_Archives/91_Journal/2026/11/2026-11-12.md")
+        assertEquals(archived.path, archived.withoutMoodAndHealth().path)
     }
 
     @Test

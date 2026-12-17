@@ -1,5 +1,6 @@
 package cloud.wafflecommons.pixelbrainreader.data.games
 
+import cloud.wafflecommons.pixelbrainreader.data.vault.DailyNotePaths
 import android.util.Log
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.games.xbox.XboxTimes
@@ -775,16 +776,17 @@ class GamesRepository @Inject constructor(
      */
     suspend fun history(pages: List<GamePage>): List<GameHistoryEntry> = withContext(Dispatchers.IO) {
         if (pages.isEmpty()) return@withContext emptyList()
+        // DA (15.0): the archived daily notes too, one note per day, the live one first.
         val notes = try {
-            fileContentDao.contentsUnder(JOURNAL + "/")
+            DailyNotePaths.ROOTS.flatMap { fileContentDao.contentsUnder(it) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             emptyList()
         }
-        notes.mapNotNull { note ->
-            val day = DAILY.matchEntire(note.path)?.groupValues?.get(1)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-            day?.let { it to note.content }
+        val contents = notes.associate { it.path to it.content }
+        DailyNotePaths.byDay(notes.map { it.path }).mapNotNull { (day, path) ->
+            contents[path]?.let { day to it }
         }.flatMap { (day, content) -> GameHistory.entries(day, content, pages) }
             .sortedWith(compareByDescending<GameHistoryEntry> { it.date }.thenByDescending { it.time })
     }
@@ -903,7 +905,6 @@ class GamesRepository @Inject constructor(
     companion object {
         private const val TAG = "Games"
         private const val JOURNAL = "10_Journal"
-        private val DAILY = Regex("^10_Journal/(\\d{4}-\\d{2}-\\d{2})\\.md$")
         private val MONTH_FILE = Regex("^([0-9]{4}-[0-9]{2})\\.json$")
         const val PAST_DAYS = 7L
 

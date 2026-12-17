@@ -7,7 +7,7 @@ import java.time.LocalDate
 
 /** What the day indexer reads (Days like this, 13.6, SB4); faked in tests. */
 interface DayFactsSource {
-    /** Every day before [today] with a daily note, newest first, with its facts (never a private text). */
+    /** Every day before [today] with a daily note, live or archived (DA, 15.0), newest first, with its facts (never a private text). */
     suspend fun pastDays(today: LocalDate): List<DayFacts>
 
     /** The owner's "Private notes in AI answers" switch (settled decision #20). */

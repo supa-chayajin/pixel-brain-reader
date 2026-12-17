@@ -52,6 +52,24 @@ class DaysLikeRepositoryTest {
     }
 
     @Test
+    fun `an archived day comes back with its archived note, the one its row and Chat's chip open`() = runTest {
+        val archived = today.minusDays(40)
+        val path = "90_Archives/91_Journal/2026/10/$archived.md"
+        stored(
+            row(asked, DayVariant.PUBLIC, 1f, 0f),
+            row(archived, DayVariant.PUBLIC, 0.9f, 0.1f)
+        )
+        coEvery { facts.factsFor(any()) } answers {
+            firstArg<Collection<LocalDate>>().associateWith { if (it == archived) DayFacts(it, path = path) else DayFacts(it) }
+        }
+        coEvery { facts.privateAllowed() } returns false
+
+        val result = repository.likeDay(asked, today, Visibility())
+
+        assertEquals(listOf(path), (result as DaysLikeResult.Found).days.map { it.facts.path })
+    }
+
+    @Test
     fun `with private notes allowed, the day's private variant asks and the private days answer`() = runTest {
         stored(
             row(asked, DayVariant.PUBLIC, 0f, 1f),

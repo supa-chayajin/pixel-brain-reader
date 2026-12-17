@@ -15,6 +15,8 @@ class ReaderMoodHeaderTest {
     @Test
     fun `a daily note shows its mood`() {
         assertEquals(LocalDate.of(2026, 11, 29), ReaderMoodHeader.dayOf(note))
+        // DA (15.0, R22): an archived daily note too.
+        assertEquals(LocalDate.of(2025, 10, 18), ReaderMoodHeader.dayOf("90_Archives/91_Journal/2025/10/2025-10-18.md"))
         assertTrue(ReaderMoodHeader.shows(note, hideHealth = false, loadedDate = "2026-11-29"))
     }
 

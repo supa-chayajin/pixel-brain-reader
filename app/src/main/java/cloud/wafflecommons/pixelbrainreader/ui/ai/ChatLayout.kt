@@ -1,5 +1,6 @@
 package cloud.wafflecommons.pixelbrainreader.ui.ai
 
+import cloud.wafflecommons.pixelbrainreader.data.vault.DailyNotePaths
 import cloud.wafflecommons.pixelbrainreader.data.work.projectDisplayName
 
 /**
@@ -39,6 +40,8 @@ internal object SourceLabel {
         val segments = path.split('/').filter { it.isNotBlank() }
         val file = segments.lastOrNull() ?: return path
         val title = file.removeSuffix(".md.enc").removeSuffix(".md").ifBlank { file }
+        // DA (15.0): an archived daily note reads as the journal's, not its month folder's.
+        if (DailyNotePaths.isArchived(segments.joinToString("/"))) return "$title · Journal"
         val folder = segments.dropLast(1).lastOrNull()?.let(::projectDisplayName)
         return if (folder.isNullOrBlank()) title else "$title · $folder"
     }

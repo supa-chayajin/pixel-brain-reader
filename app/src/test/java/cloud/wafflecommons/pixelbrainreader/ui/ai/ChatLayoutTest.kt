@@ -37,6 +37,7 @@ class ChatLayoutTest {
     fun `a source reads as its title and its folder as people say it`() {
         assertEquals("README · Garden Planner", SourceLabel.of("20_Projects/21_Garden_Planner/README.md"))
         assertEquals("2026-04-02 · Journal", SourceLabel.of("10_Journal/2026-04-02.md"))
+        assertEquals("2025-10-18 · Journal", SourceLabel.of("90_Archives/91_Journal/2025/10/2025-10-18.md"))
         assertEquals("Idea", SourceLabel.of("Idea.md"))
         assertEquals("Secret · Private", SourceLabel.of("99_Private/Secret.md.enc"))
     }

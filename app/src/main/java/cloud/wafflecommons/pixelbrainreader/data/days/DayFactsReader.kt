@@ -1,5 +1,6 @@
 package cloud.wafflecommons.pixelbrainreader.data.days
 
+import cloud.wafflecommons.pixelbrainreader.data.vault.DailyNotePaths
 import android.util.Log
 import cloud.wafflecommons.pixelbrainreader.data.device.ReadOnlyIndexing
 import cloud.wafflecommons.pixelbrainreader.data.games.GamesRepository
@@ -63,20 +64,36 @@ class DayFactsReader @Inject constructor(
 ) : DayFactsSource {
 
     override suspend fun pastDays(today: LocalDate): List<DayFacts> = withContext(Dispatchers.IO) {
-        val notes = fileContentDao.contentsUnder(DayDocument.JOURNAL_FOLDER).mapNotNull { row ->
-            val day = DayDocument.dayOf(row.path)?.takeIf { it.isBefore(today) } ?: return@mapNotNull null
-            day to row.content
-        }.toMap()
-        build(notes.mapValues { (day, content) -> parse(day, content) }).sortedByDescending { it.day }
+        // DA (15.0): the archived daily notes too, one note per day, the live one first (R21).
+        val rows = DailyNotePaths.ROOTS.flatMap { fileContentDao.contentsUnder(it) }
+        val contents = rows.associate { it.path to it.content }
+        val paths = DailyNotePaths.byDay(rows.map { it.path }).filterKeys { it.isBefore(today) }
+        val notes = paths.mapValues { (day, path) -> contents[path]?.let { parse(day, it) } }
+        build(notes, paths).sortedByDescending { it.day }
     }
 
-    /** The facts of [days] from their daily notes (a day without one: its mood, health and games). */
+    /**
+     * The facts of [days] from their daily notes (a day without one: its mood, health and games). DA
+     * (15.0): the live note first, else its archived copy, found by its dated name; the archive is
+     * listed only when a day isn't live.
+     */
     suspend fun factsFor(days: Collection<LocalDate>): Map<LocalDate, DayFacts> = withContext(Dispatchers.IO) {
         if (days.isEmpty()) return@withContext emptyMap()
-        val parsed = days.associateWith { day ->
-            fileContentDao.getContent(DayDocument.notePath(day))?.let { parse(day, it) }
+        val found = HashMap<LocalDate, Pair<String, String>>()
+        for (day in days) {
+            val path = DayDocument.notePath(day)
+            fileContentDao.getContent(path)?.let { found[day] = path to it }
         }
-        build(parsed).associateBy { it.day }
+        val missing = days.filterNot { it in found }
+        if (missing.isNotEmpty()) {
+            val archived = DailyNotePaths.byDay(fileContentDao.pathsUnder(DailyNotePaths.ARCHIVE))
+            for (day in missing) {
+                val path = archived[day] ?: continue
+                fileContentDao.getContent(path)?.let { found[day] = path to it }
+            }
+        }
+        val parsed = days.associateWith { day -> found[day]?.let { (_, content) -> parse(day, content) } }
+        build(parsed, found.mapValues { it.value.first }).associateBy { it.day }
     }
 
     /**
@@ -158,7 +175,10 @@ class DayFactsReader @Inject constructor(
     }
 
     /** Each day's facts, in [notes]' order; a day's note may be missing (null). */
-    private suspend fun build(notes: Map<LocalDate, DailyMarkdownParser.ParsedDaily?>): List<DayFacts> {
+    private suspend fun build(
+        notes: Map<LocalDate, DailyMarkdownParser.ParsedDaily?>,
+        paths: Map<LocalDate, String> = emptyMap()
+    ): List<DayFacts> {
         if (notes.isEmpty()) return emptyList()
         val first = notes.keys.min()
         val last = notes.keys.max()
@@ -179,7 +199,8 @@ class DayFactsReader @Inject constructor(
                 moodWords = mood?.words.orEmpty(),
                 sleepMinutes = health?.first,
                 steps = health?.second,
-                games = games[day].orEmpty()
+                games = games[day].orEmpty(),
+                path = paths[day] ?: DayDocument.notePath(day)
             )
         }
     }

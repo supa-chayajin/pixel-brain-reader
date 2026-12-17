@@ -106,11 +106,16 @@ class DaysLikeRepository @Inject constructor(
     private suspend fun writtenOn(day: LocalDate): Boolean =
         DayDocument.passages(facts.factsFor(listOf(day))[day] ?: DayFacts(day)).isNotEmpty()
 
-    /** The matches [visibility] shows, with their facts (for their lines). */
+    /**
+     * The matches [visibility] shows, with their facts (for their lines). DA (15.0): the facts first, so
+     * visibility judges the day's real note, an archived one too.
+     */
     private suspend fun similar(matches: List<DayMatch>, visibility: Visibility): List<SimilarDay> {
-        val shown = matches.filter { visibility.isVisible(DayDocument.notePath(it.day)) }
-        val byDay = facts.factsFor(shown.map { it.day })
-        return shown.map { SimilarDay(byDay[it.day] ?: DayFacts(it.day), it.score) }
+        val byDay = facts.factsFor(matches.map { it.day })
+        return matches.mapNotNull { match ->
+            val dayFacts = byDay[match.day] ?: DayFacts(match.day)
+            SimilarDay(dayFacts, match.score).takeIf { visibility.isVisible(dayFacts.path) }
+        }
     }
 
     private suspend fun find(today: LocalDate, visibility: Visibility): Pair<DayFacts, List<SimilarDay>>? =

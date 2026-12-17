@@ -19,6 +19,12 @@ The int8 encoder waits, without a date.
 
 ### Fixed
 
+- **Days like this over archived days** (15.0's DA; 14.1's audit, E2 and H14): Daily's block, a daily
+  note's card and Chat's "days like today" read the daily notes archived under
+  `90_Archives/91_Journal/` too, by their dated names (the live note first when a day has both), so
+  an archived month no longer drops out or loses its day vectors, and its rows, cards and chips open
+  the archived note. An archived daily note also shows its mood header in the reader, a game's
+  history counts its archived days, and Chat labels an archived day "· Journal".
 - **Settings › Reminders' lines** (found in 14.1's tablet check): the Reminders row says "monthly
   reports" where it still named the weekly review's "reviews" (gone in 14.1, Q88), and the evening
   check-in's description names the energy step it asks since 14.0 (MM4).

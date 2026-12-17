@@ -96,7 +96,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cloud.wafflecommons.pixelbrainreader.data.utils.FrontmatterManager
-import cloud.wafflecommons.pixelbrainreader.data.vault.VaultSchema
+import cloud.wafflecommons.pixelbrainreader.data.vault.DailyNotePaths
 import cloud.wafflecommons.pixelbrainreader.ui.daily.ReaderDaysLikeCard
 import cloud.wafflecommons.pixelbrainreader.ui.journal.DailyNoteHeader
 import cloud.wafflecommons.pixelbrainreader.ui.mood.MoodViewModel
@@ -122,14 +122,8 @@ import java.time.LocalDate
  */
 internal object ReaderMoodHeader {
 
-    private const val JOURNAL = "10_Journal/"
-    private const val NOTE_EXTENSION = ".md"
-
-    /** The day a daily note holds, else null (a worklog or any other dated name). */
-    fun dayOf(path: String?): LocalDate? {
-        if (path == null || !VaultSchema.isDailyNote(path)) return null
-        return runCatching { LocalDate.parse(path.removePrefix(JOURNAL).removeSuffix(NOTE_EXTENSION)) }.getOrNull()
-    }
+    /** The day a daily note holds, live or archived (DA, 15.0, R22), else null (a worklog or any other dated name). */
+    fun dayOf(path: String?): LocalDate? = path?.let(DailyNotePaths::dayOf)
 
     /** A daily note, outside screen-share safe, whose loaded mood ([loadedDate], `DailyMoodData.date`) is its own day's. */
     fun shows(path: String?, hideHealth: Boolean, loadedDate: String?): Boolean {
