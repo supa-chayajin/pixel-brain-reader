@@ -215,14 +215,20 @@ class WatchStateSource @Inject constructor(
             }
             .orEmptyOnFailure("sessions", WatchSessionInputs())
 
-    /** Today's timeline and the top project's next action, in Work mode only (the builder checks again). */
+    /**
+     * Today's timeline and the top project's next action, in Work mode only (the builder checks again).
+     * Read again when a project's files change and when the pins do (14.1): saved here, or brought by
+     * a pull, which the scan records in the file's row.
+     */
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun work(day: LocalDate, visibility: Visibility): Flow<WatchWorkInputs?> {
         if (visibility.workContextHidden) return flowOf(null)
         return combine(
             dashboard.getLiveTimeline(day),
-            fileDao.signatureBetweenFlow(PROJECTS_START, PROJECTS_END).distinctUntilChanged()
-        ) { timeline, _ -> timeline }
+            fileDao.signatureBetweenFlow(PROJECTS_START, PROJECTS_END).distinctUntilChanged(),
+            arrangement.changes,
+            fileDao.signatureOfFlow(ProjectArrangementRepository.PATH).distinctUntilChanged()
+        ) { timeline, _, _, _ -> timeline }
             .mapLatest { timeline ->
                 // The Projects tab's order (pinned first, then the most active): the first with a next action.
                 val top = arrangement.read().arrange(projects.shownProjects(visibility, day)).shown

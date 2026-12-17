@@ -148,6 +148,10 @@ abstract class FileDao {
             "COALESCE(SUM(localModifiedTimestamp), 0) FROM files WHERE path >= :fromPath AND path < :toPath"
     )
     abstract fun signatureBetweenFlow(fromPath: String, toPath: String): Flow<String>
+
+    /** One file's row as a signature ("0:0" while no scan has seen it): it moves when a scan finds the file changed. */
+    @Query("SELECT COUNT(*) || ':' || COALESCE(MAX(localModifiedTimestamp), 0) FROM files WHERE path = :path")
+    abstract fun signatureOfFlow(path: String): Flow<String>
 }
 
 data class FileShaTuple(

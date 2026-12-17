@@ -7,6 +7,10 @@ import cloud.wafflecommons.pixelbrainreader.data.sync.VaultPushScheduler
 import cloud.wafflecommons.pixelbrainreader.widget.ui.WidgetUpdateManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -90,6 +94,13 @@ class ProjectArrangementRepository @Inject constructor(
         prettyPrint = true
     }
     private val mutex = Mutex()
+    private val saves = MutableStateFlow(0L)
+
+    /**
+     * Moves each time this device saves an arrangement: what follows the pins reads again (the watch's
+     * Work glance, 14.1). An arrangement a pull brings shows in the file's own row, after the scan.
+     */
+    val changes: StateFlow<Long> = saves.asStateFlow()
 
     /** The saved arrangement; none yet, or an unreadable file, is the empty one (nothing pinned, nothing hidden). */
     suspend fun read(): ProjectArrangement = withContext(Dispatchers.IO) { load().arrangement ?: ProjectArrangement() }
@@ -120,6 +131,7 @@ class ProjectArrangementRepository @Inject constructor(
                     return@withLock null
                 }
                 pushScheduler.requestPush()
+                saves.update { it + 1 }
                 // The Projects widget lists the same projects.
                 widgetUpdateManager.triggerUpdate()
                 next
