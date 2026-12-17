@@ -49,7 +49,7 @@ class FocusRepository @Inject constructor(
         val session = FocusSession(now, minutes.coerceIn(1, 600))
         preferences.setFocusSession(session.encode())
         cancelDone()
-        platform.postRunning(session, now)
+        platform.postRunning(session, now, localOnly = watchCopies.watchPosts())
         platform.schedule(session.nextStep(now) - now)
         return session
     }
@@ -71,7 +71,7 @@ class FocusRepository @Inject constructor(
         if (session.isOver(now)) {
             finish(session)
         } else {
-            platform.postRunning(session, now)
+            platform.postRunning(session, now, localOnly = watchCopies.watchPosts())
             platform.schedule(session.nextStep(now) - now)
         }
     }

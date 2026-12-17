@@ -142,7 +142,7 @@ class GameSessionController @Inject constructor(
                 preferences.setGameSession(session.encode())
                 preferences.setGameSessionTap(tap)
                 val notice = RunningNotice(earlier = EarlierStart.actionsAt(session, tap, now), tapMillis = tap)
-                platform.postRunning(session, page.title, hasMap, notice = notice)
+                postRunning(session, page.title, hasMap, notice = notice)
                 val check = SessionCheck.first(session)
                 preferences.setGameSessionCheck(check.encode())
                 platform.scheduleCheck(EarlierStart.nextLook(check.nextAskAt, tap, now) - now)
@@ -151,7 +151,7 @@ class GameSessionController @Inject constructor(
                 val icon = largeIconOf(page, session)
                 val build = buildOf(page)
                 if (icon != null || build != null) {
-                    platform.postRunning(session, page.title, hasMap, largeIcon = icon, notice = notice.copy(build = build))
+                    postRunning(session, page.title, hasMap, largeIcon = icon, notice = notice.copy(build = build))
                 }
                 platform.refreshWidgets()
                 outcome
@@ -232,7 +232,7 @@ class GameSessionController @Inject constructor(
                 val check = checkOf(session)
                 val tap = tapOf()
                 val shown = shownFor(session)
-                platform.postRunning(session, shown.title, shown.hasMap, shown.icon, shown.notice(session, tap, now))
+                postRunning(session, shown.title, shown.hasMap, shown.icon, shown.notice(session, tap, now))
                 preferences.setGameSessionCheck(check.encode())
                 val at = check.askedAt?.plus(GameSessionGuard.ANSWER_MS) ?: check.nextAskAt
                 platform.scheduleCheck(EarlierStart.nextLook(at, tap, now) - now)
@@ -261,7 +261,7 @@ class GameSessionController @Inject constructor(
                 val tap = tapOf()
                 val shown = shownFor(session)
                 val earlier = if (EarlierStart.offered(session, tap, now)) EarlierActions.CHOICES else EarlierActions.NONE
-                platform.postRunning(session, shown.title, shown.hasMap, shown.icon, RunningNotice(shown.build, earlier, tap))
+                postRunning(session, shown.title, shown.hasMap, shown.icon, RunningNotice(shown.build, earlier, tap))
             }
         }
     }
@@ -298,13 +298,13 @@ class GameSessionController @Inject constructor(
                 }
                 val shown = shownFor(moved ?: session)
                 if (moved == null) {
-                    platform.postRunning(session, shown.title, shown.hasMap, shown.icon, shown.notice(session, tap, now))
+                    postRunning(session, shown.title, shown.hasMap, shown.icon, shown.notice(session, tap, now))
                     return@withLock false
                 }
                 preferences.setGameSession(moved.encode())
                 val check = SessionCheck.first(moved)
                 preferences.setGameSessionCheck(check.encode())
-                platform.postRunning(moved, shown.title, shown.hasMap, shown.icon, shown.notice(moved, tap, now))
+                postRunning(moved, shown.title, shown.hasMap, shown.icon, shown.notice(moved, tap, now))
                 platform.scheduleCheck(EarlierStart.nextLook(check.nextAskAt, tap, now) - now)
                 platform.refreshWidgets()
                 true
@@ -418,6 +418,15 @@ class GameSessionController @Inject constructor(
         }
     }
 
+    /** The running session's Live Update, off the wrist while the watch shows the session itself (14.1, WO7). */
+    private suspend fun postRunning(
+        session: RunningGame,
+        title: String,
+        hasMap: Boolean,
+        largeIcon: Bitmap? = null,
+        notice: RunningNotice = RunningNotice.NONE
+    ) = platform.postRunning(session, title, hasMap, largeIcon, notice, localOnly = watchCopies.watchPosts())
+
     /** "Still playing?" goes, from the phone and the watch (14.1, WO7). */
     private suspend fun cancelAsk() {
         platform.cancelAsk()
@@ -452,13 +461,13 @@ class GameSessionController @Inject constructor(
             is GameSessionGuard.Step.Wait -> {
                 // 13.6 (GV5): the window's end is a look too, and takes "Started earlier" away.
                 val shown = shownFor(session)
-                platform.postRunning(session, shown.title, shown.hasMap, shown.icon, shown.notice(session, tap, now))
+                postRunning(session, shown.title, shown.hasMap, shown.icon, shown.notice(session, tap, now))
                 preferences.setGameSessionCheck(check.encode())
                 next(EarlierStart.nextLook(step.at, tap, now) - now)
             }
             is GameSessionGuard.Step.Ask -> {
                 val shown = shownFor(session)
-                platform.postRunning(session, shown.title, shown.hasMap, shown.icon, shown.notice(session, tap, now))
+                postRunning(session, shown.title, shown.hasMap, shown.icon, shown.notice(session, tap, now))
                 if (!stillPlayingShows()) {
                     // 13.6 (WM3): hidden in this mode, the question isn't asked and the session runs on.
                     val later = GameSessionGuard.unasked(check, now)

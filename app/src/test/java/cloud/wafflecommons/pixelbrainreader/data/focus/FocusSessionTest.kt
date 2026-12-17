@@ -149,6 +149,15 @@ class FocusSessionTest {
     }
 
     @Test
+    fun `the running session stays off the wrist while the watch shows it itself`() = runTest {
+        coEvery { watchCopies.watchPosts(any()) } returns true
+
+        repository.start(50, start)
+
+        verify { platform.postRunning(fifty, start, localOnly = true) }
+    }
+
+    @Test
     fun `a step moves the bar on, and the last one ends with XP and the done notification`() = runTest {
         stored.value = fifty.encode()
 

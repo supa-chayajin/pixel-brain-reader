@@ -56,14 +56,16 @@ class GamePlatform @Inject constructor(
      * screen); [largeIcon] is the game's picture (13.4, P1), shown as it is (never a tint from it).
      * [notice] (13.6): the pinned build's label after the time (GV1), and "Started earlier" (GV5):
      * beside Stop while it is offered, or the three choices in place of the actions (Android shows
-     * three at most; Stop stays on the Games tab and the tile meanwhile).
+     * three at most; Stop stays on the Games tab and the tile meanwhile). [localOnly] (14.1, WO7): off
+     * the wrist while the watch shows the session itself.
      */
     fun postRunning(
         session: RunningGame,
         title: String,
         hasMap: Boolean = false,
         largeIcon: Bitmap? = null,
-        notice: RunningNotice = RunningNotice.NONE
+        notice: RunningNotice = RunningNotice.NONE,
+        localOnly: Boolean = false
     ) {
         if (!notificationsAllowed()) return
         val manager = manager() ?: return
@@ -97,6 +99,7 @@ class GamePlatform @Inject constructor(
         if (Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.BAKLAVA_1) {
             builder.setRequestPromotedOngoing(true)
         }
+        builder.setLocalOnly(localOnly)
         manager.notify(ID_RUNNING, builder.build())
     }
 

@@ -84,6 +84,19 @@ class WatchCopies @Inject constructor(
         false
     }
 
+    /**
+     * Whether a 14.1 watch posts its own notifications now (Q58): it then shows the running session
+     * itself (WO3c), so the phone's Live Updates stay off the wrist.
+     */
+    suspend fun watchPosts(now: Long = System.currentTimeMillis()): Boolean = try {
+        WatchPromptRules.watchPosts(bridgeStore.hellos(), now)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "The watch's hellos unreadable: ${e.javaClass.simpleName}")
+        false
+    }
+
     /** The phone's copy of [id] went (answered, cancelled, cleared): the watch's goes with the next state. */
     suspend fun withdraw(id: String) = quietly { prompts.remove(id) }
 

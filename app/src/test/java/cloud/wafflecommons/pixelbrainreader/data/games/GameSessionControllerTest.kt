@@ -104,6 +104,16 @@ class GameSessionControllerTest {
     }
 
     @Test
+    fun `the running session stays off the wrist while the watch shows it itself`() = runTest {
+        coEvery { watchCopies.watchPosts(any()) } returns true
+
+        controller.start(page, saturdayEvening, zone)
+
+        verify { platform.postRunning(any(), "Ring of Ash", false, notice = any(), localOnly = true) }
+        verify(exactly = 0) { platform.postRunning(any(), any(), any(), any(), any(), localOnly = false) }
+    }
+
+    @Test
     fun `a Perso evening turns the game night on and remembers the day`() = runTest {
         assertEquals(GameNightOutcome.ON, controller.start(page, saturdayEvening, zone))
         assertEquals(RunningGame(saturdayEvening, page.path), controller.current())

@@ -36,7 +36,8 @@ import javax.inject.Singleton
 @Singleton
 class FocusPlatform @Inject constructor(@param:ApplicationContext private val context: Context) {
 
-    fun postRunning(session: FocusSession, now: Long) {
+    /** [localOnly] (14.1, WO7): off the wrist while the watch shows the session itself. */
+    fun postRunning(session: FocusSession, now: Long, localOnly: Boolean = false) {
         if (!allowed()) return
         val manager = manager() ?: return
         val end = LocalTime.ofInstant(Instant.ofEpochMilli(session.endMillis), ZoneId.systemDefault())
@@ -66,6 +67,7 @@ class FocusPlatform @Inject constructor(@param:ApplicationContext private val co
         if (Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.BAKLAVA_1) {
             builder.setRequestPromotedOngoing(spec.promoted)
         }
+        builder.setLocalOnly(localOnly)
         manager.notify(ID_RUNNING, builder.build())
     }
 
