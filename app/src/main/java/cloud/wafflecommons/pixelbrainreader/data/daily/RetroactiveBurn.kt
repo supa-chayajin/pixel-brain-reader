@@ -1,5 +1,6 @@
 package cloud.wafflecommons.pixelbrainreader.data.daily
 
+import cloud.wafflecommons.pixelbrainreader.data.vault.MirrorNotes
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
@@ -23,6 +24,23 @@ object RetroactiveBurn {
     fun isNoteName(name: String): Boolean =
         name.length == NAME_LENGTH && name.endsWith(".md") &&
             runCatching { LocalDate.parse(name.removeSuffix(".md")) }.isSuccess
+
+    /**
+     * True when the vault file at [path] (relative to the vault) counts as a daily note found elsewhere:
+     * named `yyyy-MM-dd.md`, and none of the desktop's own files named so (14.1 review): a project's
+     * worklog (`…/Worklog/yyyy-MM-dd.md`, [MirrorNotes.isWorklog]) or a file in a mirrored repository or
+     * memory (`<project>/Repo/…`, `<project>/Claude/…`). A day with only those is still caught up.
+     */
+    fun countsAsNote(path: String): Boolean {
+        val normalized = path.replace('\\', '/').trimStart('/')
+        if (!isNoteName(normalized.substringAfterLast('/'))) return false
+        if (MirrorNotes.isWorklog(normalized)) return false
+        val folders = normalized.split('/').dropLast(1)
+        return MIRROR_FOLDERS.none { it in folders }
+    }
+
+    /** The folders the desktop's mirrors copy into (`repo_mirror.py`), never the owner's own notes. */
+    private val MIRROR_FOLDERS = setOf("Repo", "Claude")
 
     /**
      * The days among [boards] to burn, oldest first: [today]; a later day whose note is missing

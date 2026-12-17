@@ -93,4 +93,15 @@ class RetroactiveBurnTest {
         assertFalse(RetroactiveBurn.isNoteName("2026-10-18.md.enc"))
         assertFalse(RetroactiveBurn.isNoteName("Note 2026-10-18.md"))
     }
+
+    @Test
+    fun `a daily note found elsewhere is the owner's, never a desktop worklog or mirror`() {
+        assertTrue(RetroactiveBurn.countsAsNote("90_Archives/Journal/2026-10-18.md"))
+        assertTrue(RetroactiveBurn.countsAsNote("2026-10-18.md"))
+        // 14.1 review: a day with only a worklog is still caught up.
+        assertFalse(RetroactiveBurn.countsAsNote("20_Projects/21_App/Worklog/2026-10-18.md"))
+        assertFalse(RetroactiveBurn.countsAsNote("20_Projects/21_App/Repo/docs/2026-10-18.md"))
+        assertFalse(RetroactiveBurn.countsAsNote("20_Projects/21_App/Claude/Memory/2026-10-18.md"))
+        assertFalse(RetroactiveBurn.countsAsNote("90_Archives/Journal/2026-10-18 notes.md"))
+    }
 }

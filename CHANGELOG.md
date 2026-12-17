@@ -92,7 +92,8 @@ Watch's Active face. Voice from the watch is dropped (Q60), and with it the Capt
 - **The 23:50 burn no longer writes an archived daily note back** (Q67): Room keeps every board it
   ever held, and the burn wrote each one whose note was missing from `10_Journal/`. On 15 December it
   wrote 18–31 October back beside their archived copies. An earlier day is now caught up only within
-  7 days, and only when no note of its name is anywhere in the vault. The copies written on
+  7 days, and only when no note of its name is anywhere in the vault (a desktop worklog or a mirrored
+  file of that date doesn't count: only a note of the owner's own). The copies written on
   15 December can be deleted once 14.1 is installed. The burn's nightly sync stays, written down as
   settled decision #6's one exception (Q69).
 - **A measurable habit ticked from the Habits widget earns its full XP**: 30 at its target, as on the

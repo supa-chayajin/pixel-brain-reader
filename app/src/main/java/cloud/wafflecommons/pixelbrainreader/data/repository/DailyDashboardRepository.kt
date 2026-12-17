@@ -326,11 +326,15 @@ class DailyDashboardRepository @Inject constructor(
         }
     }
 
-    /** The file names of every daily note in the vault (`yyyy-MM-dd.md`, any folder, `.git` aside); null when unreadable. */
+    /**
+     * The file names of every daily note in the vault (`yyyy-MM-dd.md`, any folder, `.git` aside, the
+     * desktop's worklogs and mirrors left out: [RetroactiveBurn.countsAsNote]); null when unreadable.
+     */
     private fun dailyNoteNamesInVault(): Set<String>? = try {
-        fileRepository.getLocalFile("").walkTopDown()
+        val root = fileRepository.getLocalFile("")
+        root.walkTopDown()
             .onEnter { it.name != ".git" }
-            .filter { it.isFile && cloud.wafflecommons.pixelbrainreader.data.daily.RetroactiveBurn.isNoteName(it.name) }
+            .filter { it.isFile && cloud.wafflecommons.pixelbrainreader.data.daily.RetroactiveBurn.countsAsNote(it.relativeTo(root).invariantSeparatorsPath) }
             .map { it.name }
             .toSet()
     } catch (e: Exception) {
