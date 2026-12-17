@@ -1,5 +1,6 @@
 package cloud.wafflecommons.pixelbrainreader.data.wear
 
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodScoreWords
 import io.mockk.coVerifyOrder
 import cloud.wafflecommons.pixelbrainreader.data.games.GameSessionGuard
 import cloud.wafflecommons.pixelbrainreader.data.games.SessionCheck
@@ -707,7 +708,7 @@ class WatchActionRouterTest {
     }
     @Test
     fun `the check-in's answers are its own to apply, a clear takes both copies away, and a tap after its end counts for nothing`() = runTest {
-        val asked = CheckInPrompts.asked(MoodEmojiSets.CLASSIC, now, zone)
+        val asked = CheckInPrompts.asked(MoodEmojiSets.CLASSIC, MoodScoreWords.DEFAULT, now, zone)
         coEvery { copies.kept(asked.prompt.id) } returns asked
         coEvery { checkIn.answer(asked, any(), any()) } returns AckStatus.APPLIED
         val face = WatchAction.Prompt("c1", now, prompt = asked.prompt.id, step = "mood", choice = "4")

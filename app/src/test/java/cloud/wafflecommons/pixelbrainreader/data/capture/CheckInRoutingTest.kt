@@ -3,6 +3,7 @@ package cloud.wafflecommons.pixelbrainreader.data.capture
 import cloud.wafflecommons.pixelbrainreader.data.capture.CheckInRouting.Destination
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEmojiSets
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEnergy
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodScoreWords
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -51,23 +52,30 @@ class CheckInRoutingTest {
     }
 
     @Test
-    fun `mood buttons wear the faces of the device's emoji set`() {
+    fun `mood buttons wear the faces of the device's emoji set and the owner's words (S-F4)`() {
         assertEquals(
-            listOf("🙂 Good", "😐 Okay", "😞 Hard"),
-            CheckInRouting.MOODS.map { CheckInRouting.buttonLabel(it, MoodEmojiSets.CLASSIC) }
+            listOf("🙂 Good", "😐 Okay", "😞 Bad"),
+            CheckInRouting.MOODS.map { CheckInRouting.buttonLabel(it, MoodEmojiSets.CLASSIC, MoodScoreWords.DEFAULT) }
         )
+        val words = MoodScoreWords(listOf("Rough", "Low", "Meh", "Fine", "Top"))
         assertEquals(
-            listOf("🌖 Good", "🌗 Okay", "🌘 Hard"),
-            CheckInRouting.MOODS.map { CheckInRouting.buttonLabel(it, MoodEmojiSets.byId("moon")) }
+            listOf("🌖 Fine", "🌗 Meh", "🌘 Low"),
+            CheckInRouting.MOODS.map { CheckInRouting.buttonLabel(it, MoodEmojiSets.byId("moon"), words) }
         )
+        // What the check-in writes keeps the app's own labels.
+        assertEquals("Bad", CheckInRouting.entryLabel(2))
     }
 
     @Test
     fun `a check-in fixed to a face beyond the buttons is titled with its own`() {
         val faces = MoodEmojiSets.CLASSIC
-        assertEquals("${faces.forScore(1)} Awful", CheckInRouting.scoreLabel(1, faces))
-        assertEquals("${faces.forScore(5)} Great", CheckInRouting.scoreLabel(5, faces))
-        assertEquals(CheckInRouting.MOODS.map { CheckInRouting.buttonLabel(it, faces) }, listOf(4, 3, 2).map { CheckInRouting.scoreLabel(it, faces) })
+        val words = MoodScoreWords.DEFAULT
+        assertEquals("${faces.forScore(1)} Awful", CheckInRouting.scoreLabel(1, faces, words))
+        assertEquals("${faces.forScore(5)} Great", CheckInRouting.scoreLabel(5, faces, words))
+        assertEquals(
+            CheckInRouting.MOODS.map { CheckInRouting.buttonLabel(it, faces, words) },
+            listOf(4, 3, 2).map { CheckInRouting.scoreLabel(it, faces, words) }
+        )
     }
 
     @Test

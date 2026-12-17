@@ -7,6 +7,7 @@ import cloud.wafflecommons.pixelbrainreader.bridge.WatchPromptKinds
 import cloud.wafflecommons.pixelbrainreader.data.local.preferences.GamificationPreferences
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEmojiSets
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEnergy
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodScoreWords
 import cloud.wafflecommons.pixelbrainreader.data.repository.DailyMoodData
 import cloud.wafflecommons.pixelbrainreader.data.repository.MoodEntry
 import cloud.wafflecommons.pixelbrainreader.data.repository.MoodRepository
@@ -52,17 +53,18 @@ class EveningCheckInTest {
 
     private val zone = ZoneId.of("Europe/Paris")
     private val day = LocalDate.of(2026, 12, 17)
-    private val asked = CheckInPrompts.asked(MoodEmojiSets.CLASSIC, LocalDateTime.of(day, LocalTime.of(21, 0)).atZone(zone).toInstant().toEpochMilli(), zone)
+    private val asked = CheckInPrompts.asked(MoodEmojiSets.CLASSIC, MoodScoreWords.DEFAULT, LocalDateTime.of(day, LocalTime.of(21, 0)).atZone(zone).toInstant().toEpochMilli(), zone)
     private val offered = mutableListOf<KeptPrompt>()
 
     @Before
     fun setUp() {
         mockkObject(NotificationHelper)
-        every { NotificationHelper.postCheckInMood(any(), any(), any()) } just Runs
+        every { NotificationHelper.postCheckInMood(any(), any(), any(), any()) } just Runs
         every { NotificationHelper.postCheckInEnergy(any(), any(), any(), any(), any(), any()) } just Runs
         every { NotificationHelper.postCheckInLine(any(), any(), any(), any()) } just Runs
         every { NotificationHelper.cancelCheckIn(any()) } just Runs
         every { gamification.moodEmojiSetFlow } returns flowOf(MoodEmojiSets.CLASSIC)
+        every { gamification.moodScoreWordsFlow } returns flowOf(MoodScoreWords.DEFAULT)
         coEvery { copies.offer(capture(offered), any()) } answers { PhoneCopy(firstArg<KeptPrompt>().prompt.id, localOnly = true) }
         coEvery { copies.localOnly(WatchPromptKinds.CHECK_IN, any()) } returns true
         coEvery { moods.addQuickCheckIn(any(), any()) } answers { QuickCheckIn(secondArg<MoodEntry>().copy(id = "a1b2c3d4"), written = true) }
@@ -151,7 +153,7 @@ class EveningCheckInTest {
 
     @Test
     fun `Skip on the watch writes no energy and pops the line up, titled with the face`() = runTest {
-        val moved = CheckInPrompts.afterFace(asked, day, "a1b2c3d4", 2, "😞 Hard", answeredBy = "w1")
+        val moved = CheckInPrompts.afterFace(asked, day, "a1b2c3d4", 2, "😞 Bad", answeredBy = "w1")
         coEvery { moods.getDailyMood(day) } returns flowOf(
             DailyMoodData("2026-12-17", listOf(MoodEntry(time = "21:07", score = 2, label = "Bad", activities = emptyList(), id = "a1b2c3d4")), MoodSummary(2.0, "😞"))
         )
@@ -160,7 +162,7 @@ class EveningCheckInTest {
 
         assertEquals(AckStatus.APPLIED, status)
         coVerify(exactly = 0) { moods.setEnergy(any(), any(), any()) }
-        verify(exactly = 1) { NotificationHelper.postCheckInLine(context, "😞 Hard — saved", popUp = true, localOnly = true) }
+        verify(exactly = 1) { NotificationHelper.postCheckInLine(context, "😞 Bad — saved", popUp = true, localOnly = true) }
     }
 
     @Test

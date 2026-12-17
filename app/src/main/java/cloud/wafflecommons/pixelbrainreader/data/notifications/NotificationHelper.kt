@@ -19,6 +19,7 @@ import cloud.wafflecommons.pixelbrainreader.data.capture.CheckInRouting
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEmojiSet
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEnergy
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodFeelings
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodScoreWords
 import cloud.wafflecommons.pixelbrainreader.data.wear.PhoneCopy
 import cloud.wafflecommons.pixelbrainreader.ui.privatevault.PrivateJournalActivity
 import cloud.wafflecommons.pixelbrainreader.widget.ui.WidgetNav
@@ -252,16 +253,16 @@ object NotificationHelper {
     }
 
     /**
-     * Evening check-in, step 1: three one-tap moods, their faces from [emojiSet] (the device's set).
-     * Tapping the body opens the Daily screen.
+     * Evening check-in, step 1: three one-tap moods, their faces from [emojiSet] (the device's set) and
+     * their words from [words] (the owner's, 14.1). Tapping the body opens the Daily screen.
      */
-    fun postCheckInMood(context: Context, emojiSet: MoodEmojiSet, copy: PhoneCopy? = null) {
+    fun postCheckInMood(context: Context, emojiSet: MoodEmojiSet, words: MoodScoreWords, copy: PhoneCopy? = null) {
         ensureChannels(context)
         val builder = baseBuilder(context, CHANNEL_CHECKIN, title = CheckInPrompts.TITLE, text = CheckInPrompts.PHONE_TEXT)
             .setContentIntent(activityPending(context, 4, marked(WidgetNav.openIntent(context, WidgetNav.SCREEN_DAILY), copy)))
         CheckInRouting.MOODS.forEachIndexed { i, mood ->
             val intent = checkInIntent(context, CheckInReceiver.ACTION_MOOD).putExtra(CheckInReceiver.EXTRA_SCORE, mood.first)
-            builder.addAction(0, CheckInRouting.buttonLabel(mood, emojiSet), broadcastPending(context, 10 + i, intent, mutable = false))
+            builder.addAction(0, CheckInRouting.buttonLabel(mood, emojiSet, words), broadcastPending(context, 10 + i, intent, mutable = false))
         }
         notify(context, NOTIF_CHECKIN, builder.withCopy(context, copy))
     }

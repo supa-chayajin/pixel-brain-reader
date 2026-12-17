@@ -46,8 +46,9 @@ class EveningCheckIn @Inject constructor(
     /** The worker's post: on the phone, and on the watch when it posts its own (then the phone's stays off the wrist). */
     suspend fun ask(now: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()) {
         val set = gamification.moodEmojiSetFlow.first()
-        val copy = copies.offer(CheckInPrompts.asked(set, now, zone), now)
-        NotificationHelper.postCheckInMood(context, set, copy)
+        val words = gamification.moodScoreWordsFlow.first()
+        val copy = copies.offer(CheckInPrompts.asked(set, words, now, zone), now)
+        NotificationHelper.postCheckInMood(context, set, words, copy)
     }
 
     /**
@@ -58,6 +59,7 @@ class EveningCheckIn @Inject constructor(
     suspend fun face(score: Int, day: LocalDate, time: LocalTime, kept: KeptPrompt? = null, answeredBy: String? = null) {
         val fromWatch = answeredBy != null
         val set = gamification.moodEmojiSetFlow.first()
+        val words = gamification.moodScoreWordsFlow.first()
         val entry = MoodEntry(
             // ROOT: a persisted key, ASCII digits whatever the phone's language.
             time = String.format(Locale.ROOT, "%02d:%02d", time.hour, time.minute),
@@ -78,11 +80,11 @@ class EveningCheckIn @Inject constructor(
                 Log.w(TAG, "XP not granted for a check-in: ${e.javaClass.simpleName}")
             }
         }
-        val label = CheckInRouting.scoreLabel(score, set)
+        val label = CheckInRouting.scoreLabel(score, set, words)
         val written = checkIn.entry
         if (MoodEntryIds.isValid(written.id) && written.energy == null) {
             // v14 (MM4): the energy next, for that check-in, on both sides.
-            val asked = kept ?: copies.kept(CheckInPrompts.id(day)) ?: CheckInPrompts.asked(set, System.currentTimeMillis(), ZoneId.systemDefault())
+            val asked = kept ?: copies.kept(CheckInPrompts.id(day)) ?: CheckInPrompts.asked(set, words, System.currentTimeMillis(), ZoneId.systemDefault())
             val moved = CheckInPrompts.afterFace(asked, day, written.id, score, label, answeredBy)
             val copy = copies.offer(moved)
             if (fromWatch) {
@@ -103,7 +105,7 @@ class EveningCheckIn @Inject constructor(
         val result = moods.setEnergy(day, MoodEntry(time = "", score = score, label = "", activities = emptyList(), id = id), energy)
         // Titled with the face the check-in holds now (fixed in the app meanwhile, it shows the new one).
         val title = if (result is MoodWrite.Done) {
-            CheckInRouting.savedTitle(CheckInRouting.scoreLabel(result.entry.score, gamification.moodEmojiSetFlow.first()), energy)
+            CheckInRouting.savedTitle(CheckInRouting.scoreLabel(result.entry.score, gamification.moodEmojiSetFlow.first(), gamification.moodScoreWordsFlow.first()), energy)
         } else {
             CheckInRouting.ENERGY_NOT_SAVED
         }
@@ -128,7 +130,7 @@ class EveningCheckIn @Inject constructor(
         } else {
             null
         }
-        val label = CheckInRouting.scoreLabel(current ?: score, gamification.moodEmojiSetFlow.first())
+        val label = CheckInRouting.scoreLabel(current ?: score, gamification.moodEmojiSetFlow.first(), gamification.moodScoreWordsFlow.first())
         line(CheckInRouting.savedTitle(label, null), popUp = true)
     }
 

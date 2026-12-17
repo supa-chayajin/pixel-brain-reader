@@ -8,6 +8,7 @@ import cloud.wafflecommons.pixelbrainreader.data.capture.CheckInRouting
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEmojiSet
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEnergy
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodFeelings
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodScoreWords
 import cloud.wafflecommons.pixelbrainreader.data.wear.KeptPrompt
 import cloud.wafflecommons.pixelbrainreader.data.wear.WatchPromptList
 import java.time.Instant
@@ -51,9 +52,9 @@ object CheckInPrompts {
         }
     }
 
-    /** The faces' choices, best first as on the phone's check-in; key = the score. */
-    fun faceChoices(set: MoodEmojiSet): List<WatchChoice> =
-        (5 downTo 1).map { score -> WatchChoice(score.toString(), CheckInRouting.scoreLabel(score, set)) }
+    /** The faces' choices, best first as on the phone's check-in, with the owner's [words]; key = the score. */
+    fun faceChoices(set: MoodEmojiSet, words: MoodScoreWords): List<WatchChoice> =
+        (5 downTo 1).map { score -> WatchChoice(score.toString(), CheckInRouting.scoreLabel(score, set, words)) }
 
     /** The energy's choices, then Skip (on the phone, the step's text). */
     fun energyChoices(): List<WatchChoice> =
@@ -63,9 +64,9 @@ object CheckInPrompts {
         WatchPromptStep(key = WatchPromptKinds.STEP_ENERGY, title = title, text = ENERGY_TEXT, choices = energyChoices())
 
     /** Asked at [now]: the faces, then the energy the watch walks to at once. */
-    fun asked(set: MoodEmojiSet, now: Long, zone: ZoneId): KeptPrompt {
+    fun asked(set: MoodEmojiSet, words: MoodScoreWords, now: Long, zone: ZoneId): KeptPrompt {
         val day = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-        val faces = WatchPromptStep(key = WatchPromptKinds.STEP_MOOD, title = TITLE, text = WATCH_TEXT, choices = faceChoices(set))
+        val faces = WatchPromptStep(key = WatchPromptKinds.STEP_MOOD, title = TITLE, text = WATCH_TEXT, choices = faceChoices(set, words))
         return KeptPrompt(WatchPrompt(id(day), WatchPromptKinds.CHECK_IN, listOf(faces, energyStep(FACE_SAVED)), now, WatchPromptList.midnightAfter(now, zone)))
     }
 

@@ -103,6 +103,11 @@ Watch's Active face. Voice from the watch is dropped (Q60), and with it the Capt
   **Not a game** in its menu: the page's console titles are hidden from Games, then the page is deleted
   (its own picture and folder too); its sessions stay as they were.
 
+- **The evening check-in and the Mood widget say your words for the faces** (S-F4): the check-in's
+  buttons, on the phone and on the watch, its steps' titles and the widget's energy question use the
+  words set in Settings › Moods; with the default words the third button reads "Bad" where it read
+  "Hard". What the check-in writes keeps the app's own labels.
+
 ### Removed
 
 - **The weekly review** (Q83, Q88): the nightly note in `10_Journal/Weekly/`, Daily's "Plan your week"

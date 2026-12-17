@@ -68,7 +68,7 @@ class MoodWidget : GlanceAppWidget() {
                     WidgetHeader(
                         emoji = "🫧",
                         title = "How's your energy?",
-                        subtitle = if (mood.hidden) "Saved" else "${mood.faces.getOrElse(asking - 1) { "" }} ${moodLabel(asking)}  ·  saved",
+                        subtitle = if (mood.hidden) "Saved" else "${mood.faces.getOrElse(asking - 1) { "" }} ${mood.words.of(asking)}  ·  saved",
                         onTitleClick = openMood,
                         trailingEmoji = "✕",
                         onTrailingClick = actionRunCallback<MoodEnergySkipCallback>(),

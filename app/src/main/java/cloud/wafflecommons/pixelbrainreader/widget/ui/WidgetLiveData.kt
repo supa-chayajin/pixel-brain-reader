@@ -8,6 +8,7 @@ import cloud.wafflecommons.pixelbrainreader.data.model.HabitStatus
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEmojiSets
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodMarks
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodQuickEnergy
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodScoreWords
 import cloud.wafflecommons.pixelbrainreader.di.WidgetEntryPoint
 import cloud.wafflecommons.pixelbrainreader.domain.lifeos.HabitScheduler
 import cloud.wafflecommons.pixelbrainreader.ui.modes.TileIcons
@@ -77,7 +78,9 @@ object WidgetLiveData {
         val entryCount: Int,
         val hidden: Boolean = false,
         val faces: List<String> = MoodEmojiSets.DEFAULT.faces,
-        val askingScore: Int? = null
+        val askingScore: Int? = null,
+        /** The owner's words for the scores (14.1, S-F4): the energy question names the face with them. */
+        val words: MoodScoreWords = MoodScoreWords.DEFAULT
     )
 
     /** Today's SCHEDULED habits (via [HabitScheduler]) with their done state, ordered by sortOrder. */
@@ -223,6 +226,7 @@ object WidgetLiveData {
         return try {
             val ep = entryPoint(context)
             val faces = (ep.gamificationPreferences().moodEmojiSetFlow.firstOrNull() ?: MoodEmojiSets.DEFAULT).faces
+            val words = ep.gamificationPreferences().moodScoreWordsFlow.firstOrNull() ?: MoodScoreWords.DEFAULT
             val today = LocalDate.now()
             val daily = ep.moodRepository().getDailyMood(today).firstOrNull()
             // v14 (MM4): the energy question, while it is fresh and its check-in is still there without energy.
@@ -231,9 +235,9 @@ object WidgetLiveData {
             val askingScore = pending?.takeIf { asked -> asked.date == today && MoodQuickEnergy.asking(asked, System.currentTimeMillis()) }
                 ?.let { asked -> daily?.entries.orEmpty().firstOrNull { it.id == asked.entryId && it.energy == null }?.score }
             if (ep.modesRepository().currentVisibility().hideHealth) {
-                return WidgetMood("🙈", 0, hidden = true, faces = faces, askingScore = askingScore)
+                return WidgetMood("🙈", 0, hidden = true, faces = faces, askingScore = askingScore, words = words)
             }
-            WidgetMood(daily?.summary?.mainEmoji ?: MoodMarks.NO_CHECK_IN, daily?.entries?.size ?: 0, faces = faces, askingScore = askingScore)
+            WidgetMood(daily?.summary?.mainEmoji ?: MoodMarks.NO_CHECK_IN, daily?.entries?.size ?: 0, faces = faces, askingScore = askingScore, words = words)
         } catch (e: CancellationException) { throw e } catch (e: Exception) { WidgetMood(MoodMarks.NO_CHECK_IN, 0) }
     }
 
