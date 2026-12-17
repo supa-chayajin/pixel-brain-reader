@@ -87,6 +87,10 @@ Watch's Active face. Voice from the watch is dropped (Q60), and with it the Capt
   face still waiting on the card is logged with the tags picked, as the card would have at its end;
   then its settings, Shows in included, are forgotten.
 
+- **What moves my mood counts check-ins on the Mood Meter** (Q89): the Meter's bars, the words you
+  named and Tags by quadrant now count each check-in by its own quadrant, as Wrapped and the Mood tab
+  do, instead of each day once by its most frequent quadrant. Tags by quadrant waits for 14 check-ins
+  with a quadrant that have the tag and 14 that don't.
 - **The personal monthly report goes beside last month's** (Q91): written in the folder where the
   newest earlier personal report now is (found by its name, up to two years back, an archived one left
   out), `00_Inbox` when there is none; a report already there, or moved after it was written, is never

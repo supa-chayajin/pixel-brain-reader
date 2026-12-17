@@ -14,7 +14,9 @@ data class CheckInPoint(
     val score: Int,
     val tags: Set<String>,
     val energy: MoodEnergy? = null,
-    val words: Set<String> = emptySet()
+    val words: Set<String> = emptySet(),
+    /** The check-in's own quadrant, as its row shows it ([MoodMeter.quadrantOf]); null without one (14.1, Q89). */
+    val quadrant: MoodQuadrant? = null
 )
 
 /**
@@ -50,7 +52,8 @@ object MoodDays {
                         row.score,
                         MoodRows.tagsOf(row).mapTo(LinkedHashSet(), book::resolve),
                         energy = MoodEnergy.fromKey(entry.energy),
-                        words = entry.feelings.mapNotNullTo(LinkedHashSet()) { MoodFeelings.byKey(it)?.key }
+                        words = entry.feelings.mapNotNullTo(LinkedHashSet()) { MoodFeelings.byKey(it)?.key },
+                        quadrant = MoodMeter.quadrantOf(entry)
                     )
                 },
                 quadrant = MoodMix.dominant(entries)

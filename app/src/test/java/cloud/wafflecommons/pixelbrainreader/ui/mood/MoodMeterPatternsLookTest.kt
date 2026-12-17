@@ -36,7 +36,7 @@ class MoodMeterPatternsLookTest {
     private val today = LocalDate.of(2026, 12, 12)
     private val english = Locale.ENGLISH
 
-    private fun counts(vararg quadrants: Pair<MoodQuadrant, Int>, days: Int) = QuadrantCounts(mapOf(*quadrants), days)
+    private fun counts(vararg quadrants: Pair<MoodQuadrant, Int>, checkIns: Int) = QuadrantCounts(mapOf(*quadrants), checkIns)
 
     /** A clear comparison: its interval leaves out zero and its halves agree; energy's own "a little" unless told. */
     private fun clear(n: Int, difference: Double, little: Double = MoodMeterPatterns.ENERGY_A_LITTLE) =
@@ -49,9 +49,9 @@ class MoodMeterPatternsLookTest {
 
     private fun meter(
         parts: List<PartPattern> = DayPart.entries.map { PartPattern(it, notEnough(0)) },
-        placedDays: Int = 0,
+        placedCheckIns: Int = 0,
         words: WordPatterns = WordPatterns(emptyList(), 0)
-    ) = MoodMeterPatternsResult(parts, emptyList(), emptyList(), TagQuadrantPatterns(emptyList(), 0, 0), words, placedDays)
+    ) = MoodMeterPatternsResult(parts, emptyList(), emptyList(), TagQuadrantPatterns(emptyList(), 0, 0), words, placedCheckIns)
 
     // --- Nothing on the Mood Meter yet ---
 
@@ -63,7 +63,7 @@ class MoodMeterPatternsLookTest {
         // One part with a day to compare, one day with a quadrant or one day with a word is enough.
         val morning = DayPart.entries.map { PartPattern(it, notEnough(if (it == DayPart.MORNING) 2 else 0)) }
         assertFalse(MoodMeterPatternsLook.isEmpty(meter(parts = morning)))
-        assertFalse(MoodMeterPatternsLook.isEmpty(meter(placedDays = 1)))
+        assertFalse(MoodMeterPatternsLook.isEmpty(meter(placedCheckIns = 1)))
         assertFalse(MoodMeterPatternsLook.isEmpty(meter(words = WordPatterns(listOf(WordCount("grateful", 1)), 1))))
     }
 
@@ -157,16 +157,16 @@ class MoodMeterPatternsLookTest {
 
     @Test
     fun `a leaning tag reads its days in the quadrant against the others'`() {
-        // Both shares count the days with a quadrant only, and say so.
-        assertEquals("72% of its days with a quadrant · 40% of the others", MoodMeterPatternsLook.shares(lean("Seaside", 0.72, 0.4)))
+        // Both shares count the check-ins with a quadrant only, and say so.
+        assertEquals("72% of its check-ins with a quadrant · 40% of the others", MoodMeterPatternsLook.shares(lean("Seaside", 0.72, 0.4)))
     }
 
     @Test
     fun `a quadrant's row reads as one item, its tags or nothing standing out`() {
         val calm = QuadrantTags(MoodQuadrant.CALM, listOf(lean("Seaside", 1.0, 0.2), lean("Baking", 0.5, 0.25)))
         assertEquals(
-            "Calm: Seaside, 100% of its days with a quadrant, 20% of the others; " +
-                "Baking, 50% of its days with a quadrant, 25% of the others",
+            "Calm: Seaside, 100% of its check-ins with a quadrant, 20% of the others; " +
+                "Baking, 50% of its check-ins with a quadrant, 25% of the others",
             MoodMeterPatternsLook.quadrantDescription(calm)
         )
         val tense = QuadrantTags(MoodQuadrant.TENSE, emptyList())
@@ -181,7 +181,7 @@ class MoodMeterPatternsLookTest {
         assertEquals("Calm: can't tell yet, only in one half of the window", MoodMeterPatternsLook.quadrantDescription(waiting))
         // A clear lean beside it is what the row shows.
         val both = waiting.copy(leans = listOf(lean("Seaside", 1.0, 0.2)))
-        assertEquals("Calm: Seaside, 100% of its days with a quadrant, 20% of the others", MoodMeterPatternsLook.quadrantDescription(both))
+        assertEquals("Calm: Seaside, 100% of its check-ins with a quadrant, 20% of the others", MoodMeterPatternsLook.quadrantDescription(both))
     }
 
     @Test
@@ -202,11 +202,11 @@ class MoodMeterPatternsLookTest {
     @Test
     fun `the tags' counts and the line without any get their plurals right`() {
         assertEquals("1 tag compared", MoodMeterPatternsLook.tagCounts(1, 0))
-        assertEquals("1 tag compared · 1 waiting for 14 days on each side", MoodMeterPatternsLook.tagCounts(1, 1))
-        assertEquals("3 tags compared · 2 waiting for 14 days on each side", MoodMeterPatternsLook.tagCounts(3, 2))
-        val rule = "Not enough days yet: a tag needs 14 days with a quadrant that have it, and 14 that don't."
-        // No tag waiting: days won't change it, so it says what is missing.
-        assertEquals("No activity or place tags on your days with a quadrant yet.", MoodMeterPatternsLook.noTagsLine(0))
+        assertEquals("1 tag compared · 1 waiting for 14 check-ins on each side", MoodMeterPatternsLook.tagCounts(1, 1))
+        assertEquals("3 tags compared · 2 waiting for 14 check-ins on each side", MoodMeterPatternsLook.tagCounts(3, 2))
+        val rule = "Not enough check-ins yet: a tag needs 14 check-ins with a quadrant that have it, and 14 that don't."
+        // No tag waiting: more check-ins won't change it, so it says what is missing.
+        assertEquals("No activity or place tags on your check-ins with a quadrant yet.", MoodMeterPatternsLook.noTagsLine(0))
         assertEquals("$rule 1 tag is waiting.", MoodMeterPatternsLook.noTagsLine(1))
         assertEquals("$rule 4 tags are waiting.", MoodMeterPatternsLook.noTagsLine(4))
     }
@@ -214,27 +214,27 @@ class MoodMeterPatternsLookTest {
     // --- The quadrant mix ---
 
     @Test
-    fun `a bar stacks the quadrants in the Meter's order, then the days without one`() {
+    fun `a bar stacks the quadrants in the Meter's order, then the check-ins without one`() {
         assertEquals(
             listOf(Segment(MoodQuadrant.CHARGED, 1), Segment(MoodQuadrant.CALM, 3), Segment(null, 2)),
-            MoodMeterPatternsLook.segments(counts(MoodQuadrant.CALM to 3, MoodQuadrant.CHARGED to 1, days = 6))
+            MoodMeterPatternsLook.segments(counts(MoodQuadrant.CALM to 3, MoodQuadrant.CHARGED to 1, checkIns = 6))
         )
         // A quadrant without a day draws nothing; with every day placed there is no track.
         assertEquals(
             listOf(Segment(MoodQuadrant.TENSE, 1), Segment(MoodQuadrant.DRAINED, 2)),
-            MoodMeterPatternsLook.segments(counts(MoodQuadrant.DRAINED to 2, MoodQuadrant.CALM to 0, MoodQuadrant.TENSE to 1, days = 3))
+            MoodMeterPatternsLook.segments(counts(MoodQuadrant.DRAINED to 2, MoodQuadrant.CALM to 0, MoodQuadrant.TENSE to 1, checkIns = 3))
         )
         // No day with a quadrant: all track. No check-in: no bar.
-        assertEquals(listOf(Segment(null, 3)), MoodMeterPatternsLook.segments(counts(days = 3)))
+        assertEquals(listOf(Segment(null, 3)), MoodMeterPatternsLook.segments(counts(checkIns = 3)))
         assertEquals(emptyList<Segment>(), MoodMeterPatternsLook.segments(QuadrantCounts.EMPTY))
     }
 
     @Test
-    fun `a bar's count is its days with a quadrant of its days with a check-in`() {
-        assertEquals("5 of 7 days", MoodMeterPatternsLook.daysLine(counts(MoodQuadrant.CALM to 5, days = 7)))
-        assertEquals("1 of 1 day", MoodMeterPatternsLook.daysLine(counts(MoodQuadrant.CALM to 1, days = 1)))
-        assertEquals("0 of 1 day", MoodMeterPatternsLook.daysLine(counts(days = 1)))
-        assertEquals("No check-in", MoodMeterPatternsLook.daysLine(QuadrantCounts.EMPTY))
+    fun `a bar's count is its check-ins with a quadrant of its check-ins`() {
+        assertEquals("5 of 7 check-ins", MoodMeterPatternsLook.checkInsLine(counts(MoodQuadrant.CALM to 5, checkIns = 7)))
+        assertEquals("1 of 1 check-in", MoodMeterPatternsLook.checkInsLine(counts(MoodQuadrant.CALM to 1, checkIns = 1)))
+        assertEquals("0 of 1 check-in", MoodMeterPatternsLook.checkInsLine(counts(checkIns = 1)))
+        assertEquals("No check-in", MoodMeterPatternsLook.checkInsLine(QuadrantCounts.EMPTY))
     }
 
     @Test
@@ -245,7 +245,7 @@ class MoodMeterPatternsLookTest {
                 QuadrantWeek(
                     LocalDate.of(2026, 12, 7),
                     LocalDate.of(2026, 12, 11),
-                    counts(MoodQuadrant.CALM to 3, MoodQuadrant.CHARGED to 1, days = 6)
+                    counts(MoodQuadrant.CALM to 3, MoodQuadrant.CHARGED to 1, checkIns = 6)
                 )
             ),
             today,
@@ -257,55 +257,55 @@ class MoodMeterPatternsLookTest {
         assertEquals("No check-in", empty.line)
         assertEquals("Week of 30 November: no check-in", empty.description)
         val underWay = bars.last()
-        assertEquals("4 of 6 days", underWay.line)
-        assertEquals("Week of 7 December: Calm 3 days, Charged 1 day, 2 days without a quadrant", underWay.description)
+        assertEquals("4 of 6 check-ins", underWay.line)
+        assertEquals("Week of 7 December: Calm 3 check-ins, Charged 1 check-in, 2 check-ins without a quadrant", underWay.description)
     }
 
     @Test
     fun `a week of last year tells TalkBack its year`() {
         val bar = MoodMeterPatternsLook.weekBars(
-            listOf(QuadrantWeek(LocalDate.of(2026, 12, 28), LocalDate.of(2027, 1, 3), counts(MoodQuadrant.TENSE to 2, days = 2))),
+            listOf(QuadrantWeek(LocalDate.of(2026, 12, 28), LocalDate.of(2027, 1, 3), counts(MoodQuadrant.TENSE to 2, checkIns = 2))),
             LocalDate.of(2027, 1, 5),
             english
         ).single()
         assertEquals("28 Dec", bar.label)
-        assertEquals("Week of 28 December 2026: Tense 2 days", bar.description)
+        assertEquals("Week of 28 December 2026: Tense 2 check-ins", bar.description)
     }
 
     @Test
     fun `the months are labelled by name, with the year outside this one`() {
         val bars = MoodMeterPatternsLook.monthBars(
             listOf(
-                QuadrantMonth(YearMonth.of(2025, 12), counts(MoodQuadrant.TENSE to 1, days = 1)),
-                QuadrantMonth(YearMonth.of(2026, 11), counts(MoodQuadrant.DRAINED to 2, MoodQuadrant.CHARGED to 1, days = 4))
+                QuadrantMonth(YearMonth.of(2025, 12), counts(MoodQuadrant.TENSE to 1, checkIns = 1)),
+                QuadrantMonth(YearMonth.of(2026, 11), counts(MoodQuadrant.DRAINED to 2, MoodQuadrant.CHARGED to 1, checkIns = 4))
             ),
             today,
             english
         )
         assertEquals(listOf("Dec 2025", "Nov"), bars.map { it.label })
-        assertEquals("1 of 1 day", bars[0].line)
-        assertEquals("December 2025: Tense 1 day", bars[0].description)
-        assertEquals("3 of 4 days", bars[1].line)
-        assertEquals("November: Drained 2 days, Charged 1 day, 1 day without a quadrant", bars[1].description)
+        assertEquals("1 of 1 check-in", bars[0].line)
+        assertEquals("December 2025: Tense 1 check-in", bars[0].description)
+        assertEquals("3 of 4 check-ins", bars[1].line)
+        assertEquals("November: Drained 2 check-ins, Charged 1 check-in, 1 check-in without a quadrant", bars[1].description)
     }
 
     @Test
     fun `TalkBack hears the quadrants most first, a tie in the Meter's order`() {
         val tied = MoodMeterPatternsLook.monthBars(
-            listOf(QuadrantMonth(YearMonth.of(2026, 10), counts(MoodQuadrant.CALM to 2, MoodQuadrant.CHARGED to 2, days = 4))),
+            listOf(QuadrantMonth(YearMonth.of(2026, 10), counts(MoodQuadrant.CALM to 2, MoodQuadrant.CHARGED to 2, checkIns = 4))),
             today,
             english
         ).single()
-        assertEquals("October: Charged 2 days, Calm 2 days", tied.description)
-        val unplaced = MoodMeterPatternsLook.monthBars(listOf(QuadrantMonth(YearMonth.of(2026, 10), counts(days = 3))), today, english).single()
-        assertEquals("0 of 3 days", unplaced.line)
-        assertEquals("October: 3 days without a quadrant", unplaced.description)
+        assertEquals("October: Charged 2 check-ins, Calm 2 check-ins", tied.description)
+        val unplaced = MoodMeterPatternsLook.monthBars(listOf(QuadrantMonth(YearMonth.of(2026, 10), counts(checkIns = 3))), today, english).single()
+        assertEquals("0 of 3 check-ins", unplaced.line)
+        assertEquals("October: 3 check-ins without a quadrant", unplaced.description)
     }
 
     @Test
-    fun `the legend names the track only when a bar has days without a quadrant`() {
-        val october = QuadrantMonth(YearMonth.of(2026, 10), counts(MoodQuadrant.CALM to 2, days = 2))
-        val november = QuadrantMonth(YearMonth.of(2026, 11), counts(MoodQuadrant.CALM to 1, days = 2))
+    fun `the legend names the track only when a bar has check-ins without a quadrant`() {
+        val october = QuadrantMonth(YearMonth.of(2026, 10), counts(MoodQuadrant.CALM to 2, checkIns = 2))
+        val november = QuadrantMonth(YearMonth.of(2026, 11), counts(MoodQuadrant.CALM to 1, checkIns = 2))
         assertFalse(MoodMeterPatternsLook.hasUnplaced(MoodMeterPatternsLook.monthBars(listOf(october), today, english)))
         assertTrue(MoodMeterPatternsLook.hasUnplaced(MoodMeterPatternsLook.monthBars(listOf(october, november), today, english)))
         // A month without a check-in draws no bar, so no track either.
@@ -323,27 +323,27 @@ class MoodMeterPatternsLookTest {
     // --- The words named most ---
 
     @Test
-    fun `a word shows its label and days, and TalkBack hears the quadrant its tone stands for`() {
+    fun `a word shows its label and check-ins, and TalkBack hears the quadrant its tone stands for`() {
         val grateful = WordCount("grateful", 12)
-        assertEquals("Grateful · 12 days", MoodMeterPatternsLook.wordLabel(grateful))
-        assertEquals("Grateful, Calm, on 12 days", MoodMeterPatternsLook.wordDescription(grateful))
+        assertEquals("Grateful · 12 check-ins", MoodMeterPatternsLook.wordLabel(grateful))
+        assertEquals("Grateful, Calm, on 12 check-ins", MoodMeterPatternsLook.wordDescription(grateful))
         assertEquals(MoodQuadrant.CALM, MoodMeterPatternsLook.wordQuadrant(grateful))
         val proud = WordCount("proud", 1)
-        assertEquals("Proud · 1 day", MoodMeterPatternsLook.wordLabel(proud))
-        assertEquals("Proud, Charged, on 1 day", MoodMeterPatternsLook.wordDescription(proud))
+        assertEquals("Proud · 1 check-in", MoodMeterPatternsLook.wordLabel(proud))
+        assertEquals("Proud, Charged, on 1 check-in", MoodMeterPatternsLook.wordDescription(proud))
     }
 
     @Test
     fun `a word this version doesn't know shows as written, on no quadrant's tone`() {
         val serene = WordCount("serene", 2)
-        assertEquals("serene · 2 days", MoodMeterPatternsLook.wordLabel(serene))
-        assertEquals("serene, on 2 days", MoodMeterPatternsLook.wordDescription(serene))
+        assertEquals("serene · 2 check-ins", MoodMeterPatternsLook.wordLabel(serene))
+        assertEquals("serene, on 2 check-ins", MoodMeterPatternsLook.wordDescription(serene))
         assertNull(MoodMeterPatternsLook.wordQuadrant(serene))
     }
 
     @Test
-    fun `the words' line counts the days with one`() {
-        assertEquals("1 day with words", MoodMeterPatternsLook.wordDays(1))
-        assertEquals("12 days with words", MoodMeterPatternsLook.wordDays(12))
+    fun `the words' line counts the check-ins with one`() {
+        assertEquals("1 check-in with words", MoodMeterPatternsLook.wordCheckIns(1))
+        assertEquals("12 check-ins with words", MoodMeterPatternsLook.wordCheckIns(12))
     }
 }

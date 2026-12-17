@@ -7,12 +7,15 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.temporal.TemporalAdjusters
 
-/** A period's days by the quadrant each day shows ([MoodDay.quadrant]); [days] counts every day with a check-in. */
-data class QuadrantCounts(val counts: Map<MoodQuadrant, Int>, val days: Int) {
-    /** The days with a quadrant. */
+/**
+ * A period's check-ins by their own quadrant (14.1, the owner's Q89: check-ins everywhere, where 14.0
+ * counted each day once); [checkIns] counts every check-in of the period.
+ */
+data class QuadrantCounts(val counts: Map<MoodQuadrant, Int>, val checkIns: Int) {
+    /** The check-ins with a quadrant. */
     val placed: Int get() = counts.values.sum()
 
-    /** The quadrants holding a day, most first, a tie in the Meter's order. */
+    /** The quadrants holding a check-in, most first, a tie in the Meter's order. */
     val ranked: List<Pair<MoodQuadrant, Int>>
         get() = MoodQuadrant.entries.mapNotNull { q -> counts[q]?.takeIf { it > 0 }?.let { q to it } }.sortedByDescending { it.second }
 
@@ -28,31 +31,31 @@ data class QuadrantWeek(val start: LocalDate, val end: LocalDate, val counts: Qu
 data class QuadrantMonth(val month: YearMonth, val counts: QuadrantCounts)
 
 /**
- * A tag whose days fall in a quadrant more often than the window's other days do: [share] of its
- * days with a quadrant against [otherShare] of the others'. [comparison] is the difference of the
- * two shares, its interval and halves as the tags' own.
+ * A tag whose check-ins fall in a quadrant more often than the window's other check-ins do (14.1,
+ * Q89): [share] of its check-ins with a quadrant against [otherShare] of the others'. [comparison] is
+ * the difference of the two shares, its interval and halves as the tags' own.
  */
 data class TagLean(val tag: String, val category: MoodTagCategory, val share: Double, val otherShare: Double, val comparison: Comparison)
 
 /**
- * A quadrant's clear [leans], and [oneHalf]: the leans whose interval leaves out zero but whose days
- * fill only one half of the window ("Can't tell: only in one half of the window", 13.5's words),
+ * A quadrant's clear [leans], and [oneHalf]: the leans whose interval leaves out zero but whose
+ * check-ins fill only one half of the window ("Can't tell: only in one half of the window", 13.5's words),
  * the first months of 14.0, before the Mood Meter's days reach back past the window's middle.
  */
 data class QuadrantTags(val quadrant: MoodQuadrant, val leans: List<TagLean>, val oneHalf: Int = 0)
 
 /**
  * [byQuadrant]: each quadrant in the Meter's order with its clear leans (none: nothing stands out).
- * [compared]: the tags with 14 days with a quadrant on each side; [waiting]: the others among the
- * Activities and Places tags seen on such days.
+ * [compared]: the tags with 14 check-ins with a quadrant on each side; [waiting]: the others among the
+ * Activities and Places tags seen on such check-ins.
  */
 data class TagQuadrantPatterns(val byQuadrant: List<QuadrantTags>, val compared: Int, val waiting: Int)
 
-/** A word and the days it was named on. */
-data class WordCount(val key: String, val days: Int)
+/** A word and the check-ins that named it (14.1, Q89). */
+data class WordCount(val key: String, val checkIns: Int)
 
-/** The words named most, by days; [days]: the window's days with a word. */
-data class WordPatterns(val words: List<WordCount>, val days: Int)
+/** The words named most, by check-ins; [checkIns]: the window's check-ins naming a word. */
+data class WordPatterns(val words: List<WordCount>, val checkIns: Int)
 
 data class MoodMeterPatternsResult(
     val energyParts: List<PartPattern>,
@@ -60,8 +63,8 @@ data class MoodMeterPatternsResult(
     val months: List<QuadrantMonth>,
     val tags: TagQuadrantPatterns,
     val words: WordPatterns,
-    /** The window's days with a quadrant: none, and the Mood Meter's cards say only that. */
-    val placedDays: Int
+    /** The window's check-ins with a quadrant: none, and the Mood Meter's cards say only that. */
+    val placedCheckIns: Int
 ) {
     companion object {
         val EMPTY = MoodMeterPatternsResult(emptyList(), emptyList(), emptyList(), TagQuadrantPatterns(emptyList(), 0, 0), WordPatterns(emptyList(), 0), 0)
@@ -70,9 +73,10 @@ data class MoodMeterPatternsResult(
 
 /**
  * What moves my mood on the Mood Meter (v14, MM6, the owner's Q11), as pure code, under 13.5's
- * rules: the window ends yesterday, each day first (a day counts once, by the quadrant it shows, as
- * Daily's halo does), 14 days a side, the seeded studentized bootstrap and the halves' check before
- * anything reads as clear.
+ * rules: the window ends yesterday, 14 a side, the seeded studentized bootstrap and the halves' check
+ * before anything reads as clear. Since 14.1 (the owner's Q89) the mix, the tags by quadrant and the
+ * words count check-ins, each by its own quadrant, where 14.0 counted each day once by the quadrant
+ * it shows; the energy through the day still compares each part with the rest of its own day.
  */
 object MoodMeterPatterns {
 
@@ -89,10 +93,10 @@ object MoodMeterPatterns {
     const val ENERGY_A_LITTLE = 0.35
 
     /**
-     * One day in the quadrant and one out, added to each side of a share (Agresti–Caffo): a side at 0 %
-     * or 100 % has no spread of its own, and the bootstrap would read a lean on almost nothing as clear.
+     * One check-in in the quadrant and one out, added to each side of a share (Agresti–Caffo): a side at
+     * 0 % or 100 % has no spread of its own, and the bootstrap would read a lean on almost nothing as clear.
      */
-    private val PSEUDO_DAYS = listOf(1.0, 0.0)
+    private val PSEUDO_CHECK_INS = listOf(1.0, 0.0)
 
     fun of(days: Map<LocalDate, MoodDay>, book: MoodTagBook, today: LocalDate, from: LocalDate, to: LocalDate): MoodMeterPatternsResult =
         MoodMeterPatternsResult(
@@ -101,7 +105,7 @@ object MoodMeterPatterns {
             months = months(days, from, to),
             tags = tags(days, book, from, to),
             words = words(days, from, to),
-            placedDays = MoodPatterns.daysIn(days, from, to).count { it.quadrant != null }
+            placedCheckIns = MoodPatterns.daysIn(days, from, to).sumOf { day -> day.checkIns.count { it.quadrant != null } }
         )
 
     /** Energy as a number: low 1, medium 2, high 3. */
@@ -160,43 +164,48 @@ object MoodMeterPatterns {
         return result
     }
 
-    /** The days with a check-in in [start, end], each by its quadrant. */
+    /** The check-ins in [start, end], each by its own quadrant. */
     fun counts(days: Map<LocalDate, MoodDay>, start: LocalDate, end: LocalDate): QuadrantCounts {
-        val inPeriod = MoodPatterns.daysIn(days, start, end)
+        val inPeriod = MoodPatterns.daysIn(days, start, end).flatMap { it.checkIns }
         val counts = inPeriod.mapNotNull { it.quadrant }.groupingBy { it }.eachCount()
         return QuadrantCounts(counts, inPeriod.size)
     }
 
     // --- Tags by quadrant ---
 
+    /** A check-in with a quadrant, as the tags by quadrant compare them: its day, quadrant and resolved tags. */
+    private class Placed(val date: LocalDate, val quadrant: MoodQuadrant, val tags: Set<String>)
+
     /**
      * For each Activities or Places tag (People never, MD11; a tag without a set category waits, as
-     * the tags' card says) and each quadrant: the share of the tag's days that show the quadrant
-     * against the share of the window's other days that do, over the days with a quadrant only, 14 a
-     * side. Only a clear lean towards a quadrant is kept: a positive difference whose interval (of the
-     * shares with [PSEUDO_DAYS]) stays above zero and whose halves agree. The halves come first: when
-     * they disagree nothing is kept, so no bootstrap runs. A lean held back only by a half without
-     * days counts in [QuadrantTags.oneHalf].
+     * the tags' card says) and each quadrant: the share of the tag's check-ins that show the quadrant
+     * against the share of the window's other check-ins that do, over the check-ins with a quadrant
+     * only, 14 a side (14.1, Q89: check-ins, where 14.0 compared days). Only a clear lean towards a
+     * quadrant is kept: a positive difference whose interval (of the shares with [PSEUDO_CHECK_INS])
+     * stays above zero and whose halves agree. The halves come first: when they disagree nothing is
+     * kept, so no bootstrap runs. A lean held back only by a half without check-ins counts in
+     * [QuadrantTags.oneHalf].
      */
     fun tags(days: Map<LocalDate, MoodDay>, book: MoodTagBook, from: LocalDate, to: LocalDate): TagQuadrantPatterns {
-        val placed = MoodPatterns.daysIn(days, from, to).filter { it.quadrant != null }
+        val placed = MoodPatterns.daysIn(days, from, to).flatMap { day ->
+            day.checkIns.mapNotNull { point -> point.quadrant?.let { Placed(day.date, it, point.tags.mapTo(HashSet(), book::resolve)) } }
+        }
         val half = MoodPatterns.halfOf(from, to)
-        val namesByDay = placed.map { day -> day to day.checkIns.flatMapTo(HashSet<String>()) { point -> point.tags.map(book::resolve) } }
-        val candidates = MoodPatterns.comparableTags(namesByDay.flatMapTo(LinkedHashSet<String>()) { it.second }, book).candidates
+        val candidates = MoodPatterns.comparableTags(placed.flatMapTo(LinkedHashSet<String>()) { it.tags }, book).candidates
         val leans = MoodQuadrant.entries.associateWith { mutableListOf<TagLean>() }
         val oneHalf = MoodQuadrant.entries.associateWith { 0 }.toMutableMap()
         var compared = 0
         var waiting = 0
         candidates.forEach { (name, category) ->
-            val with = namesByDay.filter { name in it.second }.map { it.first }
-            val without = namesByDay.filter { name !in it.second }.map { it.first }
+            val with = placed.filter { name in it.tags }
+            val without = placed.filter { name !in it.tags }
             if (with.size < MoodPatterns.MIN_DAYS || without.size < MoodPatterns.MIN_DAYS) {
                 waiting++
                 return@forEach
             }
             compared++
             MoodQuadrant.entries.forEach { quadrant ->
-                val shows = { day: MoodDay -> if (day.quadrant == quadrant) 1.0 else 0.0 }
+                val shows = { point: Placed -> if (point.quadrant == quadrant) 1.0 else 0.0 }
                 val withShares = with.map(shows)
                 val withoutShares = without.map(shows)
                 val difference = withShares.average() - withoutShares.average()
@@ -206,11 +215,11 @@ object MoodMeterPatterns {
                 val halves = MoodPatterns.halves(first, second, difference)
                 if (halves == Halves.OPPOSITE) return@forEach
                 val bounds = MoodPatterns.interval(
-                    a = withoutShares + PSEUDO_DAYS,
-                    b = withShares + PSEUDO_DAYS,
+                    a = withoutShares + PSEUDO_CHECK_INS,
+                    b = withShares + PSEUDO_CHECK_INS,
                     seed = Experiments.seedOf("mood:tag-quadrant:$name:${quadrant.key}:$from:$to")
                 )
-                // The pseudo-days can move a side at 100 % below the other: only an interval above zero counts.
+                // The pseudo check-ins can move a side at 100 % below the other: only an interval above zero counts.
                 if (bounds == null || bounds.first <= 0.0) return@forEach
                 val comparison = Comparison(with.size, without.size, difference, bounds.first, bounds.second, halves)
                 when {
@@ -234,11 +243,11 @@ object MoodMeterPatterns {
         )
     }
 
-    /** One half's share difference (with − without); null when that half has no day on a side. */
+    /** One half's share difference (with − without); null when that half has no check-in on a side. */
     private fun shareDifference(
-        with: List<MoodDay>,
-        without: List<MoodDay>,
-        shows: (MoodDay) -> Double,
+        with: List<Placed>,
+        without: List<Placed>,
+        shows: (Placed) -> Double,
         inHalf: (LocalDate) -> Boolean
     ): Double? {
         val withHalf = with.filter { inHalf(it.date) }.map(shows)
@@ -249,24 +258,30 @@ object MoodMeterPatterns {
 
     // --- The words named most ---
 
-    /** The words the window's check-ins named, each counted once per day; most days first, a tie to the word named latest. */
+    /**
+     * The words the window's check-ins named, each check-in counting each of its words once (14.1,
+     * Q89); most check-ins first, a tie to the word named latest (by day, then time).
+     */
     fun words(days: Map<LocalDate, MoodDay>, from: LocalDate, to: LocalDate, max: Int = TOP_WORDS): WordPatterns {
         val counts = HashMap<String, Int>()
-        val lastDay = HashMap<String, LocalDate>()
-        var daysWithWords = 0
+        val lastNamed = HashMap<String, Int>()
+        var checkInsWithWords = 0
+        var order = 0
         MoodPatterns.daysIn(days, from, to).forEach { day ->
-            val words = day.checkIns.flatMapTo(LinkedHashSet<String>()) { it.words }
-            if (words.isNotEmpty()) daysWithWords++
-            words.forEach { key ->
-                counts[key] = (counts[key] ?: 0) + 1
-                lastDay[key] = day.date
+            day.checkIns.sortedBy { it.minute }.forEach { point ->
+                order++
+                if (point.words.isNotEmpty()) checkInsWithWords++
+                point.words.forEach { key ->
+                    counts[key] = (counts[key] ?: 0) + 1
+                    lastNamed[key] = order
+                }
             }
         }
         val ranked = counts.keys.sortedWith(
             compareByDescending<String> { counts.getValue(it) }
-                .thenByDescending { lastDay.getValue(it) }
+                .thenByDescending { lastNamed.getValue(it) }
                 .thenBy { it }
         )
-        return WordPatterns(ranked.take(max.coerceAtLeast(0)).map { WordCount(it, counts.getValue(it)) }, daysWithWords)
+        return WordPatterns(ranked.take(max.coerceAtLeast(0)).map { WordCount(it, counts.getValue(it)) }, checkInsWithWords)
     }
 }

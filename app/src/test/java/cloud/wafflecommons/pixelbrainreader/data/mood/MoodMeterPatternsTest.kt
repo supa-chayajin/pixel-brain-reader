@@ -31,7 +31,9 @@ class MoodMeterPatternsTest {
     private fun point(hour: Int, score: Int, energy: MoodEnergy? = null, tags: Set<String> = emptySet(), words: Set<String> = emptySet()) =
         CheckInPoint(hour * 60, score, tags, energy, words)
 
-    private fun day(date: LocalDate, vararg points: CheckInPoint, quadrant: MoodQuadrant? = null) = MoodDay(date, points.toList(), quadrant)
+    /** A day whose [quadrant], when given, is also each of its check-ins' own (14.1, Q89: the mix counts check-ins). */
+    private fun day(date: LocalDate, vararg points: CheckInPoint, quadrant: MoodQuadrant? = null) =
+        MoodDay(date, points.map { if (quadrant != null && it.quadrant == null) it.copy(quadrant = quadrant) else it }, quadrant)
 
     private fun daysOf(days: List<MoodDay>): Map<LocalDate, MoodDay> = days.associateBy { it.date }
 
@@ -63,10 +65,12 @@ class MoodMeterPatternsTest {
         // A key read whatever its case and spaces; a word this version doesn't know left out.
         assertEquals(MoodEnergy.LOW, saturday.checkIns[2].energy)
         assertEquals(emptySet<String>(), saturday.checkIns[2].words)
-        // Calm twice, Charged once: the day shows Calm, as Daily's halo does.
+        // Calm twice, Charged once: the day shows Calm, as Daily's halo does; each check-in keeps its own.
         assertEquals(MoodQuadrant.CALM, saturday.quadrant)
+        assertEquals(listOf(MoodQuadrant.CALM, MoodQuadrant.CHARGED, MoodQuadrant.CALM), saturday.checkIns.map { it.quadrant })
         val sunday = days.getValue(LocalDate.of(2026, 11, 29))
         assertNull(sunday.checkIns.single().energy)
+        assertNull(sunday.checkIns.single().quadrant)
         assertNull(sunday.quadrant)
     }
 
@@ -127,13 +131,34 @@ class MoodMeterPatternsTest {
         assertEquals(LocalDate.of(2026, 11, 23), last.start)
         assertEquals(LocalDate.of(2026, 11, 28), last.end)
         assertEquals(mapOf(MoodQuadrant.CALM to 1, MoodQuadrant.CHARGED to 1), last.counts.counts)
-        assertEquals(3, last.counts.days)
+        assertEquals(3, last.counts.checkIns)
         assertEquals(2, last.counts.placed)
-        assertTrue(weeks.dropLast(1).all { it.counts.days == 0 })
+        assertTrue(weeks.dropLast(1).all { it.counts.checkIns == 0 })
         // On a Monday the week under way is still last week, whole.
         val onMonday = MoodMeterPatterns.weeks(days, LocalDate.of(2026, 11, 30)).last()
         assertEquals(LocalDate.of(2026, 11, 29), onMonday.end)
-        assertEquals(4, onMonday.counts.days)
+        assertEquals(4, onMonday.counts.checkIns)
+    }
+
+    @Test
+    fun `the mix counts every check-in by its own quadrant, not each day once`() {
+        // One day, three check-ins: Calm, Charged, Calm, and one without a quadrant.
+        val days = daysOf(
+            listOf(
+                day(
+                    LocalDate.of(2026, 11, 24),
+                    point(9, 4, MoodEnergy.LOW).copy(quadrant = MoodQuadrant.CALM),
+                    point(12, 5, MoodEnergy.HIGH).copy(quadrant = MoodQuadrant.CHARGED),
+                    point(18, 4, MoodEnergy.LOW).copy(quadrant = MoodQuadrant.CALM),
+                    point(21, 3)
+                ).copy(quadrant = MoodQuadrant.CALM)
+            )
+        )
+        val counts = MoodMeterPatterns.counts(days, LocalDate.of(2026, 11, 23), LocalDate.of(2026, 11, 29))
+
+        assertEquals(mapOf(MoodQuadrant.CALM to 2, MoodQuadrant.CHARGED to 1), counts.counts)
+        assertEquals(4, counts.checkIns)
+        assertEquals(3, counts.placed)
     }
 
     @Test
@@ -205,8 +230,8 @@ class MoodMeterPatternsTest {
     }
 
     @Test
-    fun `days without a quadrant take no part in the tags by quadrant`() {
-        val unplaced = tagDays().mapValues { (_, day) -> day.copy(quadrant = null) }
+    fun `check-ins without a quadrant take no part in the tags by quadrant`() {
+        val unplaced = tagDays().mapValues { (_, day) -> day.copy(checkIns = day.checkIns.map { it.copy(quadrant = null) }) }
         val result = MoodMeterPatterns.tags(unplaced, book, from, to)
         assertEquals(0, result.compared)
         assertTrue(result.byQuadrant.all { it.leans.isEmpty() })
@@ -254,7 +279,7 @@ class MoodMeterPatternsTest {
     // --- The words named most ---
 
     @Test
-    fun `the words are counted once a day, most days first, a tie to the word named latest`() {
+    fun `the words are counted by check-in, most first, a tie to the word named latest`() {
         val days = daysOf(
             listOf(
                 day(
@@ -270,9 +295,10 @@ class MoodMeterPatternsTest {
             )
         )
         val words = MoodMeterPatterns.words(days, from, to)
-        assertEquals(listOf(WordCount("grateful", 2), WordCount("proud", 1), WordCount("relaxed", 1)), words.words)
-        assertEquals(3, words.days)
-        assertEquals(listOf(WordCount("grateful", 2)), MoodMeterPatterns.words(days, from, to, max = 1).words)
+        // Grateful named by three check-ins (twice on the 20th); Proud, named after Relaxed, leads the tie.
+        assertEquals(listOf(WordCount("grateful", 3), WordCount("proud", 1), WordCount("relaxed", 1)), words.words)
+        assertEquals(4, words.checkIns)
+        assertEquals(listOf(WordCount("grateful", 3)), MoodMeterPatterns.words(days, from, to, max = 1).words)
     }
 
     // --- All of it ---
@@ -282,11 +308,11 @@ class MoodMeterPatternsTest {
         val days = tagDays()
         val result = MoodPatterns.of(days, book, today, 6)
         assertEquals(MoodMeterPatterns.of(days, book, today, from, to), result.meter)
-        assertEquals(40, result.meter.placedDays)
+        assertEquals(40, result.meter.placedCheckIns)
 
         val before14 = MoodPatterns.of(daysOf(spreadDays(20).map { day(it, point(9, 4)) }), book, today, 6).meter
-        assertEquals(0, before14.placedDays)
-        assertEquals(0, before14.words.days)
+        assertEquals(0, before14.placedCheckIns)
+        assertEquals(0, before14.words.checkIns)
         assertTrue(before14.energyParts.all { it.comparison.n == 0 })
     }
 }

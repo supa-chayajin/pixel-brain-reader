@@ -459,15 +459,16 @@ private fun IntervalStrip(comparison: Comparison, description: String, modifier:
 
 /**
  * Tags by quadrant (the owner's Q11): for each quadrant, in the Meter's order and on its tone, the
- * activities and places whose days show it clearly more often than the window's other days do,
- * over the days with a quadrant only (People never, MD11). Under 14 days a side, one line instead.
+ * activities and places whose check-ins show it clearly more often than the window's other check-ins
+ * do, over the check-ins with a quadrant only (14.1, Q89; People never, MD11). Under 14 check-ins a
+ * side, one line instead.
  */
 @Composable
 private fun TagQuadrantsCard(tags: TagQuadrantPatterns, book: MoodTagBook, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     StatsCard(title = "Tags by quadrant", icon = Icons.Rounded.Style, accent = scheme.primary, modifier = modifier) {
         Text(
-            "On your days with a quadrant: the activities and places that show one quadrant more often than your other days.",
+            "On your check-ins with a quadrant: the activities and places that show one quadrant more often than your other check-ins.",
             style = MaterialTheme.typography.bodyMedium,
             color = scheme.onSurfaceVariant
         )
@@ -490,7 +491,7 @@ private fun TagQuadrantsCard(tags: TagQuadrantPatterns, book: MoodTagBook, modif
 /**
  * A quadrant's segmented row on its tone (the owner's Q10 and Q15), its text in the tone's content
  * colour as on the Mood tab's check-in rows: the quadrant's name, then each leaning tag with its
- * icon and "72% of its days with a quadrant · 40% of the others", or why none shows. One TalkBack item.
+ * icon and "72% of its check-ins with a quadrant · 40% of the others", or why none shows. One TalkBack item.
  */
 @Composable
 private fun QuadrantTagsRow(row: QuadrantTags, book: MoodTagBook, index: Int, count: Int) {
@@ -601,9 +602,9 @@ private fun monthName(month: YearMonth, today: LocalDate): String {
 
 /**
  * The quadrant mix (the owner's Q11): the last 8 weeks (the one under way last) or every month the
- * window touches, one bar a period. Each day counts once, by the quadrant most of its check-ins
- * fall in (Daily's halo); its segment takes the quadrant's tone (Q15), the days without one a thin
- * line. The Weeks · Months choice lives on the screen only.
+ * window touches, one bar a period. Each check-in counts, by its own quadrant (14.1, Q89: 14.0
+ * counted each day once); its segment takes the quadrant's tone (Q15), the check-ins without one a
+ * thin line. The Weeks · Months choice lives on the screen only.
  */
 @Composable
 private fun MeterMixCard(meter: MoodMeterPatternsResult, today: LocalDate, modifier: Modifier = Modifier) {
@@ -703,8 +704,8 @@ private fun MixBarRow(bar: MoodMeterPatternsLook.Bar, labelWidth: Dp, lineWidth:
 }
 
 /**
- * A period's days as a thin bar, Wrapped's Mood Meter bar: each quadrant as wide as its days in its
- * tone's container, in the Meter's order, the days without a quadrant a thin line, 2 dp apart.
+ * A period's check-ins as a thin bar, Wrapped's Mood Meter bar: each quadrant as wide as its check-ins
+ * in its tone's container, in the Meter's order, the check-ins without a quadrant a thin line, 2 dp apart.
  * Decorative: its row says it in words.
  */
 @Composable
@@ -716,11 +717,11 @@ private fun SegmentedBar(segments: List<MoodMeterPatternsLook.Segment>, modifier
             .clip(CircleShape),
         horizontalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        segments.filter { it.days > 0 }.forEach { segment ->
+        segments.filter { it.checkIns > 0 }.forEach { segment ->
             val quadrant = segment.quadrant
             if (quadrant == null) {
-                // The days without a quadrant: a thin line along the bar, never a fill a quadrant's tone could match.
-                Box(Modifier.weight(segment.days.toFloat()).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                // The check-ins without a quadrant: a thin line along the bar, never a fill a quadrant's tone could match.
+                Box(Modifier.weight(segment.checkIns.toFloat()).fillMaxHeight(), contentAlignment = Alignment.Center) {
                     Box(
                         Modifier
                             .fillMaxWidth()
@@ -731,7 +732,7 @@ private fun SegmentedBar(segments: List<MoodMeterPatternsLook.Segment>, modifier
             } else {
                 Box(
                     Modifier
-                        .weight(segment.days.toFloat())
+                        .weight(segment.checkIns.toFloat())
                         .fillMaxHeight()
                         .background(MoodQuadrantTones.of(quadrant, scheme).container)
                 )
@@ -740,7 +741,7 @@ private fun SegmentedBar(segments: List<MoodMeterPatternsLook.Segment>, modifier
     }
 }
 
-/** The four quadrants' keys in the Meter's order, and the line's when a bar shows days without one. Decorative for TalkBack. */
+/** The four quadrants' keys in the Meter's order, and the line's when a bar shows check-ins without one. Decorative for TalkBack. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun QuadrantLegend(withUnplaced: Boolean) {
@@ -806,7 +807,7 @@ private fun WordsCard(words: WordPatterns, modifier: Modifier = Modifier) {
             ) {
                 words.words.forEach { word -> WordPill(word) }
             }
-            Text(MoodMeterPatternsLook.wordDays(words.days), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            Text(MoodMeterPatternsLook.wordCheckIns(words.checkIns), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
         }
     }
 }

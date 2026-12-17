@@ -39,19 +39,19 @@ internal object MoodMeterPatternsLook {
         }
     }
 
-    /** One part of a period's bar: [days] in [quadrant], or days without a quadrant when it is null. */
-    data class Segment(val quadrant: MoodQuadrant?, val days: Int)
+    /** One part of a period's bar: [checkIns] in [quadrant], or check-ins without a quadrant when it is null. */
+    data class Segment(val quadrant: MoodQuadrant?, val checkIns: Int)
 
     /**
      * One period of the mix: its [label] ("7 Dec", "Nov"), its [segments] (none without a check-in),
-     * its [line] ("5 of 7 days", or "No check-in") and what TalkBack reads of the whole row.
+     * its [line] ("5 of 7 check-ins", or "No check-in") and what TalkBack reads of the whole row.
      */
     data class Bar(val label: String, val segments: List<Segment>, val line: String, val description: String)
 
     /** A day part's energy tile: the big [value], the [note] under its label, and TalkBack's sentence. */
     data class Tile(val value: String, val note: String, val description: String)
 
-    /** The legend's key for the days without a quadrant (a thin line along the bar, never a fill). */
+    /** The legend's key for the check-ins without a quadrant (a thin line along the bar, never a fill). */
     const val UNPLACED = "No quadrant"
 
     /** A period without a check-in. */
@@ -61,12 +61,12 @@ internal object MoodMeterPatternsLook {
     private const val PERCENT_EPSILON = 1e-9
 
     /**
-     * Nothing of the window is on the Mood Meter: no day part with a day to compare its energy, no day
-     * with a quadrant and no word. The tab then shows one small card instead of the four (the first
-     * days of 14.0, whose window holds only older check-ins).
+     * Nothing of the window is on the Mood Meter: no day part with a day to compare its energy, no
+     * check-in with a quadrant and no word. The tab then shows one small card instead of the four (the
+     * first days of 14.0, whose window holds only older check-ins).
      */
     fun isEmpty(meter: MoodMeterPatternsResult): Boolean =
-        meter.energyParts.none { it.comparison.n > 0 } && meter.placedDays == 0 && meter.words.days == 0
+        meter.energyParts.none { it.comparison.n > 0 } && meter.placedCheckIns == 0 && meter.words.checkIns == 0
 
     // --- Energy through the day ---
 
@@ -128,11 +128,11 @@ internal object MoodMeterPatternsLook {
     }
 
     /**
-     * "72% of its days with a quadrant · 40% of the others": both shares count the days with a quadrant
-     * only, which the tags' card above doesn't (its "on N days" is every day).
+     * "72% of its check-ins with a quadrant · 40% of the others" (14.1, Q89): both shares count the
+     * check-ins with a quadrant only, which the tags' card above doesn't (its "on N days" is every day).
      */
     fun shares(lean: TagLean): String =
-        "${percent(lean.share)} of its days with a quadrant · ${percent(lean.otherShare)} of the others"
+        "${percent(lean.share)} of its check-ins with a quadrant · ${percent(lean.otherShare)} of the others"
 
     /**
      * A quadrant without a clear lean: 13.5's "Can't tell: only in one half of the window" while a lean
@@ -144,8 +144,8 @@ internal object MoodMeterPatternsLook {
     private const val ONE_HALF_LINE = "Can't tell: only in one half of the window"
 
     /**
-     * A quadrant's row as TalkBack reads it: "Calm: Seaside, 72% of its days with a quadrant, 40% of the
-     * others"; "Tense: nothing stands out".
+     * A quadrant's row as TalkBack reads it: "Calm: Seaside, 72% of its check-ins with a quadrant, 40% of
+     * the others"; "Tense: nothing stands out".
      */
     fun quadrantDescription(row: QuadrantTags): String {
         val name = MoodFeelings.label(row.quadrant)
@@ -153,26 +153,26 @@ internal object MoodMeterPatternsLook {
             return if (row.oneHalf > 0) "$name: can't tell yet, only in one half of the window" else "$name: nothing stands out"
         }
         return "$name: " + row.leans.joinToString("; ") { lean ->
-            "${lean.tag}, ${percent(lean.share)} of its days with a quadrant, ${percent(lean.otherShare)} of the others"
+            "${lean.tag}, ${percent(lean.share)} of its check-ins with a quadrant, ${percent(lean.otherShare)} of the others"
         }
     }
 
-    /** "2 tags compared · 3 waiting for 14 days on each side"; the waiting part only when some wait. */
+    /** "2 tags compared · 3 waiting for 14 check-ins on each side"; the waiting part only when some wait. */
     fun tagCounts(compared: Int, waiting: Int): String {
         val tags = if (compared == 1) "1 tag compared" else "$compared tags compared"
-        return if (waiting > 0) "$tags · $waiting waiting for ${MoodPatterns.MIN_DAYS} days on each side" else tags
+        return if (waiting > 0) "$tags · $waiting waiting for ${MoodPatterns.MIN_DAYS} check-ins on each side" else tags
     }
 
     /**
      * No tag compared yet. With tags waiting: what a tag needs, and how many wait. With none: no
-     * activity or place tag is on the days with a quadrant (no tags, People only, tags without a
-     * category, which the tags' card above names), and no number of days changes that.
+     * activity or place tag is on the check-ins with a quadrant (no tags, People only, tags without a
+     * category, which the tags' card above names), and no number of check-ins changes that.
      */
     fun noTagsLine(waiting: Int): String {
-        val days = MoodPatterns.MIN_DAYS
-        val rule = "Not enough days yet: a tag needs $days days with a quadrant that have it, and $days that don't."
+        val needed = MoodPatterns.MIN_DAYS
+        val rule = "Not enough check-ins yet: a tag needs $needed check-ins with a quadrant that have it, and $needed that don't."
         return when {
-            waiting <= 0 -> "No activity or place tags on your days with a quadrant yet."
+            waiting <= 0 -> "No activity or place tags on your check-ins with a quadrant yet."
             waiting == 1 -> "$rule 1 tag is waiting."
             else -> "$rule $waiting tags are waiting."
         }
@@ -181,23 +181,23 @@ internal object MoodMeterPatternsLook {
     // --- The quadrant mix, by week and by month ---
 
     /**
-     * A period's bar, as (quadrant, days): the quadrants holding a day in the Meter's order, so every
-     * bar stacks them the same way, then the days without a quadrant; nothing without a check-in.
+     * A period's bar, as (quadrant, check-ins): the quadrants holding a check-in in the Meter's order,
+     * so every bar stacks them the same way, then the check-ins without a quadrant; nothing without one.
      */
     fun segments(counts: QuadrantCounts): List<Segment> {
-        if (counts.days <= 0) return emptyList()
+        if (counts.checkIns <= 0) return emptyList()
         val placed = MoodQuadrant.entries.mapNotNull { quadrant ->
             counts.counts[quadrant]?.takeIf { it > 0 }?.let { Segment(quadrant, it) }
         }
-        val unplaced = counts.days - placed.sumOf { it.days }
+        val unplaced = counts.checkIns - placed.sumOf { it.checkIns }
         return if (unplaced > 0) placed + Segment(null, unplaced) else placed
     }
 
-    /** "5 of 7 days": the days with a quadrant of the days with a check-in; "No check-in" without one. */
-    fun daysLine(counts: QuadrantCounts): String {
-        if (counts.days <= 0) return NO_CHECK_IN
-        val placed = counts.placed.coerceIn(0, counts.days)
-        return if (counts.days == 1) "$placed of 1 day" else "$placed of ${counts.days} days"
+    /** "5 of 7 check-ins": the check-ins with a quadrant of the period's check-ins; "No check-in" without one. */
+    fun checkInsLine(counts: QuadrantCounts): String {
+        if (counts.checkIns <= 0) return NO_CHECK_IN
+        val placed = counts.placed.coerceIn(0, counts.checkIns)
+        return "$placed of ${MoodText.checkIns(counts.checkIns)}"
     }
 
     /** The weeks' bars, in the order given (the one under way last), each labelled by its Monday. */
@@ -218,22 +218,23 @@ internal object MoodMeterPatternsLook {
         return if (month.year != today.year) "$name ${month.year}" else name
     }
 
-    /** True when a bar holds days without a quadrant: the legend then names the track. */
+    /** True when a bar holds check-ins without a quadrant: the legend then names the track. */
     fun hasUnplaced(bars: List<Bar>): Boolean = bars.any { bar -> bar.segments.any { it.quadrant == null } }
 
     private fun bar(label: String, period: String, counts: QuadrantCounts): Bar =
-        Bar(label, segments(counts), daysLine(counts), description(period, counts))
+        Bar(label, segments(counts), checkInsLine(counts), description(period, counts))
 
     /**
-     * The row as one TalkBack item: "Week of 7 December: Calm 3 days, Charged 1 day, 2 days without a
-     * quadrant". The quadrants most first (a tie in the Meter's order), then the days without one.
+     * The row as one TalkBack item: "Week of 7 December: Calm 3 check-ins, Charged 1 check-in, 2
+     * check-ins without a quadrant". The quadrants most first (a tie in the Meter's order), then the
+     * check-ins without one.
      */
     private fun description(period: String, counts: QuadrantCounts): String {
-        if (counts.days <= 0) return "$period: no check-in"
+        if (counts.checkIns <= 0) return "$period: no check-in"
         val ranked = counts.ranked
-        val unplaced = counts.days - ranked.sumOf { it.second }
-        val parts = ranked.map { (quadrant, days) -> "${MoodFeelings.label(quadrant)} ${MoodText.days(days)}" } +
-            listOfNotNull(unplaced.takeIf { it > 0 }?.let { "${MoodText.days(it)} without a quadrant" })
+        val unplaced = counts.checkIns - ranked.sumOf { it.second }
+        val parts = ranked.map { (quadrant, n) -> "${MoodFeelings.label(quadrant)} ${MoodText.checkIns(n)}" } +
+            listOfNotNull(unplaced.takeIf { it > 0 }?.let { "${MoodText.checkIns(it)} without a quadrant" })
         return "$period: ${parts.joinToString(", ")}"
     }
 
@@ -254,16 +255,16 @@ internal object MoodMeterPatternsLook {
     /** The quadrant that offers the word, for its tone; null for a word this version doesn't know. */
     fun wordQuadrant(word: WordCount): MoodQuadrant? = MoodFeelings.byKey(word.key)?.quadrant
 
-    /** "Grateful · 12 days"; a word this version doesn't know as written. */
-    fun wordLabel(word: WordCount): String = "${wordName(word)} · ${MoodText.days(word.days)}"
+    /** "Grateful · 12 check-ins"; a word this version doesn't know as written. */
+    fun wordLabel(word: WordCount): String = "${wordName(word)} · ${MoodText.checkIns(word.checkIns)}"
 
-    /** "Grateful, Calm, on 12 days": the word, the quadrant its tone stands for, its days. */
+    /** "Grateful, Calm, on 12 check-ins": the word, the quadrant its tone stands for, its check-ins. */
     fun wordDescription(word: WordCount): String =
-        listOfNotNull(wordName(word), wordQuadrant(word)?.let { MoodFeelings.label(it) }, "on ${MoodText.days(word.days)}")
+        listOfNotNull(wordName(word), wordQuadrant(word)?.let { MoodFeelings.label(it) }, "on ${MoodText.checkIns(word.checkIns)}")
             .joinToString(", ")
 
-    /** "12 days with words". */
-    fun wordDays(days: Int): String = if (days == 1) "1 day with words" else "$days days with words"
+    /** "12 check-ins with words". */
+    fun wordCheckIns(count: Int): String = "${MoodText.checkIns(count)} with words"
 
     private fun wordName(word: WordCount): String = MoodFeelings.byKey(word.key)?.label ?: word.key.trim()
 }
