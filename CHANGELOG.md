@@ -38,8 +38,8 @@ Watch's Active face. Voice from the watch is dropped (Q60), and with it the Capt
   the heart rate, the squircle the habits (now with a ring), and the lower circle the weather, which
   the face draws from the watch's own weather (no permission; "--" until the watch knows where it
   is). Zone minutes, steps, distance and sleep run along the edge at Active's sizes, each with its
-  icon, its value and its gauge; the date sits at 12 o'clock and the battery at 6, both drawn by the
-  face. Always-on shows everything as it is when active; only the time changes, its pill a line and
+  icon, its value and its gauge; the date sits at 12 o'clock and the battery at 3, both drawn by the
+  face, and 6 o'clock stays free for the watch's own session and notification icons. Always-on shows everything as it is when active; only the time changes, its pill a line and
   its digits lighter. The next meeting and the running session leave Orbit; their complications
   stay for other faces. **After installing, pick Orbit's slots again, or add Orbit afresh:** a face
   keeps its picks by slot, so an Orbit from 14.0 shows its old picks in the new places, and zone
