@@ -396,6 +396,78 @@ object MoodPatterns {
     }
 
     /**
+     * One day's check-ins with a quadrant on each side of a tag (14.1 review): [inWith] of the [with]
+     * that carry the tag show the quadrant, [inWithout] of the [without] that don't.
+     */
+    class DayShares(val inWith: Int, val with: Int, val inWithout: Int, val without: Int)
+
+    /**
+     * The studentized bootstrap interval of a difference of two shares counted over check-ins, whole
+     * days resampled (14.1 review: a day's check-ins share their mood and often their tags, so they
+     * aren't independent, and resampling them one by one gave intervals too narrow). Each side's
+     * share is r = (Σk + 1) / (Σn + 2): one pseudo check-in in the quadrant and one out (Agresti–
+     * Caffo), so a side at 0 % or 100 % keeps a spread. d = r(with) − r(without); se from each day's
+     * contribution u = (k_with − r_with·n_with) / N_with − (k_without − r_without·n_without) / N_without,
+     * se² = m / (m − 1) · Σu² over the m days (N = Σn + 2). Each of RESAMPLES resamples draws m days
+     * with replacement and keeps t* = (d* − d) / se*; the interval is [d − t*(97.5 %)·se,
+     * d − t*(2.5 %)·se]. Null under 2 days or when fewer than half the resamples could be kept.
+     */
+    fun dayShareInterval(days: List<DayShares>, seed: Long): Pair<Double, Double>? {
+        val m = days.size
+        if (m < 2) return null
+        val inWith = IntArray(m) { days[it].inWith }
+        val with = IntArray(m) { days[it].with }
+        val inWithout = IntArray(m) { days[it].inWithout }
+        val without = IntArray(m) { days[it].without }
+        val whole = ShareDifference()
+        whole.of(inWith, with, inWithout, without, IntArray(m) { it })
+        if (whole.se <= SE_EPSILON) return whole.difference to whole.difference
+        val random = Random(seed)
+        val drawn = IntArray(m)
+        val star = ShareDifference()
+        val t = DoubleArray(RESAMPLES)
+        var kept = 0
+        repeat(RESAMPLES) {
+            for (i in 0 until m) drawn[i] = random.nextInt(m)
+            star.of(inWith, with, inWithout, without, drawn)
+            if (star.se > SE_EPSILON) t[kept++] = (star.difference - whole.difference) / star.se
+        }
+        return studentized(whole.difference, whole.se, t, kept)
+    }
+
+    /** One resample's share difference and its day-level spread ([dayShareInterval]); reused, so no list is allocated. */
+    private class ShareDifference {
+        var difference = 0.0
+            private set
+        var se = 0.0
+            private set
+
+        fun of(inWith: IntArray, with: IntArray, inWithout: IntArray, without: IntArray, days: IntArray) {
+            var kWith = 0
+            var nWith = 0
+            var kWithout = 0
+            var nWithout = 0
+            for (i in days) {
+                kWith += inWith[i]
+                nWith += with[i]
+                kWithout += inWithout[i]
+                nWithout += without[i]
+            }
+            val totalWith = nWith + 2.0
+            val totalWithout = nWithout + 2.0
+            val shareWith = (kWith + 1) / totalWith
+            val shareWithout = (kWithout + 1) / totalWithout
+            var squares = 0.0
+            for (i in days) {
+                val u = (inWith[i] - shareWith * with[i]) / totalWith - (inWithout[i] - shareWithout * without[i]) / totalWithout
+                squares += u * u
+            }
+            difference = shareWith - shareWithout
+            se = sqrt(squares * days.size / (days.size - 1))
+        }
+    }
+
+    /**
      * The halves' check: [first], [second] each half's difference, null when that half lacks days on
      * a side. ONE_HALF when either is null; SAME when both are nonzero and share the sign of
      * [whole]; else OPPOSITE.

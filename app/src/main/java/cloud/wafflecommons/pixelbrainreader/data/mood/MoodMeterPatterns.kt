@@ -92,11 +92,6 @@ object MoodMeterPatterns {
      */
     const val ENERGY_A_LITTLE = 0.35
 
-    /**
-     * One check-in in the quadrant and one out, added to each side of a share (Agresti–Caffo): a side at
-     * 0 % or 100 % has no spread of its own, and the bootstrap would read a lean on almost nothing as clear.
-     */
-    private val PSEUDO_CHECK_INS = listOf(1.0, 0.0)
 
     fun of(days: Map<LocalDate, MoodDay>, book: MoodTagBook, today: LocalDate, from: LocalDate, to: LocalDate): MoodMeterPatternsResult =
         MoodMeterPatternsResult(
@@ -181,8 +176,10 @@ object MoodMeterPatterns {
      * the tags' card says) and each quadrant: the share of the tag's check-ins that show the quadrant
      * against the share of the window's other check-ins that do, over the check-ins with a quadrant
      * only, 14 a side (14.1, Q89: check-ins, where 14.0 compared days). Only a clear lean towards a
-     * quadrant is kept: a positive difference whose interval (of the shares with [PSEUDO_CHECK_INS])
-     * stays above zero and whose halves agree. The halves come first: when they disagree nothing is
+     * quadrant is kept: a positive difference whose interval stays above zero and whose halves agree.
+     * The interval resamples whole days ([MoodPatterns.dayShareInterval], 14.1 review: a day's
+     * check-ins share their mood and often the tag), with one pseudo check-in in and one out on each
+     * side. The halves come first: when they disagree nothing is
      * kept, so no bootstrap runs. A lean held back only by a half without check-ins counts in
      * [QuadrantTags.oneHalf].
      */
@@ -190,6 +187,7 @@ object MoodMeterPatterns {
         val placed = MoodPatterns.daysIn(days, from, to).flatMap { day ->
             day.checkIns.mapNotNull { point -> point.quadrant?.let { Placed(day.date, it, point.tags.mapTo(HashSet(), book::resolve)) } }
         }
+        val byDay = placed.groupBy { it.date }.values.toList()
         val half = MoodPatterns.halfOf(from, to)
         val candidates = MoodPatterns.comparableTags(placed.flatMapTo(LinkedHashSet<String>()) { it.tags }, book).candidates
         val leans = MoodQuadrant.entries.associateWith { mutableListOf<TagLean>() }
@@ -214,11 +212,16 @@ object MoodMeterPatterns {
                 val second = shareDifference(with, without, shows) { it.isAfter(half) }
                 val halves = MoodPatterns.halves(first, second, difference)
                 if (halves == Halves.OPPOSITE) return@forEach
-                val bounds = MoodPatterns.interval(
-                    a = withoutShares + PSEUDO_CHECK_INS,
-                    b = withShares + PSEUDO_CHECK_INS,
-                    seed = Experiments.seedOf("mood:tag-quadrant:$name:${quadrant.key}:$from:$to")
-                )
+                // Whole days resampled (14.1 review): a day's check-ins share their mood, and often the tag.
+                val shares = byDay.map { day ->
+                    MoodPatterns.DayShares(
+                        inWith = day.count { name in it.tags && it.quadrant == quadrant },
+                        with = day.count { name in it.tags },
+                        inWithout = day.count { name !in it.tags && it.quadrant == quadrant },
+                        without = day.count { name !in it.tags }
+                    )
+                }
+                val bounds = MoodPatterns.dayShareInterval(shares, Experiments.seedOf("mood:tag-quadrant:$name:${quadrant.key}:$from:$to"))
                 // The pseudo check-ins can move a side at 100 % below the other: only an interval above zero counts.
                 if (bounds == null || bounds.first <= 0.0) return@forEach
                 val comparison = Comparison(with.size, without.size, difference, bounds.first, bounds.second, halves)

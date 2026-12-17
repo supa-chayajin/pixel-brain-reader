@@ -220,6 +220,30 @@ class MoodMeterPatternsTest {
     }
 
     @Test
+    fun `a lean seen on a few busy days only isn't read as clear, its days resampled whole`() {
+        // 14.1 review: Seaside on 5 days of 3 check-ins each (15, enough to compare), 3 of those days Calm,
+        // against one check-in a day on 55 days, a quarter Calm. One check-in at a time, the bootstrap read
+        // 60 % against 25 % as clear; a day's check-ins share their mood, so it is 3 days in 5.
+        val dates = spreadDays(60)
+        val seasideDays = mapOf(2 to MoodQuadrant.CALM, 10 to MoodQuadrant.CALM, 40 to MoodQuadrant.CALM, 20 to MoodQuadrant.CHARGED, 50 to MoodQuadrant.CHARGED)
+        val days = daysOf(
+            dates.mapIndexed { i, date ->
+                val busy = seasideDays[i]
+                if (busy != null) {
+                    day(date, point(9, 4, tags = setOf("Seaside")), point(13, 4, tags = setOf("Seaside")), point(19, 4, tags = setOf("Seaside")), quadrant = busy)
+                } else {
+                    day(date, point(9, 3), quadrant = MoodQuadrant.entries[i % 4])
+                }
+            }
+        )
+
+        val result = MoodMeterPatterns.tags(days, book, from, to)
+
+        assertEquals(1, result.compared)
+        assertTrue(result.byQuadrant.all { it.leans.isEmpty() })
+    }
+
+    @Test
     fun `people are never compared, a tag without a category waits outside, a tag with few days waits`() {
         val result = MoodMeterPatterns.tags(tagDays(), book, from, to)
         val named = result.byQuadrant.flatMap { q -> q.leans.map { it.tag } }
