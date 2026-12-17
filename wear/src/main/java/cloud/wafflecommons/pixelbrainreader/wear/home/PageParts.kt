@@ -162,7 +162,7 @@ private fun DisplayManager?.isOn(displayId: Int): Boolean =
     this?.getDisplay(displayId)?.state?.let { it != Display.STATE_OFF && it != Display.STATE_DOZE && it != Display.STATE_DOZE_SUSPEND } ?: true
 
 private fun glanceOf(inputs: TileUpdates.Inputs, now: Instant): TileGlance =
-    TileGlance(inputs.state, inputs.pending, inputs.reachable, now, ZoneId.systemDefault())
+    TileGlance(inputs.state, inputs.pending, inputs.reachable, now, ZoneId.systemDefault(), inputs.settled)
 
 private val NOTE_INSET: Dp = 24.dp
 private val DOTS_CLEARANCE: Dp = 20.dp

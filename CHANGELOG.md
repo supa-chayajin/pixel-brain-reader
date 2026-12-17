@@ -33,6 +33,10 @@ Watch's Active face. Voice from the watch is dropped (Q60), and with it the Capt
   answer is due. Clearing one on either side clears the other. While the watch posts them, the phone
   keeps its copies, and its Focus and game Live Updates, off the wrist; the phone's switches and Shows in
   decide both. A 14.0 watch, or one whose notifications are off, keeps getting the phone's.
+- **What waits, said on the watch** (WO8): a check-in logged on the watch shows as today's last on the
+  Mood tile and page, marked until the phone has it, and both say "Phone away" as the other tiles do. A
+  tap the phone refused is said once, "Not done on the phone: the task", until the next tap or for an
+  hour; a tap too new for the phone app waits with "Update the phone app".
 - **The running session on the watch** (WO3c, Q23): a Focus or game session running on the phone
   shows on the watch as an ongoing activity, its icon on the face and its timer in the notification
   list ("Focus · 28:43" counting down, the game counting up), until Focus ends or "Still playing?"

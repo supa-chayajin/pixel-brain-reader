@@ -1,9 +1,13 @@
 package cloud.wafflecommons.pixelbrainreader.wear.bridge
 
 import cloud.wafflecommons.pixelbrainreader.bridge.AckStatus
+import cloud.wafflecommons.pixelbrainreader.bridge.BridgeCodec
 import cloud.wafflecommons.pixelbrainreader.bridge.BridgeVersions
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchAck
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchAction
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -193,5 +197,23 @@ class OutboxTest {
 
         val later = Outbox.enqueue(state, task("late"), now + 15 * day)
         assertEquals(emptyList<Settled>(), later.settled)
+    }
+
+    @Test
+    fun `each answer keeps its action's kind as the wire names it, the actions a refusal takes along included`() {
+        val state = queue(mood("m1"), details("d1", "m1"), task("t1")).answer("m1", AckStatus.REJECTED).answer("t1", AckStatus.APPLIED)
+
+        assertEquals(listOf("m1" to "mood", "d1" to "mood_details", "t1" to "task"), state.settled.map { it.id to it.kind })
+        val every = listOf(
+            mood("a"), details("b", "a"), task("c"),
+            WatchAction.ToggleHabit("d", now, habitId = "h", done = true), WatchAction.SetHabitValue("e", now, habitId = "h", value = 2.0),
+            WatchAction.CycleMode("f", now, from = "work"), WatchAction.StartFocus("g", now, minutes = 25), WatchAction.StopFocus("h", now),
+            WatchAction.StartGame("i", now), WatchAction.StopGame("j", now), WatchAction.KeepPlaying("k", now),
+            WatchAction.Prompt("l", now, prompt = "p", step = "", choice = null)
+        )
+        every.forEach { action ->
+            val wire = Json.parseToJsonElement(BridgeCodec.encode(action).decodeToString()).jsonObject["body"]!!.jsonObject["type"]!!.jsonPrimitive.content
+            assertEquals(wire, Outbox.kindOf(action))
+        }
     }
 }

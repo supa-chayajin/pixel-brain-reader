@@ -88,7 +88,7 @@ abstract class GlanceTileService : Material3TileService() {
         val inputs = graph.tileInputs()
         val now = Instant.now()
         val zone = ZoneId.systemDefault()
-        val glance = TileGlance(inputs.state, inputs.pending, inputs.reachable, now, zone)
+        val glance = TileGlance(inputs.state, inputs.pending, inputs.reachable, now, zone, inputs.settled)
         val nonce = java.lang.Long.toString(now.toEpochMilli(), Character.MAX_RADIX)
         val midnight = now.atZone(zone).toLocalDate().plusDays(1).atStartOfDay(zone).toInstant()
         val moments = (changesAfter(glance) + listOfNotNull(glance.awayChange()))

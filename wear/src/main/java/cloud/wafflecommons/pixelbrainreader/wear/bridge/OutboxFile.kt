@@ -29,6 +29,7 @@ object OutboxFile {
                     put("id", settled.id)
                     put("applied", settled.applied)
                     put("at", settled.at)
+                    if (settled.kind.isNotEmpty()) put("kind", settled.kind)
                 })
             }
         })
@@ -53,7 +54,7 @@ object OutboxFile {
             val id = (entry["id"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return@mapNotNull null
             val applied = (entry["applied"] as? JsonPrimitive)?.booleanOrNull ?: return@mapNotNull null
             val at = (entry["at"] as? JsonPrimitive)?.longOrNull ?: return@mapNotNull null
-            Settled(id, applied, at)
+            Settled(id, applied, at, (entry["kind"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty())
         }
         return OutboxState(pending, settled)
     }

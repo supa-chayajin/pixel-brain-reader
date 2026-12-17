@@ -2,6 +2,7 @@ package cloud.wafflecommons.pixelbrainreader.wear.tile
 
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchAction
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchModeIcons
+import cloud.wafflecommons.pixelbrainreader.wear.bridge.Settled
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -27,8 +28,13 @@ class TileUpdatesTest {
     }
 
     @Test
-    fun `the phone gone asks every tile with the away line`() {
-        assertEquals(listOf(WatchTile.TODAY, WatchTile.SESSION, WatchTile.WORK, WatchTile.VITALS), changed(before.copy(reachable = false)))
+    fun `the phone gone asks every tile, the Mood tile's pill saying it too`() {
+        assertEquals(WatchTile.entries, changed(before.copy(reachable = false)))
+    }
+
+    @Test
+    fun `a refusal asks every tile to say it`() {
+        assertEquals(WatchTile.entries, changed(before.copy(settled = listOf(Settled("x", applied = false, at = TileFixtures.now.toEpochMilli() - 1_000, kind = "task")))))
     }
 
     @Test

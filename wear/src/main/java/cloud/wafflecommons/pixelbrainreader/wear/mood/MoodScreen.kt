@@ -9,11 +9,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
@@ -62,6 +64,8 @@ import androidx.wear.compose.material3.TextButtonDefaults
 import androidx.wear.compose.material3.dynamicColorScheme
 import cloud.wafflecommons.pixelbrainreader.bridge.MoodMeterRules
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchActions
+import cloud.wafflecommons.pixelbrainreader.wear.home.PageText
+import cloud.wafflecommons.pixelbrainreader.wear.home.WaitingMark
 import kotlin.math.min
 
 /**
@@ -133,7 +137,7 @@ fun MoodPages(model: MoodViewModel, onFirstBack: (() -> Unit)?, onSaved: () -> U
  * check-in at once; its steps then take the screen above the pager.
  */
 @Composable
-fun MoodFacePage(model: MoodViewModel, last: List<String>, lastDescription: String?) {
+fun MoodFacePage(model: MoodViewModel, last: List<String>, lastDescription: String?, lastWaiting: Boolean = false) {
     val draft by model.draft.collectAsStateWithLifecycle()
     val vocabulary by model.vocabulary.collectAsStateWithLifecycle()
     MoodPage(
@@ -142,7 +146,8 @@ fun MoodFacePage(model: MoodViewModel, last: List<String>, lastDescription: Stri
         vocabulary = vocabulary,
         actions = MoodActions(model::pickFace, {}, {}, {}, {}, {}, {}),
         last = last,
-        lastDescription = lastDescription
+        lastDescription = lastDescription,
+        lastWaiting = lastWaiting
     )
 }
 
@@ -172,7 +177,8 @@ private fun MoodPage(
     vocabulary: MoodVocabulary,
     actions: MoodActions,
     last: List<String> = emptyList(),
-    lastDescription: String? = null
+    lastDescription: String? = null,
+    lastWaiting: Boolean = false
 ) {
     val listState = rememberTransformingLazyColumnState()
     if (step == MoodStep.FACE) {
@@ -185,7 +191,7 @@ private fun MoodPage(
                 } else if (draft.notKept) {
                     item { Note("Not saved on the watch. Try again.") }
                 } else if (last.isNotEmpty()) {
-                    item { Note(last.joinToString(" · "), description = lastDescription) }
+                    item { Note(last.joinToString(" · "), description = lastDescription, waiting = lastWaiting) }
                 }
             }
         }
@@ -294,16 +300,32 @@ private fun Header(title: String) {
 }
 
 @Composable
-private fun Note(text: String, description: String? = null) {
-    Text(
-        text,
-        // Inset from the round edge, which would otherwise cut the line's ends near the bottom.
-        modifier = Modifier.fillMaxWidth().padding(start = NOTE_INSET, end = NOTE_INSET, top = ITEM_GAP)
-            .then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier),
-        textAlign = TextAlign.Center,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
+private fun Note(text: String, description: String? = null, waiting: Boolean = false) {
+    // Inset from the round edge, which would otherwise cut the line's ends near the bottom.
+    val inset = Modifier.fillMaxWidth().padding(start = NOTE_INSET, end = NOTE_INSET, top = ITEM_GAP)
+    val words: @Composable (Modifier) -> Unit = { modifier ->
+        Text(
+            text,
+            modifier = modifier,
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+    if (!waiting) {
+        words(inset.then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier))
+        return
+    }
+    // A check-in of the watch's own, still on its way (14.1, WO8): Q48's mark after it, read as one.
+    Row(
+        modifier = inset.clearAndSetSemantics { contentDescription = description ?: "$text, ${PageText.WAITING}" },
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        words(Modifier)
+        Spacer(Modifier.width(4.dp))
+        WaitingMark()
+    }
 }
 
 /** The five faces, three then two, in round tonal buttons: a tap logs the check-in. */

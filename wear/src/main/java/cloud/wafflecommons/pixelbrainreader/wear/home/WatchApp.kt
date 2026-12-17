@@ -92,8 +92,8 @@ fun WatchApp(home: HomeViewModel, mood: MoodViewModel, startPage: WatchPage) {
                                         )
                                     )
                                     WatchPage.MOOD -> {
-                                        val last = remember(glance) { MoodTileLook.of(glance.state, glance.now.atZone(glance.zone).toLocalDate()) }
-                                        MoodFacePage(mood, last.bottom, last.bottomDescription)
+                                        val last = remember(glance) { MoodTileLook.of(glance) }
+                                        MoodFacePage(mood, last.bottom, last.bottomDescription, last.waiting)
                                     }
                                     WatchPage.SESSION -> SessionPage(remember(glance) { SessionLook.of(glance) }, notKept, home::tap)
                                 }

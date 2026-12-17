@@ -98,7 +98,10 @@ class WearGraph(private val app: Application) {
     }
 
     /** What the tiles draw from, as it stands: the state, what waits, the phone's reach. */
-    suspend fun tileInputs(): TileUpdates.Inputs = TileUpdates.Inputs(states.current(), outbox.read().pending, link.reachable.value)
+    suspend fun tileInputs(): TileUpdates.Inputs {
+        val box = outbox.read()
+        return TileUpdates.Inputs(states.current(), box.pending, link.reachable.value, box.settled)
+    }
 
     /** What waits in the outbox, read once and then at each change (14.1, WO5: the app's pages mark it). */
     fun pendingActions(): Flow<List<WatchAction>> = flow {

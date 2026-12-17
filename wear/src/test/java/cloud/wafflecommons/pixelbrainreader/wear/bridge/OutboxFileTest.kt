@@ -23,10 +23,13 @@ class OutboxFileTest {
                 WatchAction.MoodDetails(id = "d1", at = now, checkIn = "m1", energy = "", feelings = listOf("content"), score = 4),
                 WatchAction.StopFocus(id = "s2", at = now, startId = "s1")
             ),
-            settled = listOf(Settled("s1", applied = true, at = now), Settled("x", applied = false, at = now - 1))
+            settled = listOf(Settled("s1", applied = true, at = now, kind = "focus_start"), Settled("x", applied = false, at = now - 1))
         )
 
         assertEquals(state, OutboxFile.decode(OutboxFile.encode(state)))
+        // An answer kept by 14.0's watch app has no kind.
+        val older = """{"v":1,"pending":[],"settled":[{"id":"s1","applied":true,"at":$now}]}"""
+        assertEquals(listOf(Settled("s1", applied = true, at = now)), OutboxFile.decode(older)?.settled)
     }
 
     @Test

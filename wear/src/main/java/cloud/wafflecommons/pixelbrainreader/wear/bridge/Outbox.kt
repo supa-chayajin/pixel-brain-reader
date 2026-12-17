@@ -6,7 +6,12 @@ import cloud.wafflecommons.pixelbrainreader.bridge.WatchAck
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchAction
 
 /** An action the phone answered: [applied] when it was applied (now or before), false when it never can be. */
-data class Settled(val id: String, val applied: Boolean, val at: Long)
+/**
+ * An answer the watch remembers: whether the phone [applied] the action [id], when, and the action's
+ * [kind] as the wire names it (14.1, WO8: a refusal says what it refused; an older outbox file's
+ * answers have none).
+ */
+data class Settled(val id: String, val applied: Boolean, val at: Long, val kind: String = "")
 
 /**
  * The watch's outbox (v14, WO3; the minimum WO8 builds on): the actions waiting for the phone's
@@ -67,18 +72,18 @@ object Outbox {
      */
     fun settle(state: OutboxState, ack: WatchAck, now: Long): OutboxState {
         if (ack.status.retry) return state
-        if (state.pending.none { it.id == ack.id }) return state
+        val answered = state.pending.firstOrNull { it.id == ack.id } ?: return state
         val applied = ack.status == AckStatus.APPLIED || ack.status == AckStatus.DUPLICATE
         var pending = state.pending.filterNot { it.id == ack.id }
         val settled = state.settled.toMutableList()
-        settled += Settled(ack.id, applied, now)
+        settled += Settled(ack.id, applied, now, kindOf(answered))
         if (!applied) {
             // Whatever names a refused action can never apply: it goes, and so does what names it.
             val refused = mutableSetOf(ack.id)
             while (true) {
                 val orphans = pending.filter { namedBy(it) in refused }
                 if (orphans.isEmpty()) break
-                orphans.forEach { refused += it.id; settled += Settled(it.id, applied = false, at = now) }
+                orphans.forEach { refused += it.id; settled += Settled(it.id, applied = false, at = now, kind = kindOf(it)) }
                 pending = pending - orphans.toSet()
             }
         }
@@ -98,6 +103,22 @@ object Outbox {
         return state.pending.filter { action ->
             BridgeVersions.phoneReads(action, phoneVersion) && (namedBy(action)?.let { it !in queued } ?: true)
         }
+    }
+
+    /** [action]'s kind as the wire names it (WO8: what a refusal refused). */
+    fun kindOf(action: WatchAction): String = when (action) {
+        is WatchAction.LogMood -> "mood"
+        is WatchAction.MoodDetails -> "mood_details"
+        is WatchAction.ToggleTask -> "task"
+        is WatchAction.ToggleHabit -> "habit"
+        is WatchAction.SetHabitValue -> "habit_value"
+        is WatchAction.CycleMode -> "mode"
+        is WatchAction.StartFocus -> "focus_start"
+        is WatchAction.StopFocus -> "focus_stop"
+        is WatchAction.StartGame -> "game_start"
+        is WatchAction.StopGame -> "game_stop"
+        is WatchAction.KeepPlaying -> "keep_playing"
+        is WatchAction.Prompt -> "prompt"
     }
 
     /** True when the phone applied the action [id] (now or before). */

@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.wear.tiles.TileService
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchAction
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchState
+import cloud.wafflecommons.pixelbrainreader.wear.bridge.Settled
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.Instant
@@ -19,7 +20,7 @@ enum class WatchTile(val service: Class<out TileService>) {
 
     /** What the tile shows from [glance] (its looks are data, so two can be compared). */
     fun look(glance: TileGlance): Any = when (this) {
-        MOOD -> MoodTileLook.of(glance.view?.state, glance.now.atZone(glance.zone).toLocalDate())
+        MOOD -> MoodTileLook.of(glance)
         TODAY -> TodayTileLook.of(glance)
         SESSION -> SessionTileLook.of(glance)
         WORK -> WorkTileLook.of(glance)
@@ -35,7 +36,7 @@ enum class WatchTile(val service: Class<out TileService>) {
 class TileUpdates(private val context: Context) {
 
     /** What the tiles draw from. */
-    data class Inputs(val state: WatchState?, val pending: List<WatchAction>, val reachable: Boolean?)
+    data class Inputs(val state: WatchState?, val pending: List<WatchAction>, val reachable: Boolean?, val settled: List<Settled> = emptyList())
 
     private val lock = Mutex()
     private var last: Inputs? = null
@@ -61,8 +62,8 @@ class TileUpdates(private val context: Context) {
     companion object {
         /** The tiles whose look differs between [before] and [after] at [now]. */
         fun changed(before: Inputs, after: Inputs, now: Instant, zone: ZoneId): List<WatchTile> {
-            val a = TileGlance(before.state, before.pending, before.reachable, now, zone)
-            val b = TileGlance(after.state, after.pending, after.reachable, now, zone)
+            val a = TileGlance(before.state, before.pending, before.reachable, now, zone, before.settled)
+            val b = TileGlance(after.state, after.pending, after.reachable, now, zone, after.settled)
             return WatchTile.entries.filter { it.look(a) != it.look(b) }
         }
     }

@@ -13,6 +13,7 @@ import cloud.wafflecommons.pixelbrainreader.bridge.WatchTask
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchTasks
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchVitals
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchWork
+import cloud.wafflecommons.pixelbrainreader.wear.bridge.Settled
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -74,6 +75,11 @@ internal object TileFixtures {
         vitals = vitals
     )
 
-    fun glance(state: WatchState?, pending: List<WatchAction> = emptyList(), reachable: Boolean? = true, now: Instant = TileFixtures.now) =
-        TileGlance(state, pending, reachable, now, zone)
+    fun glance(
+        state: WatchState?,
+        pending: List<WatchAction> = emptyList(),
+        reachable: Boolean? = true,
+        now: Instant = TileFixtures.now,
+        settled: List<Settled> = emptyList()
+    ) = TileGlance(state, pending, reachable, now, zone, settled)
 }
