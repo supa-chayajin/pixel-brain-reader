@@ -4,11 +4,14 @@ import android.content.Context
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
 import cloud.wafflecommons.pixelbrainreader.data.notifications.NotificationHelper
 import cloud.wafflecommons.pixelbrainreader.data.notifications.NotificationModes
+import cloud.wafflecommons.pixelbrainreader.data.notifications.ReminderPrompts
 import cloud.wafflecommons.pixelbrainreader.data.repository.UserPreferencesRepository
+import cloud.wafflecommons.pixelbrainreader.data.wear.WatchCopies
 import cloud.wafflecommons.pixelbrainreader.data.work.EvidenceScope
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.first
 import java.time.YearMonth
+import java.time.ZoneId
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -36,7 +39,8 @@ object ReviewNotifications {
 class ReviewNotifier @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val userPrefs: UserPreferencesRepository,
-    private val modesRepository: ModesRepository
+    private val modesRepository: ModesRepository,
+    private val watchCopies: WatchCopies
 ) {
 
     suspend fun weeklyWritten(path: String) {
@@ -44,7 +48,9 @@ class ReviewNotifier @Inject constructor(
         val week = ReviewWeek.fromPath(path) ?: return
         // Notifications per mode (13.6, WM3): the mode read from disk at post time.
         if (!userPrefs.notificationShows(NotificationModes.REVIEWS, modesRepository.modeAtPostTime())) return
-        NotificationHelper.postWeeklyReview(context, week.week)
+        // 14.1 (WO7, Q57): the watch posts its own; the phone's then stays off the wrist.
+        val copy = watchCopies.offer(ReminderPrompts.weekly(week.week, System.currentTimeMillis(), ZoneId.systemDefault()))
+        NotificationHelper.postWeeklyReview(context, week.week, copy)
     }
 
     suspend fun monthlyWritten(month: YearMonth, reports: List<WrittenReport>) {
@@ -52,7 +58,8 @@ class ReviewNotifier @Inject constructor(
         if (!userPrefs.notificationShows(NotificationModes.REVIEWS, modesRepository.modeAtPostTime())) return
         val visibility = modesRepository.currentVisibility()
         if (ReviewNotifications.announceMonthly(reports, !visibility.muteWorkNotifications, visibility.workFolders.isNotEmpty())) {
-            NotificationHelper.postMonthlyReports(context, month)
+            val copy = watchCopies.offer(ReminderPrompts.monthly(month, System.currentTimeMillis(), ZoneId.systemDefault()))
+            NotificationHelper.postMonthlyReports(context, month, copy)
         }
     }
 }

@@ -14,10 +14,12 @@ import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toBitmap
 import cloud.wafflecommons.pixelbrainreader.MainActivity
 import cloud.wafflecommons.pixelbrainreader.R
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchPromptKinds
 import cloud.wafflecommons.pixelbrainreader.data.capture.CheckInRouting
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEmojiSet
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEnergy
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodFeelings
+import cloud.wafflecommons.pixelbrainreader.data.wear.PhoneCopy
 import cloud.wafflecommons.pixelbrainreader.ui.privatevault.PrivateJournalActivity
 import cloud.wafflecommons.pixelbrainreader.widget.ui.WidgetNav
 import java.time.LocalDate
@@ -155,29 +157,20 @@ object NotificationHelper {
         )
     }
 
-    /** The weekly review is written (12.13, opt-in): opens it. */
-    fun postWeeklyReview(context: Context, week: Int) {
+    /** The weekly review is written (12.13, opt-in): opens it. [copy] (14.1, WO7): the watch posts its own. */
+    fun postWeeklyReview(context: Context, week: Int, copy: PhoneCopy? = null) {
         ensureChannels(context)
-        val builder = baseBuilder(
-            context,
-            CHANNEL_REVIEWS,
-            title = "Week $week's review is ready",
-            text = "Your habits, mood, sleep and notes of the week. Plan the next one at its end."
-        ).setContentIntent(activityPending(context, 5, WidgetNav.openIntent(context, WidgetNav.SCREEN_WEEKLY_REVIEW)))
-        notify(context, NOTIF_WEEKLY_REVIEW, builder)
+        val builder = baseBuilder(context, CHANNEL_REVIEWS, title = ReminderPrompts.weeklyTitle(week), text = ReminderPrompts.WEEKLY_TEXT)
+            .setContentIntent(activityPending(context, 5, marked(WidgetNav.openIntent(context, WidgetNav.SCREEN_WEEKLY_REVIEW), copy)))
+        notify(context, NOTIF_WEEKLY_REVIEW, builder.withCopy(context, copy))
     }
 
     /** Last month's reports are written (12.13, opt-in): opens the one the mode shows. */
-    fun postMonthlyReports(context: Context, month: java.time.YearMonth) {
+    fun postMonthlyReports(context: Context, month: java.time.YearMonth, copy: PhoneCopy? = null) {
         ensureChannels(context)
-        val name = month.month.getDisplayName(java.time.format.TextStyle.FULL_STANDALONE, java.util.Locale.ENGLISH)
-        val builder = baseBuilder(
-            context,
-            CHANNEL_REVIEWS,
-            title = "$name's reports are ready",
-            text = "Drafts from your log, projects and objectives, to check before you use them."
-        ).setContentIntent(activityPending(context, 6, WidgetNav.openIntent(context, WidgetNav.SCREEN_MONTHLY_REPORT)))
-        notify(context, NOTIF_MONTHLY_REPORTS, builder)
+        val builder = baseBuilder(context, CHANNEL_REVIEWS, title = ReminderPrompts.monthlyTitle(month), text = ReminderPrompts.MONTHLY_TEXT)
+            .setContentIntent(activityPending(context, 6, marked(WidgetNav.openIntent(context, WidgetNav.SCREEN_MONTHLY_REPORT), copy)))
+        notify(context, NOTIF_MONTHLY_REPORTS, builder.withCopy(context, copy))
     }
 
     /**
@@ -197,30 +190,26 @@ object NotificationHelper {
         notify(context, NOTIF_SECURITY_WATCH, builder)
     }
 
-    /** Deep-links to [PrivateJournalActivity]. */
-    fun postVaultReminder(context: Context) {
+    /** Deep-links to [PrivateJournalActivity]. [copy] (14.1, WO7): the watch posts its own. */
+    fun postVaultReminder(context: Context, copy: PhoneCopy? = null) {
         ensureChannels(context)
         val intent = Intent(context, PrivateJournalActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        val builder = baseBuilder(
-            context,
-            CHANNEL_VAULT,
-            title = "🔒 Time to write",
-            text = "Take a moment to journal in your private vault."
-        ).setContentIntent(activityPending(context, 0, intent))
-        notify(context, NOTIF_VAULT, builder)
+        val builder = baseBuilder(context, CHANNEL_VAULT, title = ReminderPrompts.VAULT_TITLE, text = ReminderPrompts.VAULT_TEXT)
+            .setContentIntent(activityPending(context, 0, marked(intent, copy)))
+        notify(context, NOTIF_VAULT, builder.withCopy(context, copy))
     }
 
     /** Summary of due chores + unfinished habits; deep-links to [MainActivity]. */
-    fun postChoresHabitsReminder(context: Context, title: String, lines: List<String>) {
+    fun postChoresHabitsReminder(context: Context, title: String, lines: List<String>, copy: PhoneCopy? = null) {
         ensureChannels(context)
         val intent = Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         val text = lines.joinToString("\n")
         val builder = baseBuilder(context, CHANNEL_CHORES, title, lines.firstOrNull() ?: text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setContentIntent(activityPending(context, 1, intent))
-        notify(context, NOTIF_CHORES, builder)
+            .setContentIntent(activityPending(context, 1, marked(intent, copy)))
+        notify(context, NOTIF_CHORES, builder.withCopy(context, copy))
     }
 
     /**
@@ -260,32 +249,26 @@ object NotificationHelper {
     }
 
     /** A meeting starts in 10 minutes (D4): what the vault holds about it, counts only; opens the prep. */
-    fun postMeetingPrep(context: Context, entryId: String, topic: String, notes: Int, decisions: Int) {
+    fun postMeetingPrep(context: Context, entryId: String, topic: String, notes: Int, decisions: Int, copy: PhoneCopy? = null) {
         ensureChannels(context)
         val intent = WidgetNav.openIntent(context, WidgetNav.SCREEN_MEETING_PREP, entry = entryId)
-        val parts = buildList {
-            if (notes > 0) add(if (notes == 1) "1 note" else "$notes notes")
-            if (decisions > 0) add(if (decisions == 1) "1 decision" else "$decisions decisions")
-        }
-        val text = if (parts.isEmpty()) "Nothing in your notes about it yet" else parts.joinToString(" · ")
         val slot = entryId.hashCode() and 0x7FF
-        val builder = baseBuilder(context, CHANNEL_WORK, title = "$topic in 10 min", text = text)
-            .setContentIntent(activityPending(context, 100 + slot, intent))
-        notify(context, NOTIF_MEETING_BASE + slot, builder)
+        val builder = baseBuilder(context, CHANNEL_WORK, title = ReminderPrompts.meetingTitle(topic), text = ReminderPrompts.meetingText(notes, decisions))
+            .setContentIntent(activityPending(context, 100 + slot, marked(intent, copy)))
+        notify(context, NOTIF_MEETING_BASE + slot, builder.withCopy(context, copy))
     }
 
     /**
      * A 1:1 in 30 minutes (12.19, D6): the calendar's title only, never a name or a point from a
      * People note (the lock screen shows it). Opens the prep, where the person's card unlocks.
      */
-    fun postOneOnOne(context: Context, entryId: String, topic: String, linked: Boolean) {
+    fun postOneOnOne(context: Context, entryId: String, topic: String, linked: Boolean, copy: PhoneCopy? = null) {
         ensureChannels(context)
         val intent = WidgetNav.openIntent(context, WidgetNav.SCREEN_MEETING_PREP, entry = entryId)
-        val text = if (linked) "Your notes on them open in its prep" else "Link it to a person in its prep to see your notes"
         val slot = entryId.hashCode() and 0x7FF
-        val builder = baseBuilder(context, CHANNEL_ONE_ON_ONE, title = "$topic in 30 min", text = text)
-            .setContentIntent(activityPending(context, 3000 + slot, intent))
-        notify(context, NOTIF_ONE_ON_ONE_BASE + slot, builder)
+        val builder = baseBuilder(context, CHANNEL_ONE_ON_ONE, title = ReminderPrompts.oneOnOneTitle(topic), text = ReminderPrompts.oneOnOneText(linked))
+            .setContentIntent(activityPending(context, 3000 + slot, marked(intent, copy)))
+        notify(context, NOTIF_ONE_ON_ONE_BASE + slot, builder.withCopy(context, copy))
     }
 
     /**
@@ -380,6 +363,23 @@ object NotificationHelper {
         return PendingIntent.getBroadcast(context, requestCode, intent, flags)
     }
 
+    /**
+     * The phone's copy of a prompt the watch cleared (14.1, WO7), by its kind; a meeting's and a 1:1's
+     * by their entry, as they were posted. Focus done and "Still playing?" are their platforms'.
+     */
+    fun cancelPromptCopy(context: Context, kind: String, promptId: String) {
+        val manager = NotificationManagerCompat.from(context)
+        val occurrence = promptId.substringAfter(':')
+        when (kind) {
+            WatchPromptKinds.VAULT -> manager.cancel(NOTIF_VAULT)
+            WatchPromptKinds.CHORES -> manager.cancel(NOTIF_CHORES)
+            WatchPromptKinds.REVIEWS -> manager.cancel(if (occurrence.startsWith("week:")) NOTIF_WEEKLY_REVIEW else NOTIF_MONTHLY_REPORTS)
+            WatchPromptKinds.MEETING_PREP -> manager.cancel(NOTIF_MEETING_BASE + (occurrence.hashCode() and 0x7FF))
+            WatchPromptKinds.ONE_ON_ONE -> manager.cancel(NOTIF_ONE_ON_ONE_BASE + (occurrence.hashCode() and 0x7FF))
+            WatchPromptKinds.CHECK_IN -> manager.cancel(NOTIF_CHECKIN)
+        }
+    }
+
     fun cancelGuardHold(context: Context) {
         NotificationManagerCompat.from(context).cancel(NOTIF_GUARD)
     }
@@ -395,6 +395,13 @@ object NotificationHelper {
             .setAutoCancel(true)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+
+    /** A copy the watch posts too (14.1, WO7): off the wrist while it does, and cleared, it takes the watch's away. */
+    private fun NotificationCompat.Builder.withCopy(context: Context, copy: PhoneCopy?): NotificationCompat.Builder =
+        copy?.applyTo(context, this) ?: this
+
+    /** The content tap's intent, marked so the activity it opens takes the watch's copy away. */
+    private fun marked(intent: Intent, copy: PhoneCopy?): Intent = copy?.mark(intent) ?: intent
 
     private fun activityPending(context: Context, requestCode: Int, intent: Intent): PendingIntent {
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE

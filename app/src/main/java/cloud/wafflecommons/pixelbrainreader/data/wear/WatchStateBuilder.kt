@@ -146,7 +146,9 @@ data class WatchStateInputs(
     /** Read only while the Work glances can show; null otherwise, or when it couldn't be read. */
     val work: WatchWorkInputs? = null,
     /** Read only while health can show; null otherwise, or when it couldn't be read. */
-    val health: WatchHealthInputs? = null
+    val health: WatchHealthInputs? = null,
+    /** The prompts the phone keeps for the watch (14.1, WO7), as [WatchPromptStore] holds them. */
+    val prompts: List<KeptPrompt> = emptyList()
 )
 
 /**
@@ -172,7 +174,9 @@ object WatchStateBuilder {
             mood = mood(inputs.mood, hideToday = visibility.hideHealth),
             sessions = sessions(inputs.sessions, visibility),
             work = if (visibility.workContextHidden) null else work(inputs.work ?: WatchWorkInputs(), inputs.day, inputs.zone, inputs.now),
-            vitals = if (visibility.hideHealth) null else vitals(inputs.health ?: WatchHealthInputs())
+            vitals = if (visibility.hideHealth) null else vitals(inputs.health ?: WatchHealthInputs()),
+            // A read-only phone posts none of them (settled decision #18).
+            prompts = if (inputs.readOnly) emptyList() else WatchPromptRules.forState(inputs.prompts, visibility, inputs.now)
         )
     }
 

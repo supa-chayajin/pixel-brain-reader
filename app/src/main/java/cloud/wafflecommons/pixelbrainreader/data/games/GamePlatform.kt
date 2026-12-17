@@ -23,6 +23,8 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import cloud.wafflecommons.pixelbrainreader.MainActivity
 import cloud.wafflecommons.pixelbrainreader.R
+import cloud.wafflecommons.pixelbrainreader.data.wear.PhoneCopy
+import cloud.wafflecommons.pixelbrainreader.data.wear.SessionPrompts
 import cloud.wafflecommons.pixelbrainreader.data.workers.GameSessionCheckWorker
 import cloud.wafflecommons.pixelbrainreader.widget.ui.WidgetNav
 import cloud.wafflecommons.pixelbrainreader.widget.ui.WidgetUpdateManager
@@ -122,23 +124,21 @@ class GamePlatform @Inject constructor(
      * Stop. [endsAt] is when the session will be recorded as ending if nobody answers by [answerBy];
      * [largeIcon] is the game's picture (13.4, P1).
      */
-    fun postAsk(title: String, startMillis: Long, endsAt: Long, answerBy: Long, largeIcon: Bitmap? = null) {
+    fun postAsk(title: String, startMillis: Long, endsAt: Long, answerBy: Long, largeIcon: Bitmap? = null, copy: PhoneCopy? = null) {
         if (!notificationsAllowed()) return
         val manager = manager() ?: return
-        val hhmm = DateTimeFormatter.ofPattern("HH:mm")
-        val zone = ZoneId.systemDefault()
-        val since = LocalTime.ofInstant(Instant.ofEpochMilli(startMillis), zone).format(hhmm)
-        val end = LocalTime.ofInstant(Instant.ofEpochMilli(endsAt), zone).format(hhmm)
-        val by = LocalTime.ofInstant(Instant.ofEpochMilli(answerBy), zone).format(hhmm)
+        val text = SessionPrompts.stillPlayingText(startMillis, endsAt, answerBy, ZoneId.systemDefault())
+        val open = WidgetNav.openIntent(context, WidgetNav.SCREEN_GAMES).let { copy?.mark(it) ?: it }
         val builder = Notification.Builder(context, CHANNEL_CHECK)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Still playing $title?")
-            .setContentText("Playing since $since. No answer by $by: the session ends at $end.")
-            .setStyle(Notification.BigTextStyle().bigText("Playing since $since. No answer by $by: the session ends at $end."))
+            .setContentTitle(SessionPrompts.stillPlayingTitle(title))
+            .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
             .setCategory(Notification.CATEGORY_REMINDER)
-            .setContentIntent(openGames())
+            // Its own request code: the running session's tap (40) never carries the watch's mark (14.1, WO7).
+            .setContentIntent(PendingIntent.getActivity(context, 45, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
             .addAction(
                 Notification.Action.Builder(Icon.createWithResource(context, R.drawable.ic_notification), "Keep playing", keepIntent()).build()
             )
@@ -146,6 +146,7 @@ class GamePlatform @Inject constructor(
                 Notification.Action.Builder(Icon.createWithResource(context, R.drawable.ic_notification), "Stop", stopIntent()).build()
             )
         largeIcon?.let { builder.setLargeIcon(Icon.createWithBitmap(it)) }
+        copy?.applyTo(context, builder)
         manager.notify(ID_CHECK, builder.build())
     }
 

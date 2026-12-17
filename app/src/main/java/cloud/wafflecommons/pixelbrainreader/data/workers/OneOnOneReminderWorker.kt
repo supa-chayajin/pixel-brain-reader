@@ -11,12 +11,15 @@ import cloud.wafflecommons.pixelbrainreader.data.meetings.MeetingPrep
 import cloud.wafflecommons.pixelbrainreader.data.meetings.OneOnOneReminders
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
 import cloud.wafflecommons.pixelbrainreader.data.notifications.NotificationHelper
+import cloud.wafflecommons.pixelbrainreader.data.notifications.ReminderPrompts
 import cloud.wafflecommons.pixelbrainreader.data.people.PersonLinks
 import cloud.wafflecommons.pixelbrainreader.data.repository.UserPreferencesRepository
+import cloud.wafflecommons.pixelbrainreader.data.wear.WatchCopies
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
+import java.time.ZoneId
 
 /**
  * Thirty minutes before a 1:1 (12.19, the owner's D6): "<meeting> in 30 min", opening its prep. The
@@ -30,7 +33,8 @@ class OneOnOneReminderWorker @AssistedInject constructor(
     @Assisted workerParams: WorkerParameters,
     private val dashboardDao: DailyDashboardDao,
     private val modesRepository: ModesRepository,
-    private val userPrefs: UserPreferencesRepository
+    private val userPrefs: UserPreferencesRepository,
+    private val watchCopies: WatchCopies
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
@@ -42,12 +46,11 @@ class OneOnOneReminderWorker @AssistedInject constructor(
             val entry = dashboardDao.getTimelineEntryByEvent(eventId) ?: return Result.success()
             val reason = OneOnOneReminders.reasonFor(entry, PersonLinks.decode(userPrefs.personLinks.first())) ?: return Result.success()
             if (!OneOnOneReminders.posts(reason, modesRepository.currentVisibility().muteWorkNotifications)) return Result.success()
-            NotificationHelper.postOneOnOne(
-                applicationContext,
-                entryId = entry.id,
-                topic = MeetingPrep.topic(entry.content).ifEmpty { entry.content },
-                linked = reason != OneOnOneReminders.Reason.TITLE
-            )
+            val topic = MeetingPrep.topic(entry.content).ifEmpty { entry.content }
+            val linked = reason != OneOnOneReminders.Reason.TITLE
+            // 14.1 (WO7, Q57): on the watch under its Work glance's rule; the calendar's title only.
+            val copy = watchCopies.offer(ReminderPrompts.oneOnOne(entry.id, topic, linked, System.currentTimeMillis(), ZoneId.systemDefault()))
+            NotificationHelper.postOneOnOne(applicationContext, entryId = entry.id, topic = topic, linked = linked, copy = copy)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

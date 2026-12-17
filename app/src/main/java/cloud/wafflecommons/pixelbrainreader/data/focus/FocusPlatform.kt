@@ -15,6 +15,8 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import cloud.wafflecommons.pixelbrainreader.R
+import cloud.wafflecommons.pixelbrainreader.data.wear.PhoneCopy
+import cloud.wafflecommons.pixelbrainreader.data.wear.SessionPrompts
 import cloud.wafflecommons.pixelbrainreader.data.workers.FocusWorker
 import cloud.wafflecommons.pixelbrainreader.widget.ui.WidgetNav
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -71,16 +73,19 @@ class FocusPlatform @Inject constructor(@param:ApplicationContext private val co
         manager()?.cancel(ID_RUNNING)
     }
 
-    /** "Focus done · 3 notes edited"; [canLog] (Work mode) adds "Log it". */
-    fun postDone(minutes: Int, notes: List<String>, canLog: Boolean) {
+    /** "Focus done · 3 notes edited"; [canLog] (Work mode) adds "Log it". [copy] (14.1, WO7): the watch posts its own. */
+    fun postDone(minutes: Int, notes: List<String>, canLog: Boolean, copy: PhoneCopy? = null) {
         if (!allowed()) return
         val manager = manager() ?: return
+        val open = WidgetNav.openIntent(context, WidgetNav.SCREEN_DAILY).let { copy?.mark(it) ?: it }
         val builder = Notification.Builder(context, CHANNEL_DONE)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(FocusSpec.doneTitle(notes.size))
-            .setContentText("$minutes minutes of focus: XP earned.")
+            .setContentText(SessionPrompts.focusDoneText(minutes))
             .setAutoCancel(true)
-            .setContentIntent(openDaily())
+            // Its own request code: the running session's tap (30) never carries the watch's mark.
+            .setContentIntent(PendingIntent.getActivity(context, 33, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+        copy?.applyTo(context, builder)
         if (canLog) {
             val log = Intent(context, FocusReceiver::class.java)
                 .setAction(ACTION_LOG)

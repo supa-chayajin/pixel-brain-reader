@@ -10,6 +10,7 @@ import cloud.wafflecommons.pixelbrainreader.data.remote.FileHistory
 import cloud.wafflecommons.pixelbrainreader.data.remote.GitFileAges
 import cloud.wafflecommons.pixelbrainreader.data.repository.UserPreferencesRepository
 import cloud.wafflecommons.pixelbrainreader.data.usecase.GrantXpUseCase
+import cloud.wafflecommons.pixelbrainreader.data.wear.WatchCopies
 import cloud.wafflecommons.pixelbrainreader.data.work.LogKind
 import cloud.wafflecommons.pixelbrainreader.data.work.MissionLogRepository
 import io.mockk.coEvery
@@ -113,8 +114,9 @@ class FocusSessionTest {
     private val grantXp: GrantXpUseCase = mockk(relaxed = true)
     private val modesRepository: ModesRepository = mockk()
     private val missionLogRepository: MissionLogRepository = mockk(relaxed = true)
+    private val watchCopies: WatchCopies = mockk(relaxed = true)
     private val repository by lazy {
-        FocusRepository(preferences, platform, gitFileAges, fileContentDao, grantXp, modesRepository, missionLogRepository)
+        FocusRepository(preferences, platform, gitFileAges, fileContentDao, grantXp, modesRepository, missionLogRepository, watchCopies)
     }
 
     @Before
@@ -158,7 +160,7 @@ class FocusSessionTest {
         assertNull(stored.value)
         verify { platform.cancelRunning() }
         coVerify { grantXp(25) }
-        verify { platform.postDone(50, listOf("30_Areas/Plan.md"), canLog = true) }
+        verify { platform.postDone(50, listOf("30_Areas/Plan.md"), canLog = true, copy = any()) }
     }
 
     @Test
@@ -169,7 +171,7 @@ class FocusSessionTest {
         repository.step(fifty.endMillis)
 
         coVerify { grantXp(25) }
-        verify { platform.postDone(50, listOf("30_Areas/Plan.md"), canLog = false) }
+        verify { platform.postDone(50, listOf("30_Areas/Plan.md"), canLog = false, copy = any()) }
     }
 
     @Test
@@ -183,7 +185,7 @@ class FocusSessionTest {
         assertNull(stored.value)
         verify { platform.cancelRunning() }
         coVerify { grantXp(25) }
-        verify(exactly = 0) { platform.postDone(any(), any(), any()) }
+        verify(exactly = 0) { platform.postDone(any(), any(), any(), any()) }
         coVerify(exactly = 0) { gitFileAges.history() }
     }
 
@@ -197,7 +199,7 @@ class FocusSessionTest {
         verify { platform.cancelSchedule() }
         verify { platform.cancelRunning() }
         coVerify(exactly = 0) { grantXp(any()) }
-        verify(exactly = 0) { platform.postDone(any(), any(), any()) }
+        verify(exactly = 0) { platform.postDone(any(), any(), any(), any()) }
     }
 
     @Test

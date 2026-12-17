@@ -404,4 +404,16 @@ class WatchStateBuilderTest {
         TimelineEntryEntity(date = day, time = time, content = content, googleEventId = id)
 
     private fun metrics(steps: Long, sleep: Long) = DailyHealthMetrics(date = "2026-12-12", steps = steps, sleepDurationMinutes = sleep, averageHeartRate = 0)
+    @Test
+    fun `the prompts the watch posts follow the mode, and a read-only phone sends none`() {
+        val at = inputs().now
+        val kept = listOf(
+            cloud.wafflecommons.pixelbrainreader.data.notifications.ReminderPrompts.meetingPrep("e1", "Sync", 1, 0, at, ZoneId.systemDefault()),
+            cloud.wafflecommons.pixelbrainreader.data.notifications.ReminderPrompts.vault(at, ZoneId.systemDefault())
+        )
+
+        assertEquals(2, WatchStateBuilder.build(inputs(work).copy(prompts = kept)).prompts.size)
+        assertEquals(listOf("vault_reminder"), WatchStateBuilder.build(inputs(personal).copy(prompts = kept)).prompts.map { it.kind })
+        assertTrue(WatchStateBuilder.build(inputs(work).copy(prompts = kept, readOnly = true)).prompts.isEmpty())
+    }
 }

@@ -1,5 +1,6 @@
 package cloud.wafflecommons.pixelbrainreader.data.focus
 
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchPromptKinds
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.local.dao.FileContentDao
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
@@ -8,6 +9,8 @@ import cloud.wafflecommons.pixelbrainreader.data.remote.GitFileAges
 import cloud.wafflecommons.pixelbrainreader.data.repository.UserPreferencesRepository
 import cloud.wafflecommons.pixelbrainreader.data.usecase.GrantXpUseCase
 import cloud.wafflecommons.pixelbrainreader.data.vault.MirrorNotes
+import cloud.wafflecommons.pixelbrainreader.data.wear.SessionPrompts
+import cloud.wafflecommons.pixelbrainreader.data.wear.WatchCopies
 import cloud.wafflecommons.pixelbrainreader.data.work.LogEntry
 import cloud.wafflecommons.pixelbrainreader.data.work.LogKind
 import cloud.wafflecommons.pixelbrainreader.data.work.MissionLogRepository
@@ -15,6 +18,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import java.time.LocalDateTime
+import java.time.ZoneId
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -32,7 +36,8 @@ class FocusRepository @Inject constructor(
     private val fileContentDao: FileContentDao,
     private val grantXp: GrantXpUseCase,
     private val modesRepository: ModesRepository,
-    private val missionLogRepository: MissionLogRepository
+    private val missionLogRepository: MissionLogRepository,
+    private val watchCopies: WatchCopies
 ) {
     val session: Flow<FocusSession?> = preferences.focusSession.map(FocusSession::decode)
 
@@ -43,7 +48,7 @@ class FocusRepository @Inject constructor(
         if (VaultWriteGate.refuses()) return null
         val session = FocusSession(now, minutes.coerceIn(1, 600))
         preferences.setFocusSession(session.encode())
-        platform.cancelDone()
+        cancelDone()
         platform.postRunning(session, now)
         platform.schedule(session.nextStep(now) - now)
         return session
@@ -83,7 +88,15 @@ class FocusRepository @Inject constructor(
         val notes = edited(session)
         // An encrypted log needs the private journal unlocked (12.18, V3), which a notification can't ask for.
         val canLog = !visibility.muteWorkNotifications && !missionLogRepository.reloadSettings().encrypted
-        platform.postDone(session.minutes, notes, canLog = canLog)
+        // 14.1 (WO7): the watch posts its own, "Log it" included; the phone's then stays off the wrist.
+        val copy = watchCopies.offer(SessionPrompts.focusDone(session.startMillis, session.minutes, notes, canLog, System.currentTimeMillis(), ZoneId.systemDefault()))
+        platform.postDone(session.minutes, notes, canLog = canLog, copy = copy)
+    }
+
+    /** Focus done goes, from the phone and the watch. */
+    private suspend fun cancelDone() {
+        platform.cancelDone()
+        watchCopies.withdrawKind(WatchPromptKinds.FOCUS_DONE)
     }
 
     /** The notes of [session], kept only while they exist and aren't generated. */
@@ -101,7 +114,7 @@ class FocusRepository @Inject constructor(
 
     /** "Log it": the session as a mission-log fact, in Work mode only. */
     suspend fun log(minutes: Int, notes: List<String>, now: LocalDateTime = LocalDateTime.now()) {
-        platform.cancelDone()
+        cancelDone()
         if (VaultWriteGate.refuses()) return
         if (modesRepository.currentVisibility().workContextHidden) return
         missionLogRepository.add(LogEntry(at = now, kind = LogKind.FACT, text = FocusNotes.logText(minutes, notes), tags = listOf(FocusNotes.TAG)))

@@ -74,7 +74,8 @@ class WatchStateSource @Inject constructor(
     private val arrangement: ProjectArrangementRepository,
     private val fileDao: FileDao,
     private val healthMetrics: HealthMetricsRepository,
-    private val recovery: RecoveryRepository
+    private val recovery: RecoveryRepository,
+    private val prompts: WatchPromptStore
 ) {
 
     private val modeNudges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -94,8 +95,9 @@ class WatchStateSource @Inject constructor(
                     combine(tasks(day), habitPart(day), mood(day)) { taskRows, habitRows, moodInputs -> Triple(taskRows, habitRows, moodInputs) },
                     combine(sessions(), work(day, visibility), health(day, visibility)) { sessionInputs, workInputs, healthInputs ->
                         Triple(sessionInputs, workInputs, healthInputs)
-                    }
-                ) { (taskRows, habitRows, moodInputs), (sessionInputs, workInputs, healthInputs) ->
+                    },
+                    prompts.prompts.orEmptyOnFailure("prompts", emptyList())
+                ) { (taskRows, habitRows, moodInputs), (sessionInputs, workInputs, healthInputs), kept ->
                     WatchStateBuilder.build(
                         WatchStateInputs(
                             day = day,
@@ -110,7 +112,8 @@ class WatchStateSource @Inject constructor(
                             mood = moodInputs,
                             sessions = sessionInputs,
                             work = workInputs,
-                            health = healthInputs?.copy(sleepFromHabit = habitRows.sleepMinutes)
+                            health = healthInputs?.copy(sleepFromHabit = habitRows.sleepMinutes),
+                            prompts = kept
                         )
                     )
                 }

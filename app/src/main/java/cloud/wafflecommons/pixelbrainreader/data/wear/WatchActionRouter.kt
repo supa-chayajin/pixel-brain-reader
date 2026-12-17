@@ -5,6 +5,7 @@ import cloud.wafflecommons.pixelbrainreader.bridge.AckStatus
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchAction
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchActions
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchModeKeys
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchPromptKinds
 import cloud.wafflecommons.pixelbrainreader.data.daily.DayToggles
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.focus.FocusRepository
@@ -56,7 +57,8 @@ class WatchActionRouter @Inject constructor(
     private val modes: ModesRepository,
     private val focus: FocusRepository,
     private val games: GameSessionController,
-    private val gamesRepository: GamesRepository
+    private val gamesRepository: GamesRepository,
+    private val copies: WatchCopies
 ) {
     private val lock = Mutex()
 
@@ -123,8 +125,7 @@ class WatchActionRouter @Inject constructor(
             is WatchAction.StartGame -> startGame(action.page, at, now, zone)
             is WatchAction.StopGame -> Outcome(stopGame(action, at, now, zone))
             is WatchAction.KeepPlaying -> Outcome(keepPlaying(action, now))
-            // No prompt is kept on this phone yet: the watch drops the answer.
-            is WatchAction.Prompt -> Outcome(AckStatus.REJECTED)
+            is WatchAction.Prompt -> Outcome(answerPrompt(action, moment))
         }
     }
 
@@ -287,6 +288,35 @@ class WatchActionRouter @Inject constructor(
         if (named.start != null && games.current()?.startMillis != named.start) return AckStatus.REJECTED
         games.keepPlaying(now)
         return AckStatus.APPLIED
+    }
+
+    /**
+     * A prompt answered or cleared on the watch (14.1, WO7). Rejected once the prompt went (answered,
+     * cleared or ended on the phone) or the phone moved past the step it answers: the watch drops it,
+     * and the next state shows where things stand. Cleared, the phone's copy goes too; a choice of the
+     * step is run as the phone's own notification runs it (Focus done's "Log it" at the tap).
+     */
+    private suspend fun answerPrompt(action: WatchAction.Prompt, moment: LocalDateTime): AckStatus {
+        val kept = copies.kept(action.prompt) ?: return AckStatus.REJECTED
+        val step = kept.prompt.steps.firstOrNull() ?: return AckStatus.REJECTED
+        if (action.step != step.key) return AckStatus.REJECTED
+        val choice = action.choice
+        if (choice == null) {
+            copies.cancelPhoneCopy(kept.prompt)
+            copies.withdraw(kept.prompt.id)
+            return AckStatus.APPLIED
+        }
+        // A choice of that step; one that sends a 14.0 kind never comes as an answer.
+        if (step.choices.none { it.key == choice && it.sends.isEmpty() }) return AckStatus.REJECTED
+        return when {
+            kept.prompt.kind == WatchPromptKinds.FOCUS_DONE && choice == SessionPrompts.CHOICE_LOG -> {
+                val minutes = kept.extras[SessionPrompts.EXTRA_MINUTES]?.toIntOrNull() ?: return AckStatus.REJECTED
+                // As the phone's "Log it": its notification goes, and a mode that hides work logs nothing.
+                focus.log(minutes, SessionPrompts.notesOf(kept), now = moment)
+                AckStatus.APPLIED
+            }
+            else -> AckStatus.REJECTED
+        }
     }
 
     /** The start a stop or a keep names ([start], null = whatever runs), or the answer when it can't be told yet. */

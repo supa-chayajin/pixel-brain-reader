@@ -131,6 +131,12 @@
             android:name=".data.notifications.CheckInReceiver"
             android:exported="false" />
 
+        <!-- 14.1 (WO7): the phone's copy of a prompt the watch posts too was cleared, so the watch's goes.
+             Only the copies' own explicit delete intents reach it. -->
+        <receiver
+            android:name=".data.wear.WatchPromptReceiver"
+            android:exported="false" />
+
         <!-- The watch mood card (13.7): its faces, tags, Save, Skip and dismissal, on the phone and
              bridged from the watch. Only the card's own explicit PendingIntents reach it. -->
         <receiver

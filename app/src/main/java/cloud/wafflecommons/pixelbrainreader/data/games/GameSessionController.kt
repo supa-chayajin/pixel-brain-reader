@@ -2,6 +2,7 @@ package cloud.wafflecommons.pixelbrainreader.data.games
 
 import android.graphics.Bitmap
 import android.util.Log
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchPromptKinds
 import cloud.wafflecommons.pixelbrainreader.data.daily.Shutdown
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.games.pictures.GameNotificationPicture
@@ -13,6 +14,8 @@ import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
 import cloud.wafflecommons.pixelbrainreader.data.notifications.NotificationModes
 import cloud.wafflecommons.pixelbrainreader.data.repository.DailyDashboardRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.UserPreferencesRepository
+import cloud.wafflecommons.pixelbrainreader.data.wear.SessionPrompts
+import cloud.wafflecommons.pixelbrainreader.data.wear.WatchCopies
 import cloud.wafflecommons.pixelbrainreader.di.AppScopeErrors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -82,7 +85,8 @@ class GameSessionController @Inject constructor(
     private val modesRepository: ModesRepository,
     private val dashboardRepository: DailyDashboardRepository,
     private val pictureSource: GamePictureSource,
-    private val notificationPicture: GameNotificationPicture
+    private val notificationPicture: GameNotificationPicture,
+    private val watchCopies: WatchCopies
 ) {
     /**
      * Orders start, stop, check, Keep playing and restore (13.4). Not reentrant: under it only the
@@ -194,12 +198,12 @@ class GameSessionController @Inject constructor(
         withContext(NonCancellable) {
             lock.withLock {
                 val session = current() ?: run {
-                    platform.cancelAsk()
+                    cancelAsk()
                     return@withLock
                 }
                 val next = GameSessionGuard.keep(checkOf(session), now)
                 preferences.setGameSessionCheck(next.encode())
-                platform.cancelAsk()
+                cancelAsk()
                 platform.scheduleCheck(next.nextAskAt - now)
                 platform.refreshWidgets()
             }
@@ -219,7 +223,7 @@ class GameSessionController @Inject constructor(
             lock.withLock {
                 val session = current() ?: run {
                     platform.cancelRunning()
-                    platform.cancelAsk()
+                    cancelAsk()
                     preferences.setGameSessionCheck(null)
                     preferences.setGameSessionTap(null)
                     platform.endGameNight(preferences.gameNightRule.first())
@@ -414,13 +418,19 @@ class GameSessionController @Inject constructor(
         }
     }
 
+    /** "Still playing?" goes, from the phone and the watch (14.1, WO7). */
+    private suspend fun cancelAsk() {
+        platform.cancelAsk()
+        watchCopies.withdrawKind(WatchPromptKinds.STILL_PLAYING)
+    }
+
     /** No session any more: its prefs and notifications go, and its check's job unless [fromCheck]. */
     private suspend fun clearLocked(fromCheck: Boolean) {
         preferences.setGameSession(null)
         preferences.setGameSessionCheck(null)
         preferences.setGameSessionTap(null)
         platform.cancelRunning()
-        platform.cancelAsk()
+        cancelAsk()
         if (!fromCheck) platform.cancelCheck()
         platform.refreshWidgets()
     }
@@ -432,7 +442,7 @@ class GameSessionController @Inject constructor(
         val session = current() ?: run {
             // A stop that went before: nothing of the session stays on screen (the ghost notification).
             preferences.setGameSessionCheck(null)
-            platform.cancelAsk()
+            cancelAsk()
             platform.cancelRunning()
             return
         }
@@ -457,7 +467,11 @@ class GameSessionController @Inject constructor(
                     return
                 }
                 preferences.setGameSessionCheck(check.copy(askedAt = now).encode())
-                platform.postAsk(shown.title, session.startMillis, endsAt = check.nextAskAt, answerBy = step.answerBy, largeIcon = shown.icon)
+                // 14.1 (WO7, Q56): the watch asks too, with Keep playing and Stop; the phone's then stays off the wrist.
+                val copy = watchCopies.offer(
+                    SessionPrompts.stillPlaying(shown.title, session.startMillis, check.nextAskAt, step.answerBy, now, zone)
+                )
+                platform.postAsk(shown.title, session.startMillis, endsAt = check.nextAskAt, answerBy = step.answerBy, largeIcon = shown.icon, copy = copy)
                 next(step.answerBy - now)
                 platform.refreshWidgets()
             }

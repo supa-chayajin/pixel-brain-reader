@@ -82,6 +82,10 @@ class MainActivity : FragmentActivity() {
     @Inject
     lateinit var gameSessions: dagger.Lazy<GameSessionController>
 
+    /** 14.1 (WO7): a notification's tap the watch posts too takes the watch's copy away. */
+    @Inject
+    lateinit var watchCopies: dagger.Lazy<cloud.wafflecommons.pixelbrainreader.data.wear.WatchCopies>
+
     private val viewModel: MainViewModel by viewModels()
 
     /**
@@ -418,6 +422,7 @@ class MainActivity : FragmentActivity() {
 
     private fun handleIntent(intent: Intent?) {
         if (intent == null) return
+        watchCopies.get().onOpened(intent)
 
         // Shared from another app: a page (its link), a highlight with its link, or text.
         if (intent.action == Intent.ACTION_SEND) {

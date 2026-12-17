@@ -87,8 +87,8 @@ private val Context.watchBridgeSentStore: DataStore<Preferences> by preferencesD
 
 /**
  * The bridge's memory on this phone (v14, WO2), device-only, never the vault: the watch's actions
- * already applied ([AppliedIds]), and the state last sent, so an unchanged one isn't sent again after
- * the app restarts.
+ * already applied ([AppliedIds]), the state last sent, so an unchanged one isn't sent again after
+ * the app restarts, and each watch's last hello (14.1, WO7: [WatchHelloRecords]).
  */
 @Singleton
 class WatchBridgeStore @Inject constructor(@param:ApplicationContext private val context: Context) {
@@ -101,6 +101,18 @@ class WatchBridgeStore @Inject constructor(@param:ApplicationContext private val
     /** Throws when the disk refuses the write: the caller decides what an unrecorded action means. */
     suspend fun markApplied(id: String, now: Long, ref: String = "") {
         context.watchBridgeStore.edit { it[KEY_APPLIED] = AppliedIds.add(it[KEY_APPLIED], id, now, ref) }
+    }
+
+    /** What each watch said in its last hello (14.1, WO7). */
+    suspend fun hellos(): List<WatchHelloRecord> = WatchHelloRecords.parse(read(context.watchBridgeSentStore, KEY_HELLOS))
+
+    /** Keeps [record]; a disk that refuses keeps the last one (the watch says hello again at its next start). */
+    suspend fun recordHello(record: WatchHelloRecord) {
+        try {
+            context.watchBridgeSentStore.edit { it[KEY_HELLOS] = WatchHelloRecords.put(it[KEY_HELLOS], record) }
+        } catch (e: IOException) {
+            Log.w(TAG, "A watch's hello not kept: ${e.javaClass.simpleName}")
+        }
     }
 
     /** The signature of the state last sent ([WatchStatePublisher]), or null. */
@@ -133,5 +145,6 @@ class WatchBridgeStore @Inject constructor(@param:ApplicationContext private val
         const val TAG = "WatchBridgeStore"
         val KEY_APPLIED = stringPreferencesKey("applied_ids")
         val KEY_LAST_SENT = stringPreferencesKey("last_state")
+        val KEY_HELLOS = stringPreferencesKey("hellos")
     }
 }

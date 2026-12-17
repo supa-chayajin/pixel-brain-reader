@@ -9,12 +9,15 @@ import androidx.work.WorkerParameters
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
 import cloud.wafflecommons.pixelbrainreader.data.notifications.NotificationHelper
 import cloud.wafflecommons.pixelbrainreader.data.notifications.NotificationModes
+import cloud.wafflecommons.pixelbrainreader.data.notifications.ReminderPrompts
 import cloud.wafflecommons.pixelbrainreader.data.notifications.ReminderScheduler
 import cloud.wafflecommons.pixelbrainreader.data.repository.UserPreferencesRepository
+import cloud.wafflecommons.pixelbrainreader.data.wear.WatchCopies
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
+import java.time.ZoneId
 
 /**
  * Reminds the user to write in the private vault at the user-chosen time (scheduled
@@ -29,7 +32,8 @@ class VaultReminderWorker @AssistedInject constructor(
     @Assisted workerParams: WorkerParameters,
     private val userPrefs: UserPreferencesRepository,
     private val reminderScheduler: ReminderScheduler,
-    private val modesRepository: ModesRepository
+    private val modesRepository: ModesRepository,
+    private val watchCopies: WatchCopies
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
@@ -39,7 +43,9 @@ class VaultReminderWorker @AssistedInject constructor(
             if (userPrefs.vaultReminderEnabled.first() &&
                 userPrefs.notificationShows(NotificationModes.VAULT_REMINDER, modesRepository.modeAtPostTime())
             ) {
-                NotificationHelper.postVaultReminder(applicationContext)
+                // 14.1 (WO7): the watch posts its own; the phone's then stays off the wrist (Q58).
+                val copy = watchCopies.offer(ReminderPrompts.vault(System.currentTimeMillis(), ZoneId.systemDefault()))
+                NotificationHelper.postVaultReminder(applicationContext, copy)
             }
         } catch (e: CancellationException) {
             throw e

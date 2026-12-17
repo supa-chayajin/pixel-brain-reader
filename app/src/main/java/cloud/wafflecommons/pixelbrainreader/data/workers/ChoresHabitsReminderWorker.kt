@@ -11,9 +11,11 @@ import cloud.wafflecommons.pixelbrainreader.data.local.dao.HabitDao
 import cloud.wafflecommons.pixelbrainreader.data.model.HabitStatus
 import cloud.wafflecommons.pixelbrainreader.data.notifications.NotificationHelper
 import cloud.wafflecommons.pixelbrainreader.data.notifications.NotificationModes
+import cloud.wafflecommons.pixelbrainreader.data.notifications.ReminderPrompts
 import cloud.wafflecommons.pixelbrainreader.data.notifications.ReminderScheduler
 import cloud.wafflecommons.pixelbrainreader.data.repository.ChoreRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.UserPreferencesRepository
+import cloud.wafflecommons.pixelbrainreader.data.wear.WatchCopies
 import cloud.wafflecommons.pixelbrainreader.domain.homeos.CalculateChoreEntropyUseCase
 import cloud.wafflecommons.pixelbrainreader.domain.lifeos.HabitScheduler
 import dagger.assisted.Assisted
@@ -21,6 +23,7 @@ import dagger.assisted.AssistedInject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import java.time.LocalDate
+import java.time.ZoneId
 
 /**
  * Reminds the user about chores that are due (dirtiness ≥ 100%) and habits that are
@@ -36,7 +39,8 @@ class ChoresHabitsReminderWorker @AssistedInject constructor(
     private val habitDao: HabitDao,
     private val userPrefs: UserPreferencesRepository,
     private val reminderScheduler: ReminderScheduler,
-    private val modesRepository: ModesRepository
+    private val modesRepository: ModesRepository,
+    private val watchCopies: WatchCopies
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
@@ -99,7 +103,8 @@ class ChoresHabitsReminderWorker @AssistedInject constructor(
             .filter { it.date == todayStr && it.status == HabitStatus.COMPLETED }
             .map { it.habitId }
             .toSet()
-        val unfinishedHabits = activeToday.filter { it.id !in completedIds }.map { it.title }
+        val unfinished = activeToday.filter { it.id !in completedIds }
+        val unfinishedHabits = unfinished.map { it.title }
 
         if (dueChores.isEmpty() && unfinishedHabits.isEmpty()) {
             Log.d("ChoresHabitsReminder", "Nothing due — no reminder.")
@@ -112,11 +117,11 @@ class ChoresHabitsReminderWorker @AssistedInject constructor(
         }
         val lines = (dueChores.map { "🧹 $it" } + unfinishedHabits.map { "☑️ $it" }).take(8)
 
-        NotificationHelper.postChoresHabitsReminder(
-            applicationContext,
-            title = titleParts.joinToString(" · "),
-            lines = lines
-        )
+        val title = titleParts.joinToString(" · ")
+        // 14.1 (WO7, Q57): on the watch too, each habit left ticked from the wrist (never one Health Connect fills).
+        val habits = unfinished.filter { it.autoSource.isNullOrBlank() }.map { ReminderPrompts.HabitChoice(it.id, it.title) }
+        val copy = watchCopies.offer(ReminderPrompts.chores(title, lines, habits, System.currentTimeMillis(), ZoneId.systemDefault()))
+        NotificationHelper.postChoresHabitsReminder(applicationContext, title = title, lines = lines, copy = copy)
     }
 
     companion object {

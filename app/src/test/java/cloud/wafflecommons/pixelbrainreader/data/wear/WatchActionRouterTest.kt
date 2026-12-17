@@ -56,7 +56,8 @@ class WatchActionRouterTest {
     private val focus = mockk<FocusRepository>(relaxed = true)
     private val games = mockk<GameSessionController>(relaxed = true)
     private val gamesRepository = mockk<GamesRepository>(relaxed = true)
-    private val router = WatchActionRouter(store, toggles, moods, gamification, grantXp, modes, focus, games, gamesRepository)
+    private val copies = mockk<WatchCopies>(relaxed = true)
+    private val router = WatchActionRouter(store, toggles, moods, gamification, grantXp, modes, focus, games, gamesRepository, copies)
 
     private val zone = ZoneId.of("Europe/Paris")
     private val now = LocalDateTime.of(2026, 12, 12, 14, 30).atZone(zone).toInstant().toEpochMilli()
@@ -609,5 +610,59 @@ class WatchActionRouterTest {
 
         assertEquals(AckStatus.APPLIED, handle(WatchAction.StopFocus("f2", now, startId = "f1")))
         coVerify(exactly = 1) { focus.stop() }
+    }
+    private fun focusDone(canLog: Boolean = true) = SessionPrompts.focusDone(
+        startMillis = now - 50 * minute, minutes = 50, notes = listOf("30_Areas/Plan.md", "00_Inbox/Idea.md"),
+        canLog = canLog, now = now, zone = zone
+    )
+
+    @Test
+    fun `a prompt cleared on the watch takes the phone's copy and the prompt away`() = runTest {
+        val kept = focusDone()
+        coEvery { copies.kept(kept.prompt.id) } returns kept
+
+        val status = router.handle(WatchAction.Prompt("p1", now, prompt = kept.prompt.id), now, zone)
+
+        assertEquals(AckStatus.APPLIED, status)
+        coVerify(exactly = 1) { copies.cancelPhoneCopy(kept.prompt) }
+        coVerify(exactly = 1) { copies.withdraw(kept.prompt.id) }
+    }
+
+    @Test
+    fun `Log it from the watch logs Focus done's notes at the tap, as the phone's button does`() = runTest {
+        val kept = focusDone()
+        coEvery { copies.kept(kept.prompt.id) } returns kept
+        val tap = now - 2 * minute
+
+        val status = router.handle(WatchAction.Prompt("p2", tap, prompt = kept.prompt.id, choice = SessionPrompts.CHOICE_LOG), now, zone)
+
+        assertEquals(AckStatus.APPLIED, status)
+        coVerify(exactly = 1) {
+            focus.log(50, listOf("30_Areas/Plan.md", "00_Inbox/Idea.md"), LocalDateTime.of(2026, 12, 12, 14, 28))
+        }
+    }
+
+    @Test
+    fun `a prompt gone from the phone, a step it moved past or a choice it doesn't offer is rejected`() = runTest {
+        val kept = focusDone(canLog = false)
+        coEvery { copies.kept(kept.prompt.id) } returns kept
+        coEvery { copies.kept("gone") } returns null
+
+        assertEquals(AckStatus.REJECTED, router.handle(WatchAction.Prompt("p3", now, prompt = "gone"), now, zone))
+        assertEquals(AckStatus.REJECTED, router.handle(WatchAction.Prompt("p4", now, prompt = kept.prompt.id, step = "energy"), now, zone))
+        assertEquals(
+            AckStatus.REJECTED,
+            router.handle(WatchAction.Prompt("p5", now, prompt = kept.prompt.id, choice = SessionPrompts.CHOICE_LOG), now, zone)
+        )
+        coVerify(exactly = 0) { focus.log(any(), any(), any()) }
+        coVerify(exactly = 0) { copies.withdraw(any()) }
+    }
+
+    @Test
+    fun `a choice that sends a 14_0 kind never comes as an answer`() = runTest {
+        val kept = SessionPrompts.stillPlaying("Hades", now - 3 * 60 * minute, now, now + 60 * minute, now, zone)
+        coEvery { copies.kept(kept.prompt.id) } returns kept
+
+        assertEquals(AckStatus.REJECTED, router.handle(WatchAction.Prompt("p6", now, prompt = kept.prompt.id, choice = "keep"), now, zone))
     }
 }

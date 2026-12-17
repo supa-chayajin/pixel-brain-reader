@@ -89,6 +89,7 @@ class PrivateJournalActivity : FragmentActivity() {
 
     @Inject lateinit var binding: VaultPasswordBinding
     @Inject lateinit var session: PrivateVaultSession
+    @Inject lateinit var watchCopies: cloud.wafflecommons.pixelbrainreader.data.wear.WatchCopies
     private val viewModel: PrivateJournalViewModel by viewModels()
     private val peopleViewModel: PeopleViewModel by viewModels()
 
@@ -100,6 +101,8 @@ class PrivateJournalActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 14.1 (WO7): the vault reminder opened here, so the watch's copy goes.
+        if (savedInstanceState == null) watchCopies.onOpened(intent)
         
         // CRITICAL: Prevent Screenshots and Recents Preview
         window.setFlags(

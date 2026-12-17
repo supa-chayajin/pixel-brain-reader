@@ -5,6 +5,7 @@ import cloud.wafflecommons.pixelbrainreader.bridge.BridgeCodec
 import cloud.wafflecommons.pixelbrainreader.bridge.BridgePaths
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchAck
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchAction
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchHello
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchState
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchTasks
 import io.mockk.Runs
@@ -145,7 +146,8 @@ class WatchBridgeTest {
     private val router = mockk<WatchActionRouter>()
     private val publisher = mockk<WatchStatePublisher>(relaxed = true)
     private val transport = mockk<WatchTransport>()
-    private val bridge = WatchBridge(router, publisher, transport)
+    private val store = mockk<WatchBridgeStore>(relaxed = true)
+    private val bridge = WatchBridge(router, publisher, transport, store)
 
     private val acks = mutableListOf<Pair<String, WatchAck?>>()
 
@@ -189,6 +191,14 @@ class WatchBridgeTest {
 
         coVerify(exactly = 1) { router.handle(action, any(), any()) }
         assertEquals(emptyList<Any>(), acks)
+    }
+
+    @Test
+    fun `a hello is kept with its watch's grant, then answered`() = runTest {
+        bridge.onMessage("watch", BridgePaths.HELLO, BridgeCodec.encode(WatchHello(140100L, notifications = true)))
+
+        coVerify(exactly = 1) { store.recordHello(match { it.node == "watch" && it.versionCode == 140100L && it.notifications }) }
+        coVerify(exactly = 1) { publisher.answerHello("watch", any()) }
     }
 
     @Test

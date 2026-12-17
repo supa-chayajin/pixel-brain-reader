@@ -11,6 +11,7 @@ import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
 import cloud.wafflecommons.pixelbrainreader.data.modes.Visibility
 import cloud.wafflecommons.pixelbrainreader.data.repository.DailyDashboardRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.UserPreferencesRepository
+import cloud.wafflecommons.pixelbrainreader.data.wear.WatchCopies
 import io.mockk.clearMocks
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -86,10 +87,11 @@ class GameSessionControllerTest {
     private val pictureSource: GamePictureSource = mockk {
         coEvery { artFor(any<GamePage>()) } answers { GameArtRules.initialsOnly(firstArg<GamePage>().title) }
     }
+    private val watchCopies: WatchCopies = mockk(relaxed = true)
     private val notificationPicture: GameNotificationPicture = mockk {
         coEvery { largeIcon(any(), any()) } returns null
     }
-    private val controller = GameSessionController(preferences, games, platform, modes, dashboard, pictureSource, notificationPicture)
+    private val controller = GameSessionController(preferences, games, platform, modes, dashboard, pictureSource, notificationPicture, watchCopies)
 
     @Before
     fun setUp() {
@@ -259,7 +261,7 @@ class GameSessionControllerTest {
     fun `the question comes at 3 hours, and no answer ends the session at the question`() = runTest {
         controller.start(page, saturdayEvening, zone)
         controller.check(saturdayEvening + 3 * hour, zone)
-        verify { platform.postAsk(any(), saturdayEvening, endsAt = saturdayEvening + 3 * hour, answerBy = saturdayEvening + 4 * hour) }
+        verify { platform.postAsk(any(), saturdayEvening, endsAt = saturdayEvening + 3 * hour, answerBy = saturdayEvening + 4 * hour, copy = any()) }
         // The check's next look is appended to its own job, never a replacement of it.
         verify { platform.scheduleCheck(hour, true) }
         assertEquals(saturdayEvening + 3 * hour, SessionCheck.decode(check.value)!!.askedAt)
@@ -282,7 +284,7 @@ class GameSessionControllerTest {
 
         // At 3 hours: no question, the next look an hour later, as after Keep playing.
         controller.check(saturdayEvening + 3 * hour, zone)
-        verify(exactly = 0) { platform.postAsk(any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { platform.postAsk(any(), any(), any(), any(), any(), any()) }
         val unasked = SessionCheck.decode(check.value)!!
         assertNull(unasked.askedAt)
         assertEquals(saturdayEvening + 4 * hour, unasked.nextAskAt)
@@ -297,7 +299,7 @@ class GameSessionControllerTest {
         // A mode that shows it: the question comes at the next look, and the usual hour follows.
         coEvery { preferences.notificationShows(NotificationModes.STILL_PLAYING, ContextMode.PERSONAL) } returns true
         controller.check(saturdayEvening + 6 * hour, zone)
-        verify { platform.postAsk(any(), saturdayEvening, any(), saturdayEvening + 7 * hour, any()) }
+        verify { platform.postAsk(any(), saturdayEvening, any(), saturdayEvening + 7 * hour, any(), any()) }
         assertEquals(saturdayEvening + 6 * hour, SessionCheck.decode(check.value)!!.askedAt)
     }
 
@@ -321,7 +323,7 @@ class GameSessionControllerTest {
         assertNull(check.value)
         verify { platform.cancelCheck() }
         controller.check(saturdayEvening + 3 * hour, zone)
-        verify(exactly = 0) { platform.postAsk(any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { platform.postAsk(any(), any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -334,7 +336,7 @@ class GameSessionControllerTest {
         // An unanswered question isn't posted again: the tab shows it.
         check.value = SessionCheck(saturdayEvening, saturdayEvening + 3 * hour, saturdayEvening + 3 * hour).encode()
         controller.restore(saturdayEvening + 3 * hour + 10 * 60_000L)
-        verify(exactly = 0) { platform.postAsk(any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { platform.postAsk(any(), any(), any(), any(), any(), any()) }
         verify { platform.scheduleCheck(50 * 60_000L, false) }
     }
 
@@ -733,7 +735,7 @@ class GameSessionControllerTest {
         controller.check(saturdayEvening + 3 * hour, zone)
         verify(exactly = 0) { platform.postRunning(any(), any(), any(), null, any()) }
         verify(exactly = 2) { platform.postRunning(any(), "Ring of Ash", false, icon, any()) }
-        verify { platform.postAsk("Ring of Ash", saturdayEvening, any(), any(), icon) }
+        verify { platform.postAsk("Ring of Ash", saturdayEvening, any(), any(), icon, any()) }
 
         // A page that's gone: the initials of its file name.
         coEvery { games.page(page.path) } returns null
@@ -860,7 +862,7 @@ class GameSessionControllerTest {
         controller.check(saturdayEvening + 15 * minute, zone)
         verify { platform.postRunning(any(), "Ring of Ash", false, null, none(saturdayEvening)) }
         verify { platform.scheduleCheck(3 * hour - 15 * minute, true) }
-        verify(exactly = 0) { platform.postAsk(any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { platform.postAsk(any(), any(), any(), any(), any(), any()) }
     }
 
     @Test
