@@ -60,6 +60,12 @@ No automatic pull. Freshness comes from `ForegroundRefresher` (Health Connect on
 foreground), `AppClock` (day changes) and `VaultPushScheduler` (debounced push-only).
 *Why:* automatic pulls rebased under the user's feet and fought the editor.
 
+**One exception, kept on purpose (owner, 2026-12-17):** the 23:50 burn
+(`DailyExportWorker` → `DailyDashboardRepository.performRetroactiveExport`) ends with one full
+sync, a pull then a push. It pushes the night's daily note even when the desktop pushed first, and
+brings the desktop's changes in before the Sunday weekly review lists the week's notes. It dates
+from April 2026; the July change that made sync manual missed it, and 14.1 found it.
+
 ## 7. The daily note round-trips losslessly
 
 Whatever Room holds for the daily board must survive `MarkdownBurner.burn` →
