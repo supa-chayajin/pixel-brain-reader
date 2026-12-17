@@ -115,7 +115,7 @@ object SettingsIndex {
         ),
         homeRow(
             "reminders", SettingsPage.REMINDERS,
-            "The evening check-in, the journal reminder, meeting prep, 1:1s, reviews, chores & habits",
+            "The evening check-in, the journal reminder, meeting prep, 1:1s, monthly reports, chores & habits",
             keywords = words("notifications modes")
         ),
         SettingsEntry(

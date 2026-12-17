@@ -95,8 +95,8 @@ fun RemindersScreen(
                     title = "Evening check-in",
                     checked = checkInEnabled,
                     onCheckedChange = viewModel::setCheckInEnabled,
-                    description = "One minute from the notification: tap your mood, then type one line or something " +
-                        "you're thankful for. No need to open the app.",
+                    description = "One minute from the notification: tap your mood, then your energy, then type one " +
+                        "line or something you're thankful for. No need to open the app.",
                     icon = Icons.Rounded.Mood,
                     anchor = SettingsAnchors.CHECK_IN
                 )
