@@ -7,10 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Planned: 14.1, the rest of the watch companion (RFC-010 in the vault, Q36): the Today, Session, Work
-and Vitals tiles, the Today, Session and Capture screens, the session's timer and Ongoing Activity,
-voice, and the watch's own notifications, which retire 13.7's watch card. The int8 encoder waits,
-without a date.
+The int8 encoder waits, without a date.
+
+## [14.1.0] — in progress
+
+The rest of the watch companion (RFC-010 in the vault), from the owner's answers of 17 December
+(`documentation/plans/2026-12-17-14.1-the-rest-of-the-watch.md`, Q48–Q69): the Today, Session, Work
+and Vitals tiles, the app's Today and Session pages, the session's timer and Ongoing Activity, and
+the watch's own notifications, which retire 13.7's watch card. Voice from the watch is dropped (Q60),
+and with it the Capture screen.
+
+### Added
+
+- **Every mood tag on the watch** (Q66): the phone's state carries the whole tag book, by category
+  (Activities, People, Places) and most used first, so a check-in logged on the watch no longer needs
+  its tags added on the phone afterwards. Up to 60 tags travel; a tag over 64 characters stays on the
+  phone. A 14.0 watch keeps its six.
+
+### Fixed
+
+- **The 23:50 burn no longer writes an archived daily note back** (Q67): Room keeps every board it
+  ever held, and the burn wrote each one whose note was missing from `10_Journal/`. On 15 December it
+  wrote 18–31 October back beside their archived copies. An earlier day is now caught up only within
+  7 days, and only when no note of its name is anywhere in the vault. The copies written on
+  15 December can be deleted once 14.1 is installed. The burn's nightly sync stays, written down as
+  settled decision #6's one exception (Q69).
+- **A measurable habit ticked from the Habits widget earns its full XP**: 30 at its target, as on the
+  Habits screen, instead of the partial day's 10.
 
 ## [14.0.0] — 2026-12-13
 
