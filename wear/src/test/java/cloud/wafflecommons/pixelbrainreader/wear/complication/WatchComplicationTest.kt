@@ -1,12 +1,15 @@
 package cloud.wafflecommons.pixelbrainreader.wear.complication
 
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchCheckIn
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchFocus
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchGame
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchHabits
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchMeeting
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchModes
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchMood
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchMoodToday
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchQuadrant
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchSessions
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchState
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchTask
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchTasks
@@ -291,5 +294,74 @@ class WatchComplicationTest {
         assertEquals("14:00", WatchComplication.MEETING.preview()?.text)
         assertEquals("Weekly sync", WatchComplication.MEETING.preview()?.title)
         assertEquals("🙂", WatchComplication.MOOD.preview()?.text)
+    }
+
+    // The session (14.1, WO3c).
+
+    private fun sessions(focus: WatchFocus? = null, game: WatchGame? = null, focusOffered: Boolean = true, nextGame: String? = null) =
+        WatchState(day = "2026-12-12", sessions = WatchSessions(focus = focus, game = game, focusOffered = focusOffered, nextGame = nextGame))
+
+    private val focus = WatchFocus(startedAt = at("2026-12-12T09:00").toEpochMilli(), minutes = 50)
+
+    private val game = WatchGame(startedAt = at("2026-12-12T08:00").toEpochMilli(), title = "Hades")
+
+    @Test
+    fun `the session counts Focus down to its end, then offers a start`() {
+        val shown = WatchComplication.SESSION.at(sessions(focus = focus), morning, zone)
+        assertEquals(
+            Shown("", "Focus", "Focus until 09:50", "Focus, ends at 09:50", timer = Timer(at("2026-12-12T09:50"), countDown = true)),
+            shown
+        )
+        assertEquals(
+            listOf(Stretch(morning, shown), Stretch(at("2026-12-12T09:50"), WatchComplication.START)),
+            WatchComplication.SESSION.timeline(sessions(focus = focus), morning, zone)
+        )
+        // The end in the watch's zone, wherever it is.
+        assertEquals("Focus, ends at 08:50", WatchComplication.SESSION.at(sessions(focus = focus), morning, ZoneOffset.UTC)?.description)
+    }
+
+    @Test
+    fun `a game counts up from its start, past midnight too`() {
+        val late = WatchGame(startedAt = at("2026-12-12T23:00").toEpochMilli(), title = "Hades")
+        val shown = WatchComplication.SESSION.at(sessions(game = late), at("2026-12-13T00:30"), zone)
+        assertEquals(
+            Shown("", "Hades", "Hades since 23:00", "Playing Hades since 23:00", timer = Timer(at("2026-12-12T23:00"), countDown = false)),
+            shown
+        )
+        assertEquals("Game", WatchComplication.SESSION.at(sessions(game = late.copy(title = " ")), at("2026-12-13T00:30"), zone)?.title)
+    }
+
+    @Test
+    fun `Focus comes first while both run, then the game`() {
+        val stretches = WatchComplication.SESSION.timeline(sessions(focus = focus, game = game), morning, zone)
+        assertEquals(listOf(morning, at("2026-12-12T09:50")), stretches.map { it.start })
+        assertEquals(true, stretches[0].shown?.timer?.countDown)
+        assertEquals(Timer(at("2026-12-12T08:00"), countDown = false), stretches[1].shown?.timer)
+    }
+
+    @Test
+    fun `an unanswered Still playing ends the game's timer at its deadline`() {
+        val asked = game.copy(askedAt = at("2026-12-12T09:00").toEpochMilli(), answerBy = at("2026-12-12T10:00").toEpochMilli())
+        assertEquals(
+            listOf(morning, at("2026-12-12T10:00")),
+            WatchComplication.SESSION.timeline(sessions(game = asked), morning, zone).map { it.start }
+        )
+        assertEquals(WatchComplication.START, WatchComplication.SESSION.at(sessions(game = asked), at("2026-12-12T10:00"), zone))
+    }
+
+    @Test
+    fun `nothing running offers a start, except where nothing can start`() {
+        assertEquals(WatchComplication.START, WatchComplication.SESSION.at(sessions(), morning, zone))
+        assertNull(WatchComplication.SESSION.at(sessions().copy(readOnly = true), morning, zone))
+        assertNull(WatchComplication.SESSION.at(sessions(focusOffered = false), morning, zone))
+        assertEquals(WatchComplication.START, WatchComplication.SESSION.at(sessions(focusOffered = false, nextGame = "Hades"), morning, zone))
+        assertNull(WatchComplication.SESSION.at(null, morning, zone))
+    }
+
+    @Test
+    fun `the session's sample is plain text, and a start asks the session complication again`() {
+        assertEquals(Shown("0:42", "Focus", "Focus until 11:24", "Focus, ends at 11:24"), WatchComplication.SESSION.preview())
+        assertTrue(WatchComplication.SESSION in WatchComplication.changed(sessions(), sessions(focus = focus), morning, zone))
+        assertTrue(WatchComplication.SESSION !in WatchComplication.changed(sessions(focus = focus), sessions(focus = focus), morning, zone))
     }
 }

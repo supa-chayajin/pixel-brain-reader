@@ -23,6 +23,13 @@ Watch's Active face. Voice from the watch is dropped (Q60), and with it the Capt
   (Activities, People, Places) and most used first, so a check-in logged on the watch no longer needs
   its tags added on the phone afterwards. Up to 60 tags travel; a tag over 64 characters stays on the
   phone. A 14.0 watch keeps its six.
+- **The running session on the watch** (WO3c, Q23): a Focus or game session running on the phone
+  shows on the watch as an ongoing activity, its icon on the face and its timer in the notification
+  list ("Focus · 28:43" counting down, the game counting up), until Focus ends or "Still playing?"
+  goes unanswered; a tap opens the watch app. It needs the watch app's notification permission.
+- **The Session complication** (Q80), for faces other than Orbit: the running session's timer
+  ("0:42", Focus first when both run), which the face moves on by itself, else a Start shortcut that
+  opens the watch app.
 
 ### Changed
 

@@ -40,6 +40,7 @@ class ComplicationUpdates(private val context: Context) {
         WatchComplication.HABITS -> HabitsComplicationService::class.java
         WatchComplication.VITALS -> VitalsComplicationService::class.java
         WatchComplication.MEETING -> MeetingComplicationService::class.java
+        WatchComplication.SESSION -> SessionComplicationService::class.java
     }
 
     private companion object {

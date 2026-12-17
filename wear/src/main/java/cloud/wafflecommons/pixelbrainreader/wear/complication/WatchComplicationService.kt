@@ -71,3 +71,8 @@ class VitalsComplicationService : WatchComplicationService() {
 class MeetingComplicationService : WatchComplicationService() {
     override val complication = WatchComplication.MEETING
 }
+
+/** The running session's timer, else a Start shortcut (14.1, WO3c; Q51, Q80): for faces other than Orbit. */
+class SessionComplicationService : WatchComplicationService() {
+    override val complication = WatchComplication.SESSION
+}

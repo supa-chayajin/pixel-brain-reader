@@ -20,15 +20,23 @@ import java.util.Locale
 /**
  * What a complication shows at a moment (v14, WO4): its short [text] (a count, a face, a time), its
  * short [title] when it has one, its [longText] for a wide slot, what TalkBack reads, and the ring's
- * [progress] when it draws one.
+ * [progress] when it draws one. A [timer] (14.1) stands for the short text: a time the face moves on
+ * by itself.
  */
 data class Shown(
     val text: String,
     val title: String?,
     val longText: String,
     val description: String,
-    val progress: Progress? = null
+    val progress: Progress? = null,
+    val timer: Timer? = null
 )
+
+/**
+ * A time the watch face counts on by itself (14.1, WO3c), down to the minute: down to [reference]
+ * when [countDown] (Focus's end), else up from it (a game's start).
+ */
+data class Timer(val reference: Instant, val countDown: Boolean)
 
 /**
  * A ring's [value] toward its [max] (from 0; [max] is never 0). [value] may pass [max] (a long night):
@@ -40,7 +48,7 @@ data class Progress(val value: Int, val max: Int)
 data class Stretch(val start: Instant, val shown: Shown?)
 
 /**
- * The watch's complications (v14, WO4; RFC-010 §3, without the session's timer, Q36), each a pure
+ * The watch's complications (v14, WO4; RFC-010 §3; the session's timer since 14.1, WO3c), each a pure
  * rule over the phone's last state and the watch's own clock and zone: what it shows at a moment
  * ([at]), and the moments after now when that changes with no new state ([changesAfter]: the watch's
  * midnight, a meeting's start, the end of the mode the phone knew). The data sources send it as a
@@ -159,6 +167,51 @@ enum class WatchComplication {
             val until = state?.mode?.until?.let(Instant::ofEpochMilli)
             return starts + listOfNotNull(until)
         }
+    },
+
+    /**
+     * The running session (14.1, WO3c; Orbit shows none, Q72, so it serves other faces, Q80): Focus
+     * counting down to its end, else the game counting up from its start, "0:42", which the face moves
+     * on by itself ([Shown.timer]); Focus first when both run, as it ends by itself. Not tied to the
+     * day: a session crosses midnight. Focus shows until its end, a game until the phone's "Still
+     * playing?" goes unanswered ([cloud.wafflecommons.pixelbrainreader.bridge.WatchGame.answerBy]).
+     * Nothing running: a Start shortcut (Q51), whose tap opens the app's Session page; none on a
+     * read-only phone, which refuses a start, or when the mode offers nothing to start.
+     */
+    SESSION {
+        override fun at(state: WatchState?, moment: Instant, zone: ZoneId): Shown? {
+            val sessions = state?.sessions ?: return null
+            val now = moment.toEpochMilli()
+            sessions.focus?.takeIf { now < it.endsAt }?.let { focus ->
+                val end = TIME.format(Instant.ofEpochMilli(focus.endsAt).atZone(zone))
+                return Shown(
+                    text = "",
+                    title = "Focus",
+                    longText = "Focus until $end",
+                    description = "Focus, ends at $end",
+                    timer = Timer(Instant.ofEpochMilli(focus.endsAt), countDown = true)
+                )
+            }
+            sessions.game?.takeIf { game -> game.answerBy?.let { now < it } ?: true }?.let { game ->
+                val since = TIME.format(Instant.ofEpochMilli(game.startedAt).atZone(zone))
+                val title = game.title.takeIf { it.isNotBlank() }
+                return Shown(
+                    text = "",
+                    title = title?.let { BridgeText.line(it, SHORT_TITLE) } ?: "Game",
+                    longText = (title?.let { BridgeText.line(it, LONG_TITLE) } ?: "Game") + " since $since",
+                    description = "Playing ${title ?: "a game"} since $since",
+                    timer = Timer(Instant.ofEpochMilli(game.startedAt), countDown = false)
+                )
+            }
+            if (state.readOnly || (!sessions.focusOffered && sessions.nextGame.isNullOrBlank())) return null
+            return START
+        }
+
+        override fun changesAfter(state: WatchState?, now: Instant, zone: ZoneId): List<Instant> =
+            listOfNotNull(state?.sessions?.focus?.endsAt, state?.sessions?.game?.answerBy).map(Instant::ofEpochMilli)
+
+        /** Focus with 42 minutes left, as a plain text: a timer would count from the picker's own clock. */
+        override fun preview(): Shown = Shown(text = "0:42", title = "Focus", longText = "Focus until 11:24", description = "Focus, ends at 11:24")
     };
 
     /** What it shows at [moment] from the phone's last [state] (null before any); null: nothing. */
@@ -182,7 +235,7 @@ enum class WatchComplication {
     }
 
     /** A sample for the watch face picker, from a made-up day: never the owner's data. */
-    fun preview(): Shown? = at(PREVIEW_STATE, PREVIEW_MOMENT, ZoneOffset.UTC)
+    open fun preview(): Shown? = at(PREVIEW_STATE, PREVIEW_MOMENT, ZoneOffset.UTC)
 
     companion object {
         /** Sleep's ring: 8 hours. */
@@ -196,6 +249,9 @@ enum class WatchComplication {
 
         /** Before the day's first check-in: an invitation, never a mood. */
         val FIRST_CHECK_IN = Shown(text = "+", title = "Mood", longText = "No check-in yet today", description = "No check-in yet today")
+
+        /** Nothing running (14.1, Q51): the session's icon and "Start"; the tap opens the app's Session page. */
+        val START = Shown(text = "Start", title = null, longText = "Start a session", description = "Start a session")
 
         private val TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
 

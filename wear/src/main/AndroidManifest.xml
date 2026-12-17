@@ -4,6 +4,10 @@
 
     <uses-feature android:name="android.hardware.type.watch" />
 
+    <!-- The running session's notification (14.1, WO3c; the owner's Q24, the only one of its four
+         approved permissions the watch app declares): asked when the app first opens (WO5). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <application
         android:name=".WearApp"
         android:allowBackup="false"
@@ -171,6 +175,31 @@
                 android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS"
                 android:value="0" />
         </service>
+
+        <!-- The running session's timer, else a Start shortcut (14.1, WO3c): for faces other than
+             Orbit (Q80). -->
+        <service
+            android:name=".complication.SessionComplicationService"
+            android:exported="true"
+            android:icon="@drawable/ic_complication_session"
+            android:label="@string/complication_session_label"
+            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+            <intent-filter>
+                <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
+            </intent-filter>
+            <meta-data
+                android:name="android.support.wearable.complications.SUPPORTED_TYPES"
+                android:value="SHORT_TEXT" />
+            <meta-data
+                android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS"
+                android:value="0" />
+        </service>
+
+        <!-- The running session's buttons, Stop and Keep playing (14.1, WO3c): only this app's own
+             notification reaches it. -->
+        <receiver
+            android:name=".session.SessionActionReceiver"
+            android:exported="false" />
 
         <!-- The watch's clock or zone changed: the complications and the tile count the day afresh.
              Not exported: Android still delivers both of its own broadcasts to it. -->

@@ -8,4 +8,9 @@
     <string name="complication_habits_label">Habits</string>
     <string name="complication_vitals_label">Sleep</string>
     <string name="complication_meeting_label">Next meeting</string>
+    <string name="complication_session_label">Session</string>
+    <string name="session_channel_name">Session</string>
+    <string name="session_channel_description">A Focus or game session running on the phone, with its timer.</string>
+    <string name="session_stop">Stop</string>
+    <string name="session_keep_playing">Keep playing</string>
 </resources>

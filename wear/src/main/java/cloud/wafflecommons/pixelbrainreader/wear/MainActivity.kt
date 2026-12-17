@@ -48,5 +48,18 @@ class MainActivity : ComponentActivity() {
             val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK)
             return PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         }
+
+        /** The session's tap (14.1, WO3c): marks the intent for the app's Session page, which WO5 opens. */
+        const val ACTION_SESSION = "cloud.wafflecommons.pixelbrainreader.wear.action.SESSION"
+
+        /**
+         * The session's tap (14.1, WO3c): the Session complication, its Start, and the running
+         * session's notification. This app, whose Session page (WO5) answers [ACTION_SESSION]; its own
+         * request code and action keep it apart from [checkInIntent].
+         */
+        fun sessionIntent(context: Context): PendingIntent {
+            val intent = Intent(context, MainActivity::class.java).setAction(ACTION_SESSION).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            return PendingIntent.getActivity(context, 1, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        }
     }
 }
