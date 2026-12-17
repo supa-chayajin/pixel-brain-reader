@@ -1,5 +1,6 @@
 package cloud.wafflecommons.pixelbrainreader.data.wear
 
+import cloud.wafflecommons.pixelbrainreader.data.games.GameSessionGuard
 import android.util.Log
 import cloud.wafflecommons.pixelbrainreader.bridge.AckStatus
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchAction
@@ -26,6 +27,7 @@ import cloud.wafflecommons.pixelbrainreader.domain.gamification.GrantXpUseCase
 import cloud.wafflecommons.pixelbrainreader.domain.gamification.XpActionType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.Instant
@@ -223,7 +225,13 @@ class WatchActionRouter @Inject constructor(
      * this mode (13.7, OH), while a session runs, or when it would already be over.
      */
     private suspend fun startFocus(minutes: Int, at: Long, now: Long): Outcome {
-        val running = focus.current()
+        var running = focus.current()
+        // 14.1 review: a session over by time, whose last step hasn't run yet, ends first as that step
+        // would (its XP and "Focus done"); the watch shows Start as soon as the end has passed.
+        if (running != null && running.isOver(at) && !(running.startMillis == at && running.minutes == minutes)) {
+            focus.step(now)
+            running = focus.current()
+        }
         // Its own session, sent again (the answer, or the ledger's line, lost): applied as the first time.
         if (running != null && running.startMillis == at && running.minutes == minutes) {
             return Outcome(AckStatus.APPLIED, startRef(at))
@@ -235,6 +243,13 @@ class WatchActionRouter @Inject constructor(
         // Started in the past: the bar and its next step follow the phone's clock at once.
         if (now - at >= MINUTE_MS) focus.step(now)
         return Outcome(AckStatus.APPLIED, startRef(session.startMillis))
+    }
+
+    /** The session started at [startMillis] was asked "Still playing?" and its answer was overdue at [at]. */
+    private suspend fun overdue(startMillis: Long, at: Long): Boolean {
+        val check = games.runningCheck.firstOrNull() ?: return false
+        val askedAt = check.askedAt ?: return false
+        return check.sessionStart == startMillis && at >= askedAt + GameSessionGuard.ANSWER_MS
     }
 
     private suspend fun stopFocus(action: WatchAction.StopFocus): AckStatus {
@@ -252,7 +267,13 @@ class WatchActionRouter @Inject constructor(
      * the stop queued behind it names it ([GAME_START_MAX_AGE_MS] at most).
      */
     private suspend fun startGame(pageKey: String?, at: Long, now: Long, zone: ZoneId): Outcome {
-        val running = games.current()
+        var running = games.current()
+        // 14.1 review: a "Still playing?" left unanswered past its time ends the session first, as the
+        // check would (at the time the answer was due); the watch offers Play again from that moment.
+        if (running != null && running.startMillis != at && overdue(running.startMillis, at)) {
+            games.check(now, zone)
+            running = games.current()
+        }
         // Its own session, sent again (the answer, or the ledger's line, lost): applied as the first time.
         if (running != null) {
             return if (running.startMillis == at) Outcome(AckStatus.APPLIED, startRef(at)) else Outcome(AckStatus.REJECTED)

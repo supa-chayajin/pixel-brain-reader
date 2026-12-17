@@ -1,5 +1,8 @@
 package cloud.wafflecommons.pixelbrainreader.data.wear
 
+import io.mockk.coVerifyOrder
+import cloud.wafflecommons.pixelbrainreader.data.games.GameSessionGuard
+import cloud.wafflecommons.pixelbrainreader.data.games.SessionCheck
 import cloud.wafflecommons.pixelbrainreader.bridge.AckStatus
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchAction
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchModeKeys
@@ -386,6 +389,40 @@ class WatchActionRouterTest {
         assertEquals(AckStatus.REJECTED, handle(WatchAction.StartFocus("a4", now, 25)))
 
         coVerify(exactly = 1) { focus.start(any(), any()) }
+    }
+
+    @Test
+    fun `a session over by time ends first, as its last step would, and the watch's start goes through`() = runTest {
+        // 14.1 review: the 25 minutes are over, the worker's last step hasn't run yet.
+        coEvery { focus.current() } returns FocusSession(now - 30 * minute, 25) andThen null
+
+        assertEquals(AckStatus.APPLIED, handle(WatchAction.StartFocus("a1", now, 25)))
+        coVerifyOrder {
+            focus.step(now)
+            focus.start(25, now)
+        }
+    }
+
+    @Test
+    fun `a game whose Still playing went unanswered ends first, and the watch's start goes through`() = runTest {
+        val page = mockk<GamePage>()
+        coEvery { games.defaultPage(any()) } returns page
+        coEvery { games.start(page, any(), any(), any(), any(), any()) } returns GameNightOutcome.NONE
+        val started = now - 4 * 60 * minute
+        every { games.runningCheck } returns flowOf(SessionCheck(started, nextAskAt = now, askedAt = now - GameSessionGuard.ANSWER_MS - minute))
+        coEvery { games.current() } returns RunningGame(started, "Games/A/A.md") andThen null andThen RunningGame(now, "Games/A/A.md")
+
+        assertEquals(AckStatus.APPLIED, handle(WatchAction.StartGame("g1", now)))
+        coVerifyOrder {
+            games.check(now, any())
+            games.start(page, now = now, zone = any(), onlyWhenIdle = true, exactStart = now)
+        }
+
+        // Asked but not overdue: still running, refused, and nothing ended.
+        every { games.runningCheck } returns flowOf(SessionCheck(started, nextAskAt = now, askedAt = now - minute))
+        coEvery { games.current() } returns RunningGame(started, "Games/A/A.md")
+        assertEquals(AckStatus.REJECTED, handle(WatchAction.StartGame("g2", now)))
+        coVerify(exactly = 1) { games.check(any(), any()) }
     }
 
     @Test

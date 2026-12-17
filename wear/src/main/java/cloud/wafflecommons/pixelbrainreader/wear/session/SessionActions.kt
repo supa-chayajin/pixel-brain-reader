@@ -14,6 +14,20 @@ object SessionActions {
     const val KEEP_PLAYING = "cloud.wafflecommons.pixelbrainreader.wear.action.KEEP_PLAYING"
 
     /** The action a button sends, tapped at [at]; null for a button this version doesn't know or no start. */
+    /**
+     * True when [action] is already waiting in [pending] (14.1 review): a second tap on Stop while the
+     * first waits for the phone, or the same tap delivered twice; the phone would refuse the second, and
+     * the tiles would say so for an hour. A Keep playing behind a stop of its session waits too.
+     */
+    fun alreadyWaiting(action: WatchAction, pending: List<WatchAction>): Boolean = when (action) {
+        is WatchAction.StopFocus -> pending.any { it is WatchAction.StopFocus && it.startedAt == action.startedAt }
+        is WatchAction.StopGame -> pending.any { it is WatchAction.StopGame && it.startedAt == action.startedAt }
+        is WatchAction.KeepPlaying -> pending.any {
+            (it is WatchAction.KeepPlaying && it.startedAt == action.startedAt) || (it is WatchAction.StopGame && it.startedAt == action.startedAt)
+        }
+        else -> false
+    }
+
     fun of(button: String?, startedAt: Long, id: String, at: Long): WatchAction? {
         if (startedAt <= 0L) return null
         return when (button) {

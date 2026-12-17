@@ -3,7 +3,7 @@ package cloud.wafflecommons.pixelbrainreader.wear
 import android.app.Application
 import android.os.SystemClock
 import android.util.Log
-import cloud.wafflecommons.pixelbrainreader.bridge.WatchAction
+import cloud.wafflecommons.pixelbrainreader.wear.bridge.OutboxState
 import cloud.wafflecommons.pixelbrainreader.wear.bridge.OutboxStore
 import cloud.wafflecommons.pixelbrainreader.wear.bridge.PhoneLink
 import cloud.wafflecommons.pixelbrainreader.wear.bridge.PlayPhoneTransport
@@ -104,10 +104,14 @@ class WearGraph(private val app: Application) {
     }
 
     /** What waits in the outbox, read once and then at each change (14.1, WO5: the app's pages mark it). */
-    fun pendingActions(): Flow<List<WatchAction>> = flow {
-        emit(outbox.read().pending)
-        emitAll(outbox.changes.filterNotNull().map { it.pending })
+    /** The outbox, then each change: what waits and the answers kept (14.1 review: the pages' last line too). */
+    fun outboxStates(): Flow<OutboxState> = flow {
+        emit(outbox.read())
+        emitAll(outbox.changes.filterNotNull())
     }.distinctUntilChanged()
+
+    /** The outbox as it is now. */
+    suspend fun outboxNow(): OutboxState = outbox.read()
 
     private fun tilesMayChange() {
         scope.launch { tiles.refresh(::tileInputs) }

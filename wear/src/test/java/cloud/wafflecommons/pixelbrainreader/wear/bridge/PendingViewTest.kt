@@ -96,6 +96,16 @@ class PendingViewTest {
     }
 
     @Test
+    fun `a start over a session already over by time runs from its tap`() {
+        val focusOver = state.copy(sessions = state.sessions.copy(focus = WatchFocus(at - 26 * 60_000L, 25)))
+        assertEquals(WatchFocus(at, 25), PendingView.of(focusOver, listOf(WatchAction.StartFocus("a", at, 25))).state.sessions.focus)
+
+        val unanswered = WatchGame(at - 4 * 3_600_000L, "Hades", askedAt = at - 61 * 60_000L, answerBy = at - 60_000L)
+        val gameOver = state.copy(sessions = state.sessions.copy(game = unanswered))
+        assertEquals(WatchGame(at, "Hades"), PendingView.of(gameOver, listOf(WatchAction.StartGame("a", at))).state.sessions.game)
+    }
+
+    @Test
     fun `a start then its stop leaves nothing running, both waiting`() {
         val view = PendingView.of(state, listOf(WatchAction.StartFocus("a", at, 25), WatchAction.StopFocus("b", at + 1, startId = "a")))
 

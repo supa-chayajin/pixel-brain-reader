@@ -35,8 +35,8 @@ import java.util.UUID
  */
 class HomeViewModel(private val graph: WearGraph) : ViewModel() {
 
-    val inputs: StateFlow<TileUpdates.Inputs> = combine(graph.states.states, graph.pendingActions(), graph.link.reachable) { state, pending, reachable ->
-        TileUpdates.Inputs(state, pending, reachable)
+    val inputs: StateFlow<TileUpdates.Inputs> = combine(graph.states.states, graph.outboxStates(), graph.link.reachable) { state, box, reachable ->
+        TileUpdates.Inputs(state, box.pending, reachable, box.settled)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), TileUpdates.Inputs(graph.states.states.value, emptyList(), graph.link.reachable.value))
 
     private val notKept = MutableStateFlow(false)

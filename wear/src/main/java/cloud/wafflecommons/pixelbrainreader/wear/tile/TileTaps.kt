@@ -2,6 +2,7 @@ package cloud.wafflecommons.pixelbrainreader.wear.tile
 
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchAction
 import cloud.wafflecommons.pixelbrainreader.wear.bridge.PendingView
+import cloud.wafflecommons.pixelbrainreader.wear.bridge.isOver
 
 /** A tap a tile offers in place (14.1, WO3b): each one of 14.0's kinds, named by what the tile showed. */
 sealed interface Tap {
@@ -65,7 +66,8 @@ object TileTaps {
 
     /**
      * The action [tap] sends, as [id] tapped [at], when it still applies to [view] (the task still open,
-     * the mode still the one shown, no session running, the session shown still running): null
+     * the mode still the one shown, no session running or the last one over by time as the looks show
+     * it, the session shown still running): null
      * otherwise, so a tap answered twice never acts twice. A stop or a keep names a start still in
      * [pending] by its id, which the outbox sends only after it; else the start the tile showed.
      */
@@ -77,8 +79,8 @@ object TileTaps {
             is Tap.TickTask -> state.tasks.items.firstOrNull { it.id == tap.taskId && !it.done }
                 ?.let { WatchAction.ToggleTask(id, at, taskId = it.id, done = true) }
             is Tap.CycleMode -> if (state.mode.current == tap.from) WatchAction.CycleMode(id, at, from = tap.from) else null
-            is Tap.StartFocus -> if (sessions.focus == null && sessions.focusOffered) WatchAction.StartFocus(id, at, tap.minutes) else null
-            is Tap.PlayAgain -> if (sessions.game == null && !sessions.nextGame.isNullOrBlank()) {
+            is Tap.StartFocus -> if (sessions.focus?.isOver(at) != false && sessions.focusOffered) WatchAction.StartFocus(id, at, tap.minutes) else null
+            is Tap.PlayAgain -> if (sessions.game?.isOver(at) != false && !sessions.nextGame.isNullOrBlank()) {
                 WatchAction.StartGame(id, at, page = tap.gameKey.takeIf { it.isNotBlank() })
             } else {
                 null

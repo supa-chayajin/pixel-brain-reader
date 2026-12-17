@@ -59,6 +59,20 @@ class TileTapsTest {
     }
 
     @Test
+    fun `a start acts once the session shown is over by time, as the looks show Start then`() {
+        // 14.1 review: a Focus past its end, a game past an unanswered "Still playing?", before the phone's next state.
+        val focusOver = TileFixtures.state(sessions = TileFixtures.sessions.copy(focus = WatchFocus(at - 26 * 60_000L, 25)))
+        assertEquals(WatchAction.StartFocus("id", at, 25), action(Tap.StartFocus(25), focusOver))
+
+        val unanswered = WatchGame(at - 4 * 3_600_000L, "Hades", askedAt = at - 61 * 60_000L, answerBy = at - 60_000L)
+        val gameOver = TileFixtures.state(sessions = TileFixtures.sessions.copy(game = unanswered))
+        assertEquals(WatchAction.StartGame("id", at, page = "k1"), action(Tap.PlayAgain("k1"), gameOver))
+
+        val stillAsking = unanswered.copy(answerBy = at + 60_000L)
+        assertNull(action(Tap.PlayAgain("k1"), TileFixtures.state(sessions = TileFixtures.sessions.copy(game = stillAsking))))
+    }
+
+    @Test
     fun `Play again sends the game's key, none when the phone sent none, nothing while a game runs`() {
         assertEquals(WatchAction.StartGame("id", at, page = "k1"), action(Tap.PlayAgain("k1"), TileFixtures.state()))
         assertEquals(WatchAction.StartGame("id", at, page = null), action(Tap.PlayAgain(""), TileFixtures.state()))

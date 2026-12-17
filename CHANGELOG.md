@@ -96,6 +96,11 @@ Watch's Active face. Voice from the watch is dropped (Q60), and with it the Capt
   file of that date doesn't count: only a note of the owner's own). The copies written on
   15 December can be deleted once 14.1 is installed. The burn's nightly sync stays, written down as
   settled decision #6's one exception (Q69).
+- **The watch, found in 14.1's review:** a Start tapped once a Focus or a game is over by time (its end
+  passed, a "Still playing?" left unanswered) acts at once, as the Start shown then says, and the phone
+  ends the old session first, as its own step would; the app's pages show "Not done on the phone: …" as
+  the tiles do; a second Stop on the session's notification, while the first waits for the phone, is
+  not sent again (the phone refused it, and every tile said so for an hour).
 - **A measurable habit ticked from the Habits widget earns its full XP**: 30 at its target, as on the
   Habits screen, instead of the partial day's 10.
 

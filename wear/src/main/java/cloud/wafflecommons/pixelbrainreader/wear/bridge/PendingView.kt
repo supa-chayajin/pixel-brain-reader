@@ -59,7 +59,7 @@ data class PendingView(val state: WatchState, val waiting: Waiting) {
                         waiting = waiting.copy(mode = true)
                     }
                     is WatchAction.StartFocus -> {
-                        if (view.sessions.focus == null) {
+                        if (view.sessions.focus?.isOver(action.at) != false) {
                             view = view.copy(sessions = view.sessions.copy(focus = WatchFocus(action.at, action.minutes)))
                         }
                         waiting = waiting.copy(focus = true)
@@ -69,7 +69,7 @@ data class PendingView(val state: WatchState, val waiting: Waiting) {
                         waiting = waiting.copy(focus = true)
                     }
                     is WatchAction.StartGame -> {
-                        if (view.sessions.game == null) {
+                        if (view.sessions.game?.isOver(action.at) != false) {
                             val game = WatchGame(startedAt = action.at, title = view.sessions.nextGame.orEmpty())
                             view = view.copy(sessions = view.sessions.copy(game = game))
                         }
@@ -118,3 +118,12 @@ data class PendingView(val state: WatchState, val waiting: Waiting) {
         }
     }
 }
+
+/**
+ * A Focus over by time at [at] (14.1 review): the looks show Start once its end has passed, before the
+ * phone's next state says so, so a Start tapped then must act.
+ */
+internal fun WatchFocus.isOver(at: Long): Boolean = at >= endsAt
+
+/** A game over by time at [at]: a "Still playing?" left unanswered ends it when the answer was due (the phone's rule). */
+internal fun WatchGame.isOver(at: Long): Boolean = answerBy?.let { at >= it } == true
