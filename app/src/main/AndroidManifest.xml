@@ -137,12 +137,6 @@
             android:name=".data.wear.WatchPromptReceiver"
             android:exported="false" />
 
-        <!-- The watch mood card (13.7): its faces, tags, Save, Skip and dismissal, on the phone and
-             bridged from the watch. Only the card's own explicit PendingIntents reach it. -->
-        <receiver
-            android:name=".data.notifications.WatchMoodCardReceiver"
-            android:exported="false" />
-
         <!-- ============================ Home-screen widget suite ============================ -->
 
         <!-- Companion (Pixel Dashboard): hero + XP + rings + vitality -->

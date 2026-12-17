@@ -1,19 +1,15 @@
 package cloud.wafflecommons.pixelbrainreader.ui.settings
 
-import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cloud.wafflecommons.pixelbrainreader.data.meetings.MeetingReminderScheduler
 import cloud.wafflecommons.pixelbrainreader.data.modes.ContextMode
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModeAppearance
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
-import cloud.wafflecommons.pixelbrainreader.data.mood.WatchMoodCard
-import cloud.wafflecommons.pixelbrainreader.data.mood.WatchMoodCardController
 import cloud.wafflecommons.pixelbrainreader.data.notifications.NotificationModes
 import cloud.wafflecommons.pixelbrainreader.data.notifications.ReminderScheduler
 import cloud.wafflecommons.pixelbrainreader.data.repository.UserPreferencesRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -26,7 +22,6 @@ import javax.inject.Inject
 class RemindersViewModel @Inject constructor(
     private val userPrefs: UserPreferencesRepository,
     private val reminderScheduler: ReminderScheduler,
-    private val watchMoodCard: WatchMoodCardController,
     private val meetingReminderScheduler: MeetingReminderScheduler,
     modesRepository: ModesRepository
 ) : ViewModel() {
@@ -62,42 +57,6 @@ class RemindersViewModel @Inject constructor(
     fun setShownIn(key: String, shown: Set<ContextMode>) {
         viewModelScope.launch {
             userPrefs.setNotificationShownIn(key, shown)
-            if (key == NotificationModes.WATCH_MOOD) cardFollows()
-        }
-    }
-
-    /** The watch mood card (13.7): off until switched on, shown from a morning time to an evening time. */
-    val watchMoodEnabled: StateFlow<Boolean> =
-        userPrefs.watchMoodCardEnabled.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
-    val watchMoodMorning: StateFlow<String> =
-        userPrefs.watchMoodCardMorning.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), WatchMoodCard.DEFAULT_MORNING)
-    val watchMoodEvening: StateFlow<String> =
-        userPrefs.watchMoodCardEvening.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), WatchMoodCard.DEFAULT_EVENING)
-
-    fun setWatchMoodEnabled(enabled: Boolean) = updateWatchMood { userPrefs.setWatchMoodCardEnabled(enabled) }
-    fun setWatchMoodMorning(hhmm: String) = updateWatchMood { userPrefs.setWatchMoodCardMorning(hhmm) }
-    fun setWatchMoodEvening(hhmm: String) = updateWatchMood { userPrefs.setWatchMoodCardEvening(hhmm) }
-
-    /** Persist, reschedule the card's two times, then the card follows at once. */
-    private fun updateWatchMood(block: suspend () -> Unit) {
-        viewModelScope.launch {
-            block()
-            reminderScheduler.reschedule(force = true)
-            cardFollows()
-        }
-    }
-
-    /**
-     * The card follows a settings change. A face waiting is logged when the card goes; a failure
-     * there (the day's mood file unreadable) is logged here, never the crash screen (13.7 review).
-     */
-    private suspend fun cardFollows() {
-        try {
-            watchMoodCard.onSettingsChanged()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w("RemindersViewModel", "Watch mood card didn't follow the settings: ${e.javaClass.simpleName}")
         }
     }
 

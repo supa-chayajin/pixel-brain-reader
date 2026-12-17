@@ -40,7 +40,6 @@ object NotificationHelper {
     const val CHANNEL_CHECKIN_NEXT = "evening_checkin_next"
     const val CHANNEL_REVIEWS = "reviews"
     const val CHANNEL_ONE_ON_ONE = "one_on_one"
-    const val CHANNEL_WATCH_MOOD = "watch_mood"
 
     // Groups both reminder channels under one "Reminders" category in system settings.
     private const val GROUP_REMINDERS = "reminders"
@@ -142,16 +141,6 @@ object NotificationHelper {
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
                 description = "When the weekly review or a monthly report is written. Quiet."
-                group = GROUP_REMINDERS
-            }
-        )
-        nm.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_WATCH_MOOD,
-                "Watch mood card",
-                NotificationManager.IMPORTANCE_DEFAULT
-            ).apply {
-                description = "Your mood in one tap on your phone and your watch, during the day. It alerts once in the morning."
                 group = GROUP_REMINDERS
             }
         )

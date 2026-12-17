@@ -168,7 +168,6 @@ object SettingsAnchors {
     const val BLOCKS_SHOWS_IN = "blocks_shows_in"
     const val FOCUS_SHOWS_IN = "focus_shows_in"
     const val CHECK_IN = "check_in"
-    const val WATCH_MOOD = "watch_mood"
     const val VAULT_REMINDER = "vault_reminder"
     const val MEETING_PREP = "meeting_prep"
     const val ONE_ON_ONE = "one_on_one"

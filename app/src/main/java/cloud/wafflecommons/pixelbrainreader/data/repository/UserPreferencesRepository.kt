@@ -13,7 +13,6 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import cloud.wafflecommons.pixelbrainreader.data.modes.ContextMode
-import cloud.wafflecommons.pixelbrainreader.data.mood.WatchMoodCard
 import cloud.wafflecommons.pixelbrainreader.data.notifications.NotificationModes
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
@@ -429,6 +428,16 @@ class UserPreferencesRepository @Inject constructor(
         }
     }
 
+    /** A retired notification's Shows in choice forgotten (14.1: 13.7's watch card); nothing written when none is kept. */
+    suspend fun forgetNotificationShownIn(key: String) {
+        context.dataStore.edit { preferences ->
+            val stored = NotificationModes.decode(preferences[KEY_NOTIFICATION_MODES])
+            if (key !in stored) return@edit
+            val next = stored - key
+            if (next.isEmpty()) preferences.remove(KEY_NOTIFICATION_MODES) else preferences[KEY_NOTIFICATION_MODES] = NotificationModes.encode(next)
+        }
+    }
+
     /** For a poster, at post time: whether the notification [key] shows in [mode]; a mode not known (null) shows it. */
     suspend fun notificationShows(key: String, mode: ContextMode?): Boolean =
         mode == null || NotificationModes.shows(notificationModes.first(), key, mode)
@@ -515,34 +524,23 @@ class UserPreferencesRepository @Inject constructor(
         context.dataStore.edit { it[KEY_CHECKIN_TIME] = hhmm }
     }
 
-    // --- The watch mood card (13.7, WC): the faces on the phone and the watch during the day ---
-    private val KEY_WATCH_MOOD_ENABLED = booleanPreferencesKey("watch_mood_card_enabled")
-    private val KEY_WATCH_MOOD_MORNING = stringPreferencesKey("watch_mood_card_morning")
-    private val KEY_WATCH_MOOD_EVENING = stringPreferencesKey("watch_mood_card_evening")
-    private val KEY_WATCH_MOOD_STATE = stringPreferencesKey("watch_mood_card_state")
+    // --- 13.7's watch mood card, retired in 14.1 (Q8): only what its clean-up reads, then forgets ---
+    private val retiredWatchCardKeys = listOf(
+        booleanPreferencesKey("watch_mood_card_enabled"),
+        stringPreferencesKey("watch_mood_card_morning"),
+        stringPreferencesKey("watch_mood_card_evening"),
+        stringPreferencesKey("watch_mood_card_state")
+    )
+    private val KEY_RETIRED_WATCH_CARD_STATE = stringPreferencesKey("watch_mood_card_state")
 
-    /** Off until the owner turns it on (A6). */
-    val watchMoodCardEnabled: Flow<Boolean> = setting { it[KEY_WATCH_MOOD_ENABLED] ?: false }
-    val watchMoodCardMorning: Flow<String> = setting { it[KEY_WATCH_MOOD_MORNING] ?: WatchMoodCard.DEFAULT_MORNING }
-    val watchMoodCardEvening: Flow<String> = setting { it[KEY_WATCH_MOOD_EVENING] ?: WatchMoodCard.DEFAULT_EVENING }
+    /** Whether anything of the retired card is still kept ([cloud.wafflecommons.pixelbrainreader.data.mood.WatchCardRetirement]). */
+    suspend fun hasRetiredWatchCard(): Boolean = setting { preferences -> retiredWatchCardKeys.any { it in preferences } }.first()
 
-    /** The card's state on this phone ([WatchMoodCard.encode]); device-only, like every reminder. */
-    val watchMoodCardState: Flow<String?> = setting { it[KEY_WATCH_MOOD_STATE] }
+    /** The retired card's state as it kept it: a face may still wait there. */
+    suspend fun retiredWatchCardState(): String? = setting { it[KEY_RETIRED_WATCH_CARD_STATE] }.first()
 
-    suspend fun setWatchMoodCardEnabled(enabled: Boolean) {
-        context.dataStore.edit { it[KEY_WATCH_MOOD_ENABLED] = enabled }
-    }
-
-    suspend fun setWatchMoodCardMorning(hhmm: String) {
-        context.dataStore.edit { it[KEY_WATCH_MOOD_MORNING] = hhmm }
-    }
-
-    suspend fun setWatchMoodCardEvening(hhmm: String) {
-        context.dataStore.edit { it[KEY_WATCH_MOOD_EVENING] = hhmm }
-    }
-
-    suspend fun setWatchMoodCardState(encoded: String) {
-        context.dataStore.edit { it[KEY_WATCH_MOOD_STATE] = encoded }
+    suspend fun forgetRetiredWatchCard() {
+        context.dataStore.edit { preferences -> retiredWatchCardKeys.forEach { preferences.remove(it) } }
     }
 
     // --- The Mood widget's energy question (v14, MM4): the check-in it asks the energy of ---

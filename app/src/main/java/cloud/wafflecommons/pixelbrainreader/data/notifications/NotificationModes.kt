@@ -24,9 +24,13 @@ object NotificationModes {
     const val REVIEWS = "reviews"
     const val FOCUS_DONE = "focus_done"
     const val STILL_PLAYING = "still_playing"
-    const val WATCH_MOOD = "watch_mood"
+    val KEYS: List<String> = listOf(CHECK_IN, VAULT_REMINDER, CHORES, REVIEWS, FOCUS_DONE, STILL_PLAYING)
 
-    val KEYS: List<String> = listOf(CHECK_IN, VAULT_REMINDER, CHORES, REVIEWS, FOCUS_DONE, STILL_PLAYING, WATCH_MOOD)
+    /**
+     * 13.7's watch mood card's key, retired with the card in 14.1 (Q8): its stored choice is forgotten
+     * once (`WatchCardRetirement`) and the name is never given to another notification.
+     */
+    const val RETIRED_WATCH_MOOD = "watch_mood"
 
     private val json = Json { ignoreUnknownKeys = true }
 

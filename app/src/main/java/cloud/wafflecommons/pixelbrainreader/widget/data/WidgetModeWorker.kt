@@ -8,7 +8,6 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.WorkerParameters
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
-import cloud.wafflecommons.pixelbrainreader.data.mood.WatchMoodCardController
 import cloud.wafflecommons.pixelbrainreader.data.wear.WatchStatePublisher
 import cloud.wafflecommons.pixelbrainreader.widget.ui.WidgetUpdateManager
 import dagger.assisted.Assisted
@@ -28,7 +27,6 @@ class WidgetModeWorker @AssistedInject constructor(
     @Assisted workerParams: WorkerParameters,
     private val modesRepository: ModesRepository,
     private val widgetUpdateManager: WidgetUpdateManager,
-    private val watchMoodCard: WatchMoodCardController,
     private val watchState: WatchStatePublisher
 ) : CoroutineWorker(appContext, workerParams) {
 
@@ -40,13 +38,6 @@ class WidgetModeWorker @AssistedInject constructor(
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "Widgets not re-rendered at the mode change: ${e.javaClass.simpleName}")
-        }
-        try {
-            watchMoodCard.onModeChanged()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w(TAG, "Watch mood card didn't follow the mode change: ${e.javaClass.simpleName}")
         }
         try {
             watchState.onModeChanged()

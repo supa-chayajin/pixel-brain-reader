@@ -11,7 +11,6 @@ import cloud.wafflecommons.pixelbrainreader.data.workers.ChoresHabitsReminderWor
 import cloud.wafflecommons.pixelbrainreader.data.workers.DailySchedule
 import cloud.wafflecommons.pixelbrainreader.data.workers.DailyWorkScheduler
 import cloud.wafflecommons.pixelbrainreader.data.workers.EveningCheckInWorker
-import cloud.wafflecommons.pixelbrainreader.data.workers.WatchMoodCardWorker
 import cloud.wafflecommons.pixelbrainreader.data.workers.VaultReminderWorker
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.first
@@ -66,22 +65,6 @@ class ReminderScheduler @Inject constructor(
             wm.cancelUniqueWork(CHECKIN_WORK)
         }
 
-        // Watch mood card (13.7) — the morning post and the evening removal, two daily works.
-        if (userPrefs.watchMoodCardEnabled.first()) {
-            val morning = DailySchedule.parseTime(userPrefs.watchMoodCardMorning.first())
-            val evening = DailySchedule.parseTime(userPrefs.watchMoodCardEvening.first())
-            if (force) {
-                wm.enqueueUniquePeriodicWork(WATCH_MOOD_MORNING_WORK, ExistingPeriodicWorkPolicy.UPDATE, watchMoodRequest(WatchMoodCardWorker.PHASE_MORNING, morning))
-                wm.enqueueUniquePeriodicWork(WATCH_MOOD_EVENING_WORK, ExistingPeriodicWorkPolicy.UPDATE, watchMoodRequest(WatchMoodCardWorker.PHASE_EVENING, evening))
-            } else {
-                DailyWorkScheduler.ensureScheduled(wm, WATCH_MOOD_MORNING_WORK, morning) { watchMoodRequest(WatchMoodCardWorker.PHASE_MORNING, morning) }
-                DailyWorkScheduler.ensureScheduled(wm, WATCH_MOOD_EVENING_WORK, evening) { watchMoodRequest(WatchMoodCardWorker.PHASE_EVENING, evening) }
-            }
-        } else {
-            wm.cancelUniqueWork(WATCH_MOOD_MORNING_WORK)
-            wm.cancelUniqueWork(WATCH_MOOD_EVENING_WORK)
-        }
-
         // Chores/habits — one daily work per configured window.
         if (userPrefs.choresReminderEnabled.first()) {
             // Only on a genuine change do we clear the tagged group, so a removed window's stale
@@ -123,20 +106,6 @@ class ReminderScheduler @Inject constructor(
         DailyWorkScheduler.repin(WorkManager.getInstance(context), CHECKIN_WORK) { checkInRequest(time) }
     }
 
-    /** Called by [WatchMoodCardWorker] after its morning or evening run: pins that run back to its time. */
-    suspend fun repinWatchMoodCard(morning: Boolean) {
-        if (!userPrefs.watchMoodCardEnabled.first()) return
-        val phase = if (morning) WatchMoodCardWorker.PHASE_MORNING else WatchMoodCardWorker.PHASE_EVENING
-        val time = DailySchedule.parseTime(if (morning) userPrefs.watchMoodCardMorning.first() else userPrefs.watchMoodCardEvening.first())
-        DailyWorkScheduler.repin(WorkManager.getInstance(context), if (morning) WATCH_MOOD_MORNING_WORK else WATCH_MOOD_EVENING_WORK) { watchMoodRequest(phase, time) }
-    }
-
-    private fun watchMoodRequest(phase: String, time: LocalTime): PeriodicWorkRequest =
-        PeriodicWorkRequestBuilder<WatchMoodCardWorker>(24, TimeUnit.HOURS)
-            .setNextScheduleTimeOverride(DailySchedule.nextOccurrenceMillis(time))
-            .setInputData(workDataOf(WatchMoodCardWorker.KEY_PHASE to phase))
-            .build()
-
     private fun checkInRequest(time: LocalTime): PeriodicWorkRequest =
         PeriodicWorkRequestBuilder<EveningCheckInWorker>(24, TimeUnit.HOURS)
             .setNextScheduleTimeOverride(DailySchedule.nextOccurrenceMillis(time))
@@ -159,8 +128,6 @@ class ReminderScheduler @Inject constructor(
     private companion object {
         const val VAULT_WORK = "VaultReminder"
         const val CHECKIN_WORK = "EveningCheckIn"
-        const val WATCH_MOOD_MORNING_WORK = "WatchMoodCardMorning"
-        const val WATCH_MOOD_EVENING_WORK = "WatchMoodCardEvening"
         const val CHORES_WORK_PREFIX = "ChoresHabitsReminder_"
         const val CHORES_TAG = "chores_habits_reminder"
     }

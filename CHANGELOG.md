@@ -77,6 +77,11 @@ Watch's Active face. Voice from the watch is dropped (Q60), and with it the Capt
   minutes and distance have no default: they are chosen in the face's editor.
 - **The sleep complication shows the time alone** (Q81): "7h12", without "Sleep"; the moon beside it
   says it, and TalkBack still reads "Slept 7 hours 12 minutes last night".
+- **13.7's watch mood card is retired** (Q8): the watch now asks the evening check-in itself, and the
+  Mood tile and complication log a mood at any time. Settings › Reminders loses the Watch mood card
+  and its times. At 14.1's first start, the card's daily jobs, its notification and its channel go; a
+  face still waiting on the card is logged with the tags picked, as the card would have at its end;
+  then its settings, Shows in included, are forgotten.
 
 ### Fixed
 

@@ -20,7 +20,6 @@ import androidx.compose.material.icons.rounded.Mood
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Timer
-import androidx.compose.material.icons.rounded.Watch
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -64,9 +63,6 @@ fun RemindersScreen(
     val choresWindows by viewModel.choresWindows.collectAsStateWithLifecycle()
     val checkInEnabled by viewModel.checkInEnabled.collectAsStateWithLifecycle()
     val checkInTime by viewModel.checkInTime.collectAsStateWithLifecycle()
-    val watchMoodEnabled by viewModel.watchMoodEnabled.collectAsStateWithLifecycle()
-    val watchMoodMorning by viewModel.watchMoodMorning.collectAsStateWithLifecycle()
-    val watchMoodEvening by viewModel.watchMoodEvening.collectAsStateWithLifecycle()
     val meetingPrepEnabled by viewModel.meetingPrepEnabled.collectAsStateWithLifecycle()
     val oneOnOneEnabled by viewModel.oneOnOneEnabled.collectAsStateWithLifecycle()
     val reviewNotificationsEnabled by viewModel.reviewNotificationsEnabled.collectAsStateWithLifecycle()
@@ -112,34 +108,6 @@ fun RemindersScreen(
                     }
                 }
                 row { showsInRow(NotificationModes.CHECK_IN) }
-            }
-        }
-
-        // --- Watch mood card (13.7) ---
-        SettingsGroup {
-            row {
-                SettingsSwitchRow(
-                    title = "Watch mood card",
-                    checked = watchMoodEnabled,
-                    onCheckedChange = viewModel::setWatchMoodEnabled,
-                    description = "The mood faces on your phone and your watch during the day. A face, then your most " +
-                        "used tags, then Save. It comes back quietly after each check-in.",
-                    icon = Icons.Rounded.Watch,
-                    anchor = SettingsAnchors.WATCH_MOOD
-                )
-            }
-            if (watchMoodEnabled) {
-                row {
-                    TimeRow(label = "Shown from", time = watchMoodMorning) {
-                        timePicker = watchMoodMorning to { hhmm -> viewModel.setWatchMoodMorning(hhmm) }
-                    }
-                }
-                row {
-                    TimeRow(label = "Taken away at", time = watchMoodEvening) {
-                        timePicker = watchMoodEvening to { hhmm -> viewModel.setWatchMoodEvening(hhmm) }
-                    }
-                }
-                row { showsInRow(NotificationModes.WATCH_MOOD) }
             }
         }
 
