@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Today tile's preview in the tile picker (14.1, WO3b): two counts with their rings, the next task, the mode on the edge button, as the tile draws them (Q32, Q86).
+     Drawn, not captured: no data in it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="192dp"
+    android:height="192dp"
+    android:viewportWidth="384"
+    android:viewportHeight="384">
+
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M192,0 A192,192 0 1,1 191.99,0 Z" />
+
+    <!-- The title. -->
+    <path
+        android:fillColor="#FFE6E1E5"
+        android:pathData="M170,64 L214,64 A8,8 0 0,1 214,80 L170,80 A8,8 0 0,1 170,64 Z" />
+
+    <!-- The two counts. -->
+    <path
+        android:fillColor="#FF36343B"
+        android:pathData="M102,96 L160,96 A26,26 0 0,1 186,122 L186,170 A26,26 0 0,1 160,196 L102,196 A26,26 0 0,1 76,170 L76,122 A26,26 0 0,1 102,96 Z M224,96 L282,96 A26,26 0 0,1 308,122 L308,170 A26,26 0 0,1 282,196 L224,196 A26,26 0 0,1 198,170 L198,122 A26,26 0 0,1 224,96 Z" />
+
+    <path
+        android:fillColor="#FF4A4458"
+        android:pathData="M131,112 A26,26 0 1,1 130.99,112 Z M131,118 A20,20 0 1,0 131.01,118 Z" />
+
+    <path
+        android:fillColor="#FFFFB4A8"
+        android:pathData="M131,112 A26,26 0 0,1 142.3,161.4 L139.7,156.0 A20,20 0 0,0 131,118 Z" />
+
+    <path
+        android:fillColor="#FF4A4458"
+        android:pathData="M253,112 A26,26 0 1,1 252.99,112 Z M253,118 A20,20 0 1,0 253.01,118 Z" />
+
+    <path
+        android:fillColor="#FFFFB4A8"
+        android:pathData="M253,112 A26,26 0 1,1 228.3,130.0 L234.0,131.8 A20,20 0 1,0 253,118 Z" />
+
+    <!-- The next task. -->
+    <path
+        android:fillColor="#FF5C3F3F"
+        android:pathData="M114,208 L270,208 A30,30 0 0,1 300,238 L300,238 A30,30 0 0,1 270,268 L114,268 A30,30 0 0,1 84,238 L84,238 A30,30 0 0,1 114,208 Z" />
+
+    <path
+        android:fillColor="#FFE6E1E5"
+        android:pathData="M142,232 L254,232 A6,6 0 0,1 260,238 L260,238 A6,6 0 0,1 254,244 L142,244 A6,6 0 0,1 136,238 L136,238 A6,6 0 0,1 142,232 Z" />
+
+    <!-- The mode on the edge button. -->
+    <path
+        android:fillColor="#FFFFB4A8"
+        android:pathData="M110,300 L274,300 A20,20 0 0,1 292,318 A150,150 0 0,1 92,318 A20,20 0 0,1 110,300 Z" />
+</vector>

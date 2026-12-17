@@ -78,6 +78,18 @@ object WatchRecoveryKeys {
     const val BETTER = "better"
 }
 
+/**
+ * The mode icons the watch can draw (14.1, WO3b), by the keys the phone stores for a mode's icon
+ * ([WatchModeStyle.icon]). The phone's own list is held to this one by its test, so a new icon there
+ * fails until the watch has it too; an icon the watch doesn't have shows the mode's name alone.
+ */
+object WatchModeIcons {
+    val KEYS: List<String> = listOf(
+        "work", "business", "laptop", "code", "school", "book", "home", "family", "favorite", "weekend", "coffee", "pets",
+        "games", "music", "palette", "fitness", "zen", "park", "travel", "beach", "bedtime", "night", "dnd"
+    )
+}
+
 /** What the phone's builder keeps the state within: one small Data Layer message, and a watch screen. */
 object WatchLimits {
     /** Today's tasks sent, open ones first. */

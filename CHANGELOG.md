@@ -30,6 +30,15 @@ Watch's Active face. Voice from the watch is dropped (Q60), and with it the Capt
 - **The Session complication** (Q80), for faces other than Orbit: the running session's timer
   ("0:42", Focus first when both run), which the face moves on by itself, else a Start shortcut that
   opens the watch app.
+- **Four watch tiles** (WO3b, Q32, Q86): **Today** (the tasks and habits with their rings, the next
+  task, ticked with a tap, and the mode on the edge button, moved to the next with a tap), **Session**
+  (Focus 25 · 50 · 90 and the game to play again; while one runs, its timer, which the tile moves on by
+  itself, with Stop; "Still playing?" with Keep playing on the edge button and Stop above it),
+  **Work** (the next meeting and the next action, in Work mode only) and **Vitals** (last night's
+  sleep, today's steps, read "at 14:20" once over an hour old, and the recovery verdict). A tap shows
+  done at once with a small clock until the phone answers (Q48); with the phone away the tiles say
+  "Phone away · 14:20 · 2 waiting". A read-only phone shows everything and offers no tap; Work and
+  Vitals say why when the phone sends nothing (outside Work mode, screen-share safe).
 
 ### Changed
 

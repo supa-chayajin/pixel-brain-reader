@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Vitals tile's preview in the tile picker (14.1, WO3b): sleep and steps in their boxes, the recovery card, as the tile draws them (Q32, Q86).
+     Drawn, not captured: no data in it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="192dp"
+    android:height="192dp"
+    android:viewportWidth="384"
+    android:viewportHeight="384">
+
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M192,0 A192,192 0 1,1 191.99,0 Z" />
+
+    <!-- The title. -->
+    <path
+        android:fillColor="#FFE6E1E5"
+        android:pathData="M164,64 L220,64 A8,8 0 0,1 220,80 L164,80 A8,8 0 0,1 164,64 Z" />
+
+    <!-- Sleep and steps. -->
+    <path
+        android:fillColor="#FF36343B"
+        android:pathData="M102,96 L160,96 A26,26 0 0,1 186,122 L186,170 A26,26 0 0,1 160,196 L102,196 A26,26 0 0,1 76,170 L76,122 A26,26 0 0,1 102,96 Z M224,96 L282,96 A26,26 0 0,1 308,122 L308,170 A26,26 0 0,1 282,196 L224,196 A26,26 0 0,1 198,170 L198,122 A26,26 0 0,1 224,96 Z" />
+
+    <path
+        android:fillColor="#FFE6E1E5"
+        android:pathData="M107,130 L155,130 A7,7 0 0,1 162,137 L162,143 A7,7 0 0,1 155,150 L107,150 A7,7 0 0,1 100,143 L100,137 A7,7 0 0,1 107,130 Z M225,130 L281,130 A7,7 0 0,1 288,137 L288,143 A7,7 0 0,1 281,150 L225,150 A7,7 0 0,1 218,143 L218,137 A7,7 0 0,1 225,130 Z" />
+
+    <!-- The recovery card. -->
+    <path
+        android:fillColor="#FF574419"
+        android:pathData="M114,208 L270,208 A30,30 0 0,1 300,238 L300,238 A30,30 0 0,1 270,268 L114,268 A30,30 0 0,1 84,238 L84,238 A30,30 0 0,1 114,208 Z" />
+
+    <path
+        android:fillColor="#FFE6E1E5"
+        android:pathData="M156,232 L228,232 A6,6 0 0,1 234,238 L234,238 A6,6 0 0,1 228,244 L156,244 A6,6 0 0,1 150,238 L150,238 A6,6 0 0,1 156,232 Z" />
+</vector>

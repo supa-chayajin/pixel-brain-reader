@@ -1,6 +1,9 @@
 package cloud.wafflecommons.pixelbrainreader.wear.bridge
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -15,6 +18,10 @@ class OutboxStore(private val file: File) {
 
     private val lock = Mutex()
     private var cached: OutboxState? = null
+    private val latest = MutableStateFlow<OutboxState?>(null)
+
+    /** The outbox as last read or changed in this process (14.1, WO3b: the tiles follow what waits); null before. */
+    val changes: StateFlow<OutboxState?> = latest.asStateFlow()
 
     suspend fun read(): OutboxState = lock.withLock { loadLocked() }
 
@@ -26,6 +33,7 @@ class OutboxStore(private val file: File) {
             withContext(Dispatchers.IO) { AtomicFiles.write(file, OutboxFile.encode(after).encodeToByteArray()) }
         }
         cached = after
+        latest.value = after
         after
     }
 
@@ -36,6 +44,7 @@ class OutboxStore(private val file: File) {
             OutboxFile.decode(bytes.decodeToString()) ?: OutboxState().also { AtomicFiles.setAside(file) }
         }
         cached = loaded
+        latest.value = loaded
         return loaded
     }
 }

@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Work tile's preview in the tile picker (14.1, WO3b): the next meeting and the next action, as the tile draws them (Q32, Q86).
+     Drawn, not captured: no data in it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="192dp"
+    android:height="192dp"
+    android:viewportWidth="384"
+    android:viewportHeight="384">
+
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M192,0 A192,192 0 1,1 191.99,0 Z" />
+
+    <!-- The title. -->
+    <path
+        android:fillColor="#FFE6E1E5"
+        android:pathData="M176,64 L208,64 A8,8 0 0,1 208,80 L176,80 A8,8 0 0,1 176,64 Z" />
+
+    <!-- The next meeting. -->
+    <path
+        android:fillColor="#FF36343B"
+        android:pathData="M106,96 L278,96 A30,30 0 0,1 308,126 L308,156 A30,30 0 0,1 278,186 L106,186 A30,30 0 0,1 76,156 L76,126 A30,30 0 0,1 106,96 Z" />
+
+    <path
+        android:fillColor="#FFFFB4A8"
+        android:pathData="M158,118 L226,118 A8,8 0 0,1 234,126 L234,132 A8,8 0 0,1 226,140 L158,140 A8,8 0 0,1 150,132 L150,126 A8,8 0 0,1 158,118 Z" />
+
+    <path
+        android:fillColor="#FFE6E1E5"
+        android:pathData="M138,154 L246,154 A6,6 0 0,1 252,160 L252,160 A6,6 0 0,1 246,166 L138,166 A6,6 0 0,1 132,160 L132,160 A6,6 0 0,1 138,154 Z" />
+
+    <!-- The next action. -->
+    <path
+        android:fillColor="#FF5C3F3F"
+        android:pathData="M106,200 L278,200 A30,30 0 0,1 308,230 L308,232 A30,30 0 0,1 278,262 L106,262 A30,30 0 0,1 76,232 L76,230 A30,30 0 0,1 106,200 Z" />
+
+    <path
+        android:fillColor="#FFE6E1E5"
+        android:pathData="M126,226 L258,226 A6,6 0 0,1 264,232 L264,232 A6,6 0 0,1 258,238 L126,238 A6,6 0 0,1 120,232 L120,232 A6,6 0 0,1 126,226 Z" />
+</vector>

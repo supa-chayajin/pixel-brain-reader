@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Session tile's preview in the tile picker (14.1, WO3b): Focus's three lengths and the game to play again, as the tile draws them (Q32, Q86).
+     Drawn, not captured: no data in it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="192dp"
+    android:height="192dp"
+    android:viewportWidth="384"
+    android:viewportHeight="384">
+
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M192,0 A192,192 0 1,1 191.99,0 Z" />
+
+    <!-- The title. -->
+    <path
+        android:fillColor="#FFE6E1E5"
+        android:pathData="M158,64 L226,64 A8,8 0 0,1 226,80 L158,80 A8,8 0 0,1 158,64 Z" />
+
+    <!-- Focus's lengths. -->
+    <path
+        android:fillColor="#FF36343B"
+        android:pathData="M100,150 A30,30 0 1,1 160,150 A30,30 0 1,1 100,150 Z M224,150 A30,30 0 1,1 284,150 A30,30 0 1,1 224,150 Z" />
+
+    <path
+        android:fillColor="#FF73342A"
+        android:pathData="M162,150 A30,30 0 1,1 222,150 A30,30 0 1,1 162,150 Z" />
+
+    <!-- The game to play again. -->
+    <path
+        android:fillColor="#FF574419"
+        android:pathData="M114,204 L270,204 A30,30 0 0,1 300,234 L300,234 A30,30 0 0,1 270,264 L114,264 A30,30 0 0,1 84,234 L84,234 A30,30 0 0,1 114,204 Z" />
+
+    <path
+        android:fillColor="#FFE6E1E5"
+        android:pathData="M156,228 L264,228 A6,6 0 0,1 270,234 L270,234 A6,6 0 0,1 264,240 L156,240 A6,6 0 0,1 150,234 L150,234 A6,6 0 0,1 156,228 Z" />
+</vector>

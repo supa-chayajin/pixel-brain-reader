@@ -9,6 +9,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -77,12 +80,34 @@ class PhoneLink(
     /** When a hello was last tried, on [elapsed]; [NEVER] before any. */
     private val lastHello = AtomicLong(NEVER)
 
+    /** When a tile's request last checked the phone's reach, on [elapsed]'s clock. */
+    private val lastReachCheck = AtomicLong(NEVER)
+
+    private val reach = MutableStateFlow<Boolean?>(null)
+
+    /**
+     * What the link last saw of the phone (14.1, WO3b, for the tiles' phone-away line): false once a
+     * send, a hello or a tile's check found no phone near, or the capability said it left; true once
+     * the phone answered or came back; null before either.
+     */
+    val reachable: StateFlow<Boolean?> = reach.asStateFlow()
+
     /**
      * Queues [action], kept until the phone answers it, then sends what can go. [Queued.REFUSED] when
      * the phone would refuse its shape, [Queued.NOT_KEPT] when the outbox couldn't be written: either
      * way nothing will go, and the screen says so.
      */
     suspend fun enqueue(action: WatchAction): Queued {
+        val queued = queue(action)
+        if (queued == Queued.KEPT) flush(fresh = true)
+        return queued
+    }
+
+    /**
+     * Queues [action] without sending (14.1, WO3b): a tile answers its tap with the look it leaves at
+     * once, and sends after ([flush] with fresh), since a send can wait on the radio for seconds.
+     */
+    suspend fun queue(action: WatchAction): Queued {
         if (!WatchActions.isWellFormed(action)) return Queued.REFUSED
         try {
             outbox.update { Outbox.enqueue(it, action, clock()) }
@@ -91,7 +116,6 @@ class PhoneLink(
         } catch (e: Exception) {
             return Queued.NOT_KEPT
         }
-        flush(fresh = true)
         return Queued.KEPT
     }
 
@@ -112,6 +136,7 @@ class PhoneLink(
      * the phone back over Bluetooth while the capability never left).
      */
     suspend fun onMessage(path: String, bytes: ByteArray) {
+        reach.value = true
         var moved = false
         when (path) {
             BridgePaths.ACK -> BridgeCodec.decodeAck(bytes)?.let { ack ->
@@ -135,27 +160,38 @@ class PhoneLink(
 
     /** The phone came back within reach: hello (what changed meanwhile comes back), then what is queued, again. */
     suspend fun onPhoneReachable() {
+        reach.value = true
         sayHello()
         flush(resend = true, fresh = true)
+    }
+
+    /** The phone left the watch's reach, as the capability says (14.1, WO3b): the tiles say so. */
+    fun onPhoneGone() {
+        reach.value = false
     }
 
     /**
      * A tile or a complication asks for its data: what is queued goes (after the process ended, the
      * face asking may be the only thing that wakes the link); hello only while the watch holds no
-     * state, at most once in [HELLO_GAP_MS].
+     * state, at most once in [HELLO_GAP_MS]; and, as often at most, a look at whether the phone is near
+     * (14.1, WO3b), so a tile drawn while nothing waits can still say the phone is away.
      */
     suspend fun onGlanceRequest() {
         // The state read first, then the gap claimed in one step: of the requests the face makes at once, one says hello.
         if (states.current() == null && claimGlanceHello()) sendHello()
+        if (claim(lastReachCheck)) reach.value = transport.nearbyPhone() != null
         flush()
     }
 
     /** True for one caller only, once [HELLO_GAP_MS] passed since the last hello tried: that caller's moment is claimed. */
-    private fun claimGlanceHello(): Boolean {
+    private fun claimGlanceHello(): Boolean = claim(lastHello)
+
+    /** True for one caller only, once [HELLO_GAP_MS] passed since [last]'s moment: that caller's moment is claimed. */
+    private fun claim(last: AtomicLong): Boolean {
         val now = elapsed()
-        val last = lastHello.get()
-        if (last != NEVER && now - last < HELLO_GAP_MS) return false
-        return lastHello.compareAndSet(last, now)
+        val before = last.get()
+        if (before != NEVER && now - before < HELLO_GAP_MS) return false
+        return last.compareAndSet(before, now)
     }
 
     private suspend fun flushLocked(resend: Boolean, fresh: Boolean) {
@@ -176,7 +212,9 @@ class PhoneLink(
         val now = elapsed()
         val inFlight = sentAt[first.id]?.let { now - it < RESEND_AFTER_MS } ?: false
         if (inFlight && !resend) return
-        val phone = transport.nearbyPhone() ?: return
+        val phone = transport.nearbyPhone()
+        reach.value = phone != null
+        if (phone == null) return
         if (transport.send(phone, BridgePaths.ACTION, BridgeCodec.encode(first))) sentAt[first.id] = now
     }
 
@@ -206,7 +244,9 @@ class PhoneLink(
     }
 
     private suspend fun sendHello() {
-        val phone = transport.nearbyPhone() ?: return
+        val phone = transport.nearbyPhone()
+        reach.value = phone != null
+        if (phone == null) return
         if (transport.send(phone, BridgePaths.HELLO, BridgeCodec.encode(WatchHello(versionCode)))) greeted = true
     }
 

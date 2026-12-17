@@ -3,18 +3,21 @@ package cloud.wafflecommons.pixelbrainreader.wear
 import android.app.Application
 import android.os.SystemClock
 import android.util.Log
-import androidx.wear.tiles.TileService
 import cloud.wafflecommons.pixelbrainreader.wear.bridge.OutboxStore
 import cloud.wafflecommons.pixelbrainreader.wear.bridge.PhoneLink
 import cloud.wafflecommons.pixelbrainreader.wear.bridge.PlayPhoneTransport
 import cloud.wafflecommons.pixelbrainreader.wear.bridge.StateStore
 import cloud.wafflecommons.pixelbrainreader.wear.complication.ComplicationUpdates
 import cloud.wafflecommons.pixelbrainreader.wear.session.SessionOngoing
-import cloud.wafflecommons.pixelbrainreader.wear.tile.MoodTileService
+import cloud.wafflecommons.pixelbrainreader.wear.tile.TapLedger
+import cloud.wafflecommons.pixelbrainreader.wear.tile.TileUpdates
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -53,6 +56,12 @@ class WearGraph(private val app: Application) {
     /** The running session's notification (14.1, WO3c): follows each new state, a clock change and a tap. */
     val sessions = SessionOngoing(app, states, outbox)
 
+    /** The tiles (14.1, WO3b): asked again only when what one shows changed. */
+    val tiles = TileUpdates(app)
+
+    /** The last tap each tile acted on: a tap the system names again acts once. */
+    val tapLedger = TapLedger(app)
+
     val link = PhoneLink(
         transport = PlayPhoneTransport(app),
         outbox = outbox,
@@ -62,18 +71,30 @@ class WearGraph(private val app: Application) {
         elapsed = SystemClock::elapsedRealtime,
         scope = scope,
         onStateChanged = { change ->
-            TileService.getUpdater(app).requestUpdate(MoodTileService::class.java)
             complications.onStateChanged(change.before, change.after)
             scope.launch { sessions.refresh() }
+            tilesMayChange()
         }
     )
+
+    init {
+        // What waits and the phone's reach change what the tiles show (the phone-away line, the marks).
+        scope.launch { merge(outbox.changes.filterNotNull().map { }, link.reachable.map { }).collect { tilesMayChange() } }
+    }
+
+    /** What the tiles draw from, as it stands: the state, what waits, the phone's reach. */
+    suspend fun tileInputs(): TileUpdates.Inputs = TileUpdates.Inputs(states.current(), outbox.read().pending, link.reachable.value)
+
+    private fun tilesMayChange() {
+        scope.launch { tiles.refresh(::tileInputs) }
+    }
 
     /**
      * The watch's clock or zone changed (WO4): the tile and every complication count the day afresh,
      * and the running session's timers are converted to the watch's uptime again (14.1, WO3c).
      */
     fun onClockChanged() {
-        TileService.getUpdater(app).requestUpdate(MoodTileService::class.java)
+        tiles.requestAll()
         complications.requestAll()
         scope.launch { sessions.refresh() }
     }

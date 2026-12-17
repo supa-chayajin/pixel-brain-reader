@@ -82,6 +82,64 @@
                 android:resource="@drawable/tile_mood_preview" />
         </service>
 
+        <!-- The four 14.1 tiles (WO3b, Q32, Q86): only the system's tile host may bind them. -->
+        <service
+            android:name=".tile.TodayTileService"
+            android:description="@string/tile_today_description"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/tile_today_label"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter>
+                <action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" />
+            </intent-filter>
+            <meta-data
+                android:name="androidx.wear.tiles.PREVIEW"
+                android:resource="@drawable/tile_today_preview" />
+        </service>
+        <service
+            android:name=".tile.SessionTileService"
+            android:description="@string/tile_session_description"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/tile_session_label"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter>
+                <action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" />
+            </intent-filter>
+            <meta-data
+                android:name="androidx.wear.tiles.PREVIEW"
+                android:resource="@drawable/tile_session_preview" />
+        </service>
+        <service
+            android:name=".tile.WorkTileService"
+            android:description="@string/tile_work_description"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/tile_work_label"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter>
+                <action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" />
+            </intent-filter>
+            <meta-data
+                android:name="androidx.wear.tiles.PREVIEW"
+                android:resource="@drawable/tile_work_preview" />
+        </service>
+        <service
+            android:name=".tile.VitalsTileService"
+            android:description="@string/tile_vitals_description"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/tile_vitals_label"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter>
+                <action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" />
+            </intent-filter>
+            <meta-data
+                android:name="androidx.wear.tiles.PREVIEW"
+                android:resource="@drawable/tile_vitals_preview" />
+        </service>
+
         <!-- The complications (WO4; RFC-010 §3): only the system's complication host may bind them.
              No periodic update (0): the app asks for one when a new state changes what one shows,
              and each answer is a timeline that moves on at the watch's midnight and at a meeting's

@@ -3,6 +3,14 @@
     <string name="app_name">Cortex</string>
     <string name="tile_mood_label">Mood</string>
     <string name="tile_mood_description">Log a check-in with a face, then its energy, words and tags.</string>
+    <string name="tile_today_label">Today</string>
+    <string name="tile_today_description">Today\'s tasks and habits, tick the next task, switch the mode.</string>
+    <string name="tile_session_label">Session</string>
+    <string name="tile_session_description">Start Focus or a game, follow the one running, stop it.</string>
+    <string name="tile_work_label">Work</string>
+    <string name="tile_work_description">The next meeting and the next action, in Work mode.</string>
+    <string name="tile_vitals_label">Vitals</string>
+    <string name="tile_vitals_description">Last night\'s sleep, today\'s steps and your recovery.</string>
     <string name="complication_mood_label">Mood</string>
     <string name="complication_tasks_label">Tasks</string>
     <string name="complication_habits_label">Habits</string>

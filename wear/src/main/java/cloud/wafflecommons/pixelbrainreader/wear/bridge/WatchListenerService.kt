@@ -29,9 +29,14 @@ class WatchListenerService : WearableListenerService() {
     }
 
     override fun onCapabilityChanged(info: CapabilityInfo) {
-        if (info.name != BridgeCapabilities.PHONE || info.nodes.none { it.isNearby }) return
-        // The phone is back within reach (Q25: over Bluetooth only): what waited goes.
+        if (info.name != BridgeCapabilities.PHONE) return
         val link = (application as WearApp).graph.link
+        if (info.nodes.none { it.isNearby }) {
+            // Gone from reach (14.1, WO3b): the tiles say so; nothing else changes.
+            link.onPhoneGone()
+            return
+        }
+        // The phone is back within reach (Q25: over Bluetooth only): what waited goes.
         runBlocking { logFailure("The phone coming back") { link.onPhoneReachable() } }
     }
 
