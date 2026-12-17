@@ -43,6 +43,7 @@ import cloud.wafflecommons.pixelbrainreader.data.system.AppClock
 import cloud.wafflecommons.pixelbrainreader.ui.components.READ_ONLY_NOTICE
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -202,10 +203,18 @@ class GamePageViewModel @Inject constructor(
     /** The page is gone after "Not a game" (14.1, Q90): the screen leaves it. */
     val closed: Flow<Unit> = _closed.receiveAsFlow()
 
-    /** "Not a game" (14.1, the owner's Q90): the console titles hidden, the page deleted, the screen left. */
+    /** The "Not a game" running, if any: one at a time (14.1 review). */
+    private var notAGameRun: Job? = null
+
+    /**
+     * "Not a game" (14.1, the owner's Q90): the console titles hidden, the page deleted, the screen
+     * left. A second confirmation while the first still waits for the git lock does nothing (14.1
+     * review: it closed the screen twice and popped the page under it).
+     */
     fun notAGame() {
         if (VaultWriteGate.refuses()) return
-        viewModelScope.launch {
+        if (notAGameRun?.isActive == true) return
+        notAGameRun = viewModelScope.launch {
             val result = try {
                 games.notAGame(path)
             } catch (e: CancellationException) {

@@ -19,6 +19,7 @@ import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -863,4 +864,65 @@ class GamesRepositoryTest {
         assertEquals(before, disk)
         verify(exactly = 0) { push.requestPush() }
     }
+
+    /** "Not a game" (14.1, Q90) on an in-memory vault: the page, its own cover and folder, and what the links say at each delete. */
+    private fun notAGameVault(): MutableList<String> {
+        val deletes = mutableListOf<String>()
+        coEvery { assets.deleteAt(any()) } answers {
+            val target = firstArg<String>()
+            if (VaultWriteGate.readOnly) return@answers false
+            val links = disk[GameFiles.LINKS].orEmpty().replace(Regex("\\s"), "")
+            deletes += "$target | hidden=${links.contains("\"hidden\":[\"PPSA1\"")}"
+            disk.remove(target) != null || pictures.remove(target) != null
+        }
+        coEvery { assets.deleteFolderIfEmpty(any()) } answers {
+            deletes += "folder ${firstArg<String>()}"
+            true
+        }
+        return deletes
+    }
+
+    @Test
+    fun `Not a game hides the page's console titles, then deletes the page and its own folder`() = runTest {
+        val deletes = notAGameVault()
+        assertNotNull(repository.updateLinks { it.link("PPSA1", pagePath) })
+
+        assertEquals(NotAGameResult.DONE, repository.notAGame(pagePath))
+
+        // The title is hidden before anything is deleted, so no sync makes the page again.
+        assertEquals(listOf("$pagePath | hidden=true", "folder 30_Areas/Games/Ring"), deletes)
+        assertTrue(repository.linksRead().links.isHidden(GameConsole.PSN, "PPSA1"))
+        assertNull(disk[pagePath])
+        verify { push.requestPush() }
+        // A second call finds the page gone and deletes nothing more.
+        assertEquals(NotAGameResult.GONE, repository.notAGame(pagePath))
+        assertEquals(2, deletes.size)
+    }
+
+    @Test
+    fun `Not a game deletes nothing while the links can't be read, nor on a read-only device`() = runTest {
+        val deletes = notAGameVault()
+        disk[GameFiles.LINKS] = "{not json"
+        assertEquals(NotAGameResult.LINKS_UNREADABLE, repository.notAGame(pagePath))
+        assertEquals("{not json", disk[GameFiles.LINKS])
+
+        disk.remove(GameFiles.LINKS)
+        VaultWriteGate.readOnly = true
+        assertEquals(NotAGameResult.READ_ONLY, repository.notAGame(pagePath))
+
+        assertTrue(deletes.isEmpty())
+        assertNotNull(disk[pagePath])
+    }
+
+    @Test
+    fun `Not a game keeps a folder that isn't named like the page`() = runTest {
+        val deletes = notAGameVault()
+        val shared = "30_Areas/Games/Hubs.md"
+        disk[shared] = disk.getValue(pagePath)
+
+        assertEquals(NotAGameResult.DONE, repository.notAGame(shared))
+
+        assertEquals(listOf("$shared | hidden=false"), deletes)
+    }
 }
+

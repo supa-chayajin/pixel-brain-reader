@@ -14,6 +14,7 @@ import cloud.wafflecommons.pixelbrainreader.data.games.GamesRepository
 import cloud.wafflecommons.pixelbrainreader.data.games.GuideCreateResult
 import cloud.wafflecommons.pixelbrainreader.data.games.GuideKind
 import cloud.wafflecommons.pixelbrainreader.data.games.GuideNote
+import cloud.wafflecommons.pixelbrainreader.data.games.NotAGameResult
 import cloud.wafflecommons.pixelbrainreader.data.games.RunningGame
 import cloud.wafflecommons.pixelbrainreader.data.games.pictures.GamePictureSource
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
@@ -237,5 +238,29 @@ class GamePageViewModelTest {
         vm.setBuild(build.path)
         runCurrent()
         coVerify(exactly = 0) { games.setBuild(any(), any(), any()) }
+    }
+
+    @Test
+    fun `a second Not a game while the first waits does nothing, and the page closes once`() = runTest(testDispatcher) {
+        val lock = CompletableDeferred<Unit>()
+        coEvery { games.notAGame(path) } coAnswers {
+            lock.await()
+            NotAGameResult.DONE
+        }
+        val vm = viewModel()
+        runCurrent()
+        val closes = mutableListOf<Unit>()
+        val collecting = launch { vm.closed.collect { closes += it } }
+
+        vm.notAGame()
+        runCurrent()
+        vm.notAGame()
+        runCurrent()
+        lock.complete(Unit)
+        runCurrent()
+
+        coVerify(exactly = 1) { games.notAGame(path) }
+        assertEquals(1, closes.size)
+        collecting.cancel()
     }
 }

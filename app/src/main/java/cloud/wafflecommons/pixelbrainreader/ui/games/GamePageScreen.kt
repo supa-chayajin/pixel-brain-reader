@@ -102,6 +102,7 @@ import cloud.wafflecommons.pixelbrainreader.ui.components.SectionCard
 import cloud.wafflecommons.pixelbrainreader.ui.main.MarkwonContent
 import cloud.wafflecommons.pixelbrainreader.ui.theme.NavBarClearance
 import cloud.wafflecommons.pixelbrainreader.ui.utils.isWideLayout
+import kotlinx.coroutines.flow.first
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -127,8 +128,11 @@ fun GamePageScreen(
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { viewModel.messages.collect { snackbar.showSnackbar(it) } }
-    // 14.1 (Q90): the page is gone after "Not a game".
-    LaunchedEffect(Unit) { viewModel.closed.collect { onBack() } }
+    // 14.1 (Q90): the page is gone after "Not a game". Once: a second signal would pop the screen under it.
+    LaunchedEffect(Unit) {
+        viewModel.closed.first()
+        onBack()
+    }
     var askingNotAGame by rememberSaveable { mutableStateOf(false) }
     var pageMenu by remember { mutableStateOf(false) }
     // 13.6 (GV2): a note just written from a template opens in the reader.
