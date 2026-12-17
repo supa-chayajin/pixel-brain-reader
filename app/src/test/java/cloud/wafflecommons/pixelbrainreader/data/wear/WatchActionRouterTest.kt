@@ -21,6 +21,8 @@ import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEmojiSets
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEnergy
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodMeterChoice
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodQuadrant
+import cloud.wafflecommons.pixelbrainreader.data.notifications.CheckInPrompts
+import cloud.wafflecommons.pixelbrainreader.data.notifications.EveningCheckIn
 import cloud.wafflecommons.pixelbrainreader.data.repository.DailyMoodData
 import cloud.wafflecommons.pixelbrainreader.data.repository.MoodEntry
 import cloud.wafflecommons.pixelbrainreader.data.repository.MoodRepository
@@ -57,7 +59,8 @@ class WatchActionRouterTest {
     private val games = mockk<GameSessionController>(relaxed = true)
     private val gamesRepository = mockk<GamesRepository>(relaxed = true)
     private val copies = mockk<WatchCopies>(relaxed = true)
-    private val router = WatchActionRouter(store, toggles, moods, gamification, grantXp, modes, focus, games, gamesRepository, copies)
+    private val checkIn = mockk<EveningCheckIn>(relaxed = true)
+    private val router = WatchActionRouter(store, toggles, moods, gamification, grantXp, modes, focus, games, gamesRepository, copies, checkIn)
 
     private val zone = ZoneId.of("Europe/Paris")
     private val now = LocalDateTime.of(2026, 12, 12, 14, 30).atZone(zone).toInstant().toEpochMilli()
@@ -664,5 +667,23 @@ class WatchActionRouterTest {
         coEvery { copies.kept(kept.prompt.id) } returns kept
 
         assertEquals(AckStatus.REJECTED, router.handle(WatchAction.Prompt("p6", now, prompt = kept.prompt.id, choice = "keep"), now, zone))
+    }
+    @Test
+    fun `the check-in's answers are its own to apply, a clear takes both copies away, and a tap after its end counts for nothing`() = runTest {
+        val asked = CheckInPrompts.asked(MoodEmojiSets.CLASSIC, now, zone)
+        coEvery { copies.kept(asked.prompt.id) } returns asked
+        coEvery { checkIn.answer(asked, any(), any()) } returns AckStatus.APPLIED
+        val face = WatchAction.Prompt("c1", now, prompt = asked.prompt.id, step = "mood", choice = "4")
+
+        assertEquals(AckStatus.APPLIED, router.handle(face, now, zone))
+        coVerify(exactly = 1) { checkIn.answer(asked, face, LocalDateTime.of(2026, 12, 12, 14, 30)) }
+
+        assertEquals(AckStatus.APPLIED, router.handle(WatchAction.Prompt("c2", now, prompt = asked.prompt.id, step = "mood"), now, zone))
+        coVerify(exactly = 1) { copies.cancelPhoneCopy(asked.prompt) }
+        coVerify(exactly = 1) { copies.withdraw(asked.prompt.id) }
+
+        val late = asked.prompt.endsAt!!
+        assertEquals(AckStatus.REJECTED, router.handle(WatchAction.Prompt("c3", late, prompt = asked.prompt.id, step = "mood", choice = "2"), late + minute, zone))
+        coVerify(exactly = 1) { checkIn.answer(any(), any(), any()) }
     }
 }

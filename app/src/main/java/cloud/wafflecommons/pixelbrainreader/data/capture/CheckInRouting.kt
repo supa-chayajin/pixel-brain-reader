@@ -57,6 +57,9 @@ object CheckInRouting {
     fun savedTitle(moodLabel: String, energy: MoodEnergy?): String =
         if (energy == null) "$moodLabel — saved" else "$moodLabel · ${MoodFeelings.label(energy)} energy — saved"
 
+    /** The label a check-in from the evening check-in is written with: the buttons' first words, Awful and Great beyond them. */
+    fun entryLabel(score: Int): String = MOODS.firstOrNull { it.first == score }?.second ?: if (score <= 1) "Awful" else "Great"
+
     /** The title of the line step when the energy couldn't be saved (the check-in itself is). */
     const val ENERGY_NOT_SAVED = "Couldn't save the energy"
 }

@@ -7,27 +7,19 @@ import android.content.Intent
 import android.util.Log
 import androidx.core.app.RemoteInput
 import cloud.wafflecommons.pixelbrainreader.data.capture.CheckInRouting
-import cloud.wafflecommons.pixelbrainreader.data.local.preferences.GamificationPreferences
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEnergy
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEntryIds
 import cloud.wafflecommons.pixelbrainreader.data.repository.DailyDashboardRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.DailyNoteRepository
-import cloud.wafflecommons.pixelbrainreader.data.repository.MoodEntry
-import cloud.wafflecommons.pixelbrainreader.data.repository.MoodRepository
-import cloud.wafflecommons.pixelbrainreader.data.repository.MoodWrite
 import cloud.wafflecommons.pixelbrainreader.data.repository.ScratchRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.TaskRepository
 import cloud.wafflecommons.pixelbrainreader.di.ApplicationScope
-import cloud.wafflecommons.pixelbrainreader.domain.gamification.GrantXpUseCase
-import cloud.wafflecommons.pixelbrainreader.domain.gamification.XpActionType
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalTime
-import java.util.Locale
 import javax.inject.Inject
 
 /**
@@ -35,18 +27,17 @@ import javax.inject.Inject
  * asks its energy (v14, MM4: one tap, written into that check-in; tapping the text skips it, a swipe
  * leaves it without), then one line; a reply files that line ([CheckInRouting]). Not exported — only
  * our own notification's PendingIntents reach it. Writes go through the same repositories as the app
- * (each requests its own batched push).
+ * (each requests its own batched push); the face and energy steps through [EveningCheckIn], which the
+ * watch's answers share (14.1, WO7).
  */
 @AndroidEntryPoint
 class CheckInReceiver : BroadcastReceiver() {
 
-    @Inject lateinit var moodRepository: MoodRepository
+    @Inject lateinit var eveningCheckIn: EveningCheckIn
     @Inject lateinit var dashboardRepository: DailyDashboardRepository
     @Inject lateinit var dailyNoteRepository: DailyNoteRepository
     @Inject lateinit var taskRepository: TaskRepository
     @Inject lateinit var scratchRepository: ScratchRepository
-    @Inject lateinit var grantXpUseCase: GrantXpUseCase
-    @Inject lateinit var gamificationPreferences: GamificationPreferences
     @Inject @ApplicationScope lateinit var appScope: CoroutineScope
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -56,9 +47,9 @@ class CheckInReceiver : BroadcastReceiver() {
         appScope.launch {
             try {
                 when (intent.action) {
-                    ACTION_MOOD -> logMood(app, intent.getIntExtra(EXTRA_SCORE, 0))
-                    ACTION_ENERGY -> logEnergy(app, intent)
-                    ACTION_ENERGY_SKIP -> skipEnergy(app, intent)
+                    ACTION_MOOD -> logMood(intent.getIntExtra(EXTRA_SCORE, 0))
+                    ACTION_ENERGY -> logEnergy(intent)
+                    ACTION_ENERGY_SKIP -> skipEnergy(intent)
                     ACTION_REPLY -> reply(app, intent, forceGratitude = false)
                     ACTION_GRATITUDE -> reply(app, intent, forceGratitude = true)
                     ACTION_DONE -> NotificationHelper.cancelCheckIn(app)
@@ -67,34 +58,17 @@ class CheckInReceiver : BroadcastReceiver() {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Check-in action failed", e)
-                NotificationHelper.postCheckInDone(app, "Couldn't save that. Open the app to add it.")
+                NotificationHelper.postCheckInDone(app, "Couldn't save that. Open the app to add it.", localOnly = phoneOnly())
             } finally {
                 pending.finish()
             }
         }
     }
 
-    private suspend fun logMood(context: Context, score: Int) {
-        val mood = CheckInRouting.MOODS.firstOrNull { it.first == score } ?: return
-        val now = LocalTime.now()
-        val time = String.format(Locale.ROOT, "%02d:%02d", now.hour, now.minute)
-        // 13.5: a check-in in the same minute no longer replaces the last one, so a second quick tap of
-        // the same mood writes nothing and earns nothing: the widget's rule, checked under the write lock.
-        val today = LocalDate.now()
-        val checkIn = moodRepository.addQuickCheckIn(
-            today,
-            MoodEntry(time = time, score = score, label = mood.second, activities = emptyList(), note = null)
-        )
-        if (checkIn.written) runCatching { grantXpUseCase.execute("mood_checkin", XpActionType.MOOD_LOGGED) }
-        val label = CheckInRouting.buttonLabel(mood, gamificationPreferences.moodEmojiSetFlow.first())
-        // v14 (MM4): the energy next, for that check-in. A repeat that already has one (saved from the sheet
-        // that minute) keeps it, and one an older file holds without an id: straight on to the line.
-        val known = MoodEnergy.fromKey(checkIn.entry.energy)
-        if (MoodEntryIds.isValid(checkIn.entry.id) && checkIn.entry.energy == null) {
-            NotificationHelper.postCheckInEnergy(context, label, today, checkIn.entry.id, score)
-        } else {
-            NotificationHelper.postCheckInLine(context, CheckInRouting.savedTitle(label, known))
-        }
+    /** A face tapped on the phone: dated when it arrives (14.1: the watch's are dated by their tap). */
+    private suspend fun logMood(score: Int) {
+        if (CheckInRouting.MOODS.none { it.first == score }) return
+        eveningCheckIn.face(score, LocalDate.now(), LocalTime.now())
     }
 
     /**
@@ -102,48 +76,23 @@ class CheckInReceiver : BroadcastReceiver() {
      * id in the action), then the line step, as before. A check-in gone meanwhile, or a write that fails,
      * says so in the line step's title: the mood itself is saved.
      */
-    private suspend fun logEnergy(context: Context, intent: Intent) {
+    private suspend fun logEnergy(intent: Intent) {
         val score = intent.getIntExtra(EXTRA_SCORE, 0)
         val energy = MoodEnergy.fromKey(intent.getStringExtra(EXTRA_ENERGY))
         val date = intent.getStringExtra(EXTRA_DATE)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
         val id = intent.getStringExtra(EXTRA_ENTRY_ID)?.takeIf { MoodEntryIds.isValid(it) }
-        val result = if (energy != null && date != null && id != null) {
-            moodRepository.setEnergy(date, MoodEntry(time = "", score = score, label = "", activities = emptyList(), id = id), energy)
+        if (energy != null && date != null && id != null) {
+            eveningCheckIn.energy(date, id, score, energy, fromWatch = false)
         } else {
-            null
+            eveningCheckIn.energyNotSaved()
         }
-        // Titled with the face the check-in holds now (fixed in the app meanwhile, it shows the new one).
-        val title = if (result is MoodWrite.Done) {
-            CheckInRouting.savedTitle(CheckInRouting.scoreLabel(result.entry.score, gamificationPreferences.moodEmojiSetFlow.first()), energy)
-        } else {
-            CheckInRouting.ENERGY_NOT_SAVED
-        }
-        NotificationHelper.postCheckInLine(context, title)
     }
 
-    /**
-     * The energy step's text tapped (v14, MM4, the owner's call): no energy, on to the line step, titled
-     * with the face the check-in holds now, as [logEnergy] titles (MM7's review: a check-in fixed in the
-     * app meanwhile shows its new face); the face tapped when the check-in can't be found or read.
-     */
-    private suspend fun skipEnergy(context: Context, intent: Intent) {
+    /** The energy step's text tapped (v14, MM4, the owner's call): no energy, on to the line step. */
+    private suspend fun skipEnergy(intent: Intent) {
         val date = intent.getStringExtra(EXTRA_DATE)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
         val id = intent.getStringExtra(EXTRA_ENTRY_ID)?.takeIf { MoodEntryIds.isValid(it) }
-        val current = if (date != null && id != null) {
-            try {
-                moodRepository.getDailyMood(date).first()?.entries?.firstOrNull { it.id == id }?.score
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w(TAG, "Couldn't read the check-in for the skip's title: ${e.javaClass.simpleName}")
-                null
-            }
-        } else {
-            null
-        }
-        val score = current ?: intent.getIntExtra(EXTRA_SCORE, 0)
-        val label = CheckInRouting.scoreLabel(score, gamificationPreferences.moodEmojiSetFlow.first())
-        NotificationHelper.postCheckInLine(context, CheckInRouting.savedTitle(label, null), popUp = true)
+        eveningCheckIn.skip(date, id, intent.getIntExtra(EXTRA_SCORE, 0))
     }
 
     private suspend fun reply(context: Context, intent: Intent, forceGratitude: Boolean) {
@@ -172,7 +121,16 @@ class CheckInReceiver : BroadcastReceiver() {
                 "Added to the scratchpad."
             }
         }
-        NotificationHelper.postCheckInDone(context, message)
+        NotificationHelper.postCheckInDone(context, message, localOnly = phoneOnly())
+    }
+
+    /** Off the wrist while the watch asks the check-in (14.1, WO7); bridged when that can't be read. */
+    private suspend fun phoneOnly(): Boolean = try {
+        eveningCheckIn.phoneOnly()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        false
     }
 
     companion object {

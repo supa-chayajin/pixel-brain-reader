@@ -6,8 +6,8 @@ import android.util.Log
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
-import cloud.wafflecommons.pixelbrainreader.data.local.preferences.GamificationPreferences
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
+import cloud.wafflecommons.pixelbrainreader.data.notifications.EveningCheckIn
 import cloud.wafflecommons.pixelbrainreader.data.notifications.NotificationHelper
 import cloud.wafflecommons.pixelbrainreader.data.notifications.NotificationModes
 import cloud.wafflecommons.pixelbrainreader.data.notifications.ReminderScheduler
@@ -27,8 +27,8 @@ class EveningCheckInWorker @AssistedInject constructor(
     @Assisted workerParams: WorkerParameters,
     private val userPrefs: UserPreferencesRepository,
     private val reminderScheduler: ReminderScheduler,
-    private val gamificationPreferences: GamificationPreferences,
-    private val modesRepository: ModesRepository
+    private val modesRepository: ModesRepository,
+    private val eveningCheckIn: EveningCheckIn
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
@@ -38,7 +38,8 @@ class EveningCheckInWorker @AssistedInject constructor(
             if (userPrefs.eveningCheckInEnabled.first() &&
                 userPrefs.notificationShows(NotificationModes.CHECK_IN, modesRepository.modeAtPostTime())
             ) {
-                NotificationHelper.postCheckInMood(applicationContext, gamificationPreferences.moodEmojiSetFlow.first())
+                // 14.1 (WO7): asked on the watch too when it posts its own (Q54, Q55).
+                eveningCheckIn.ask()
             }
         } catch (e: CancellationException) {
             throw e

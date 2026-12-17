@@ -43,15 +43,28 @@ class WatchPromptsTest {
     }
 
     @Test
-    fun `meetings' prompts sit side by side, and the ended ones go`() {
+    fun `meetings' prompts sit side by side, and each goes on its own`() {
         var list = WatchPromptList.put(emptyList(), kept("meeting_prep:a", WatchPromptKinds.MEETING_PREP), now)
         list = WatchPromptList.put(list, kept("meeting_prep:b", WatchPromptKinds.MEETING_PREP), now)
-        list = WatchPromptList.put(list, kept("reviews:week:51", endsAt = now - 1), now)
-        list = WatchPromptList.put(list, kept("one_on_one:c", WatchPromptKinds.ONE_ON_ONE), now + 1)
+        list = WatchPromptList.put(list, kept("one_on_one:c", WatchPromptKinds.ONE_ON_ONE), now)
 
         assertEquals(listOf("meeting_prep:a", "meeting_prep:b", "one_on_one:c"), list.map { it.prompt.id })
         assertEquals(listOf("meeting_prep:b", "one_on_one:c"), WatchPromptList.remove(list, "meeting_prep:a").map { it.prompt.id })
         assertEquals(listOf("one_on_one:c"), WatchPromptList.removeKind(list, WatchPromptKinds.MEETING_PREP).map { it.prompt.id })
+    }
+
+    @Test
+    fun `an ended prompt is no longer asked, but kept a day for the answers tapped before its end`() {
+        var list = WatchPromptList.put(emptyList(), kept("reviews:week:51", endsAt = now - 1), now)
+        list = WatchPromptList.put(list, kept("one_on_one:c", WatchPromptKinds.ONE_ON_ONE), now)
+
+        assertEquals(listOf("reviews:week:51", "one_on_one:c"), list.map { it.prompt.id })
+        assertEquals(listOf("one_on_one:c"), WatchPromptList.live(list, now).map { it.prompt.id })
+        // A day after its end (one_on_one:c ends an hour after now), each goes.
+        list = WatchPromptList.put(list, kept("one_on_one:d", WatchPromptKinds.ONE_ON_ONE, endsAt = null), now + WatchPromptList.ANSWER_GRACE_MS)
+        assertEquals(listOf("one_on_one:c", "one_on_one:d"), list.map { it.prompt.id })
+        list = WatchPromptList.put(list, kept("one_on_one:e", WatchPromptKinds.ONE_ON_ONE), now + hour + WatchPromptList.ANSWER_GRACE_MS)
+        assertEquals(listOf("one_on_one:d", "one_on_one:e"), list.map { it.prompt.id })
     }
 
     @Test

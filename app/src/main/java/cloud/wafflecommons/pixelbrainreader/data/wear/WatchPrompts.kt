@@ -56,10 +56,20 @@ object WatchPromptList {
 
     fun encode(list: List<KeptPrompt>): String = json.encodeToString(serializer, list)
 
-    /** [list] with [kept] at its end: same id or (for a kind posted once at a time) same kind replaced, the ended ones gone. */
+    /**
+     * How long an ended prompt is still kept: an answer tapped before its end counts even when it
+     * reaches the phone later (Q55), a phone away for a night included.
+     */
+    const val ANSWER_GRACE_MS = 24 * 60 * 60 * 1000L
+
+    /**
+     * [list] with [kept] at its end: same id or (for a kind posted once at a time) same kind replaced,
+     * the ones ended more than [ANSWER_GRACE_MS] ago gone.
+     */
     fun put(list: List<KeptPrompt>, kept: KeptPrompt, now: Long): List<KeptPrompt> {
         val kind = kept.prompt.kind
-        val others = live(list, now).filterNot { it.prompt.id == kept.prompt.id || (kind in ONE_AT_A_TIME && it.prompt.kind == kind) }
+        val others = live(list, now - ANSWER_GRACE_MS)
+            .filterNot { it.prompt.id == kept.prompt.id || (kind in ONE_AT_A_TIME && it.prompt.kind == kind) }
         return (others + kept).takeLast(MAX_KEPT)
     }
 

@@ -18,6 +18,7 @@ import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEnergy
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEntryIds
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodMeterChoice
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodQuadrant
+import cloud.wafflecommons.pixelbrainreader.data.notifications.EveningCheckIn
 import cloud.wafflecommons.pixelbrainreader.data.repository.MoodEntry
 import cloud.wafflecommons.pixelbrainreader.data.repository.MoodRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.MoodWrite
@@ -58,7 +59,8 @@ class WatchActionRouter @Inject constructor(
     private val focus: FocusRepository,
     private val games: GameSessionController,
     private val gamesRepository: GamesRepository,
-    private val copies: WatchCopies
+    private val copies: WatchCopies,
+    private val checkIn: EveningCheckIn
 ) {
     private val lock = Mutex()
 
@@ -125,7 +127,7 @@ class WatchActionRouter @Inject constructor(
             is WatchAction.StartGame -> startGame(action.page, at, now, zone)
             is WatchAction.StopGame -> Outcome(stopGame(action, at, now, zone))
             is WatchAction.KeepPlaying -> Outcome(keepPlaying(action, now))
-            is WatchAction.Prompt -> Outcome(answerPrompt(action, moment))
+            is WatchAction.Prompt -> Outcome(answerPrompt(action, at, moment))
         }
     }
 
@@ -296,8 +298,12 @@ class WatchActionRouter @Inject constructor(
      * and the next state shows where things stand. Cleared, the phone's copy goes too; a choice of the
      * step is run as the phone's own notification runs it (Focus done's "Log it" at the tap).
      */
-    private suspend fun answerPrompt(action: WatchAction.Prompt, moment: LocalDateTime): AckStatus {
+    private suspend fun answerPrompt(action: WatchAction.Prompt, at: Long, moment: LocalDateTime): AckStatus {
         val kept = copies.kept(action.prompt) ?: return AckStatus.REJECTED
+        // Tapped once it ended (Q55: an answer tapped before then counts, even when it arrives later).
+        if (kept.prompt.endsAt?.let { at >= it } == true) return AckStatus.REJECTED
+        // The evening check-in walks its steps on the watch: its own rules (a step answered on the phone meanwhile).
+        if (kept.prompt.kind == WatchPromptKinds.CHECK_IN && action.choice != null) return checkIn.answer(kept, action, moment)
         val step = kept.prompt.steps.firstOrNull() ?: return AckStatus.REJECTED
         if (action.step != step.key) return AckStatus.REJECTED
         val choice = action.choice

@@ -275,15 +275,15 @@ object NotificationHelper {
      * Evening check-in, step 1: three one-tap moods, their faces from [emojiSet] (the device's set).
      * Tapping the body opens the Daily screen.
      */
-    fun postCheckInMood(context: Context, emojiSet: MoodEmojiSet) {
+    fun postCheckInMood(context: Context, emojiSet: MoodEmojiSet, copy: PhoneCopy? = null) {
         ensureChannels(context)
-        val builder = baseBuilder(context, CHANNEL_CHECKIN, title = "How was today?", text = "One tap for your mood, one for your energy, then a line if you like.")
-            .setContentIntent(activityPending(context, 4, WidgetNav.openIntent(context, WidgetNav.SCREEN_DAILY)))
+        val builder = baseBuilder(context, CHANNEL_CHECKIN, title = CheckInPrompts.TITLE, text = CheckInPrompts.PHONE_TEXT)
+            .setContentIntent(activityPending(context, 4, marked(WidgetNav.openIntent(context, WidgetNav.SCREEN_DAILY), copy)))
         CheckInRouting.MOODS.forEachIndexed { i, mood ->
             val intent = checkInIntent(context, CheckInReceiver.ACTION_MOOD).putExtra(CheckInReceiver.EXTRA_SCORE, mood.first)
             builder.addAction(0, CheckInRouting.buttonLabel(mood, emojiSet), broadcastPending(context, 10 + i, intent, mutable = false))
         }
-        notify(context, NOTIF_CHECKIN, builder)
+        notify(context, NOTIF_CHECKIN, builder.withCopy(context, copy))
     }
 
     /**
@@ -291,14 +291,15 @@ object NotificationHelper {
      * carry the check-in's day and id (explicit, immutable), so the energy changes that check-in only.
      * Three buttons leave no room for a Skip: tapping the text skips to the line step (the owner's call);
      * a swipe leaves the mood without energy and ends the check-in, as a face left alone is logged.
+     * [copy] (14.1, WO7): the watch asks the same energy; a swipe here takes the watch's away.
      */
-    fun postCheckInEnergy(context: Context, moodLabel: String, date: LocalDate, entryId: String, score: Int) {
+    fun postCheckInEnergy(context: Context, moodLabel: String, date: LocalDate, entryId: String, score: Int, copy: PhoneCopy? = null) {
         ensureChannels(context)
         val skip = checkInIntent(context, CheckInReceiver.ACTION_ENERGY_SKIP)
             .putExtra(CheckInReceiver.EXTRA_DATE, date.toString())
             .putExtra(CheckInReceiver.EXTRA_ENTRY_ID, entryId)
             .putExtra(CheckInReceiver.EXTRA_SCORE, score)
-        val builder = baseBuilder(context, CHANNEL_CHECKIN, title = CheckInRouting.savedTitle(moodLabel, null), text = "And your energy? Tap here to skip.")
+        val builder = baseBuilder(context, CHANNEL_CHECKIN, title = CheckInRouting.savedTitle(moodLabel, null), text = "${CheckInPrompts.ENERGY_TEXT} Tap here to skip.")
             .setContentIntent(broadcastPending(context, 33, skip, mutable = false))
             .setOnlyAlertOnce(true)
             .setAutoCancel(false)
@@ -310,15 +311,16 @@ object NotificationHelper {
                 .putExtra(CheckInReceiver.EXTRA_ENERGY, energy.key)
             builder.addAction(0, MoodFeelings.label(energy), broadcastPending(context, 30 + i, intent, mutable = false))
         }
-        notify(context, NOTIF_CHECKIN, builder)
+        notify(context, NOTIF_CHECKIN, builder.withCopy(context, copy))
     }
 
     /**
      * Step 3: one line about the day (filed by CheckInRouting) or one thing to be thankful for; [title] says
      * what was saved. [popUp] (v14, MM4): after the energy step's text was tapped, which closed the shade,
      * the step comes back as a new, silent heads-up on [CHANNEL_CHECKIN_NEXT] instead of an unseen update.
+     * [localOnly] (14.1, WO7; Q53): off the wrist while the watch asks the check-in, so no typing reaches it.
      */
-    fun postCheckInLine(context: Context, title: String, popUp: Boolean = false) {
+    fun postCheckInLine(context: Context, title: String, popUp: Boolean = false, localOnly: Boolean = false) {
         ensureChannels(context)
         if (popUp) NotificationManagerCompat.from(context).cancel(NOTIF_CHECKIN)
         val builder = baseBuilder(context, if (popUp) CHANNEL_CHECKIN_NEXT else CHANNEL_CHECKIN, title = title, text = "One line about today? Or something you're thankful for?")
@@ -328,15 +330,17 @@ object NotificationHelper {
             .addAction(replyAction(context, CheckInReceiver.ACTION_REPLY, 20, "One line", "What happened today?"))
             .addAction(replyAction(context, CheckInReceiver.ACTION_GRATITUDE, 21, "Thankful for…", "Thankful for…"))
             .addAction(0, "Done", broadcastPending(context, 22, checkInIntent(context, CheckInReceiver.ACTION_DONE), mutable = false))
+            .setLocalOnly(localOnly)
         notify(context, NOTIF_CHECKIN, builder)
     }
 
-    /** Step 4: what was saved; it clears itself after a few seconds. */
-    fun postCheckInDone(context: Context, message: String) {
+    /** Step 4: what was saved; it clears itself after a few seconds. [localOnly] as the line step's. */
+    fun postCheckInDone(context: Context, message: String, localOnly: Boolean = false) {
         ensureChannels(context)
         val builder = baseBuilder(context, CHANNEL_CHECKIN, title = "Check-in", text = message)
             .setOnlyAlertOnce(true)
             .setTimeoutAfter(5_000)
+            .setLocalOnly(localOnly)
         notify(context, NOTIF_CHECKIN, builder)
     }
 
