@@ -56,7 +56,7 @@ object WatchModeKeys {
  * can't go to a phone that would answer it unreadable and have the watch drop it.
  */
 object BridgeVersions {
-    /** 14.1.0: `habit_value`. */
+    /** 14.1.0: `habit_value` and `prompt`. */
     const val V14_1 = 140100L
 
     /** The lowest phone version that reads [action]. */
@@ -64,11 +64,37 @@ object BridgeVersions {
         is WatchAction.LogMood, is WatchAction.MoodDetails, is WatchAction.ToggleTask, is WatchAction.ToggleHabit,
         is WatchAction.CycleMode, is WatchAction.StartFocus, is WatchAction.StopFocus, is WatchAction.StartGame,
         is WatchAction.StopGame, is WatchAction.KeepPlaying -> 0L
-        is WatchAction.SetHabitValue -> V14_1
+        is WatchAction.SetHabitValue, is WatchAction.Prompt -> V14_1
     }
 
     /** True when a phone whose state says [phoneVersion] reads [action]. */
     fun phoneReads(action: WatchAction, phoneVersion: Long): Boolean = phoneVersion >= minPhone(action)
+}
+
+/** What a prompt is (14.1, WO7; persisted, never renamed): its channel and its look on the watch. */
+object WatchPromptKinds {
+    const val CHECK_IN = "checkin"
+    const val STILL_PLAYING = "still_playing"
+    const val FOCUS_DONE = "focus_done"
+    const val VAULT = "vault_reminder"
+    const val CHORES = "chores"
+    const val REVIEWS = "reviews"
+    const val MEETING_PREP = "meeting_prep"
+    const val ONE_ON_ONE = "one_on_one"
+
+    /** The check-in's steps (its [WatchPromptStep.key]s). */
+    const val STEP_MOOD = "mood"
+    const val STEP_ENERGY = "energy"
+
+    /** The energy step's way out without an energy: on to the phone's line step. */
+    const val CHOICE_SKIP = "skip"
+}
+
+/** The 14.0 kinds a prompt's choice sends instead of an answer ([WatchChoice.sends]; persisted, never renamed). */
+object WatchChoiceSends {
+    const val KEEP_PLAYING = "keep_playing"
+    const val GAME_STOP = "game_stop"
+    const val HABIT = "habit"
 }
 
 /** Last night's recovery verdict as the bridge names it (14.1, Q49; persisted, never renamed). */
@@ -116,6 +142,33 @@ object WatchLimits {
     const val TEXT = 80
     /** A habit's unit ("ml", "pages"), on one line. */
     const val UNIT = 16
+
+    /** The prompts sent at once (14.1, WO7), newest first, within [PROMPT_BYTES]. */
+    const val PROMPTS = 8
+
+    /**
+     * What the prompts take in a state, at most: the phone leaves out the oldest past it. Two prompts
+     * with every field at its longest fit, and a day's real ones take well under 1 KB each.
+     */
+    const val PROMPT_BYTES = 16 * 1024
+
+    /** A prompt's text: a notification's body, longer than a label. */
+    const val PROMPT_TEXT = 160
+
+    /** The lines under a prompt's text (a reminder's chores and habits), each one [TEXT] long at most. */
+    const val PROMPT_LINES = 6
+
+    /** A step's buttons: the five faces, or three energies and Skip. */
+    const val PROMPT_CHOICES = 6
+
+    /** A button's label. */
+    const val CHOICE_LABEL = 32
+
+    /** A choice's key ("4", "low", "keep") and a step's. */
+    const val CHOICE_KEY = 16
+
+    /** A prompt's steps: the one the phone is at, and the energy the watch walks by itself after a face. */
+    const val PROMPT_STEPS = 2
 
     /**
      * A message larger than this is never decoded: far above any real state (well under 20 KB),

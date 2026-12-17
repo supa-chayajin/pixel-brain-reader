@@ -22,8 +22,8 @@ data class OutboxState(
  * The outbox's rules, pure for the tests. Each action stays until the phone answers it: applied,
  * duplicate, read-only, rejected and unreadable settle it; failed, or no answer, keeps it for the
  * next flush. An action may name an earlier one (a check-in's details their check-in, a stop or a
- * keep its start): it waits until the phone applied that one, and goes when that one was refused,
- * since nothing can complete it.
+ * keep its start, a prompt's answer the answer before): it waits until the phone applied that one,
+ * and goes when that one was refused, since nothing can complete it.
  */
 object Outbox {
 
@@ -37,6 +37,7 @@ object Outbox {
         is WatchAction.StopFocus -> action.startId
         is WatchAction.StopGame -> action.startId
         is WatchAction.KeepPlaying -> action.startId
+        is WatchAction.Prompt -> action.after
         else -> null
     }
 

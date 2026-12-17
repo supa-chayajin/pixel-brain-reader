@@ -83,7 +83,7 @@ data class PendingView(val state: WatchState, val waiting: Waiting) {
                         view = view.copy(sessions = view.sessions.copy(game = view.sessions.game?.copy(askedAt = null, answerBy = null)))
                         waiting = waiting.copy(game = true)
                     }
-                    is WatchAction.LogMood, is WatchAction.MoodDetails -> Unit
+                    is WatchAction.LogMood, is WatchAction.MoodDetails, is WatchAction.Prompt -> Unit
                 }
             }
             return PendingView(view, waiting)

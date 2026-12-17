@@ -14,7 +14,8 @@ import kotlinx.serialization.Serializable
  * once, however often it arrives, and answers it with a [WatchAck].
  *
  * An action may name an earlier one: [MoodDetails] its [LogMood], a stop or a keep its start
- * ([StopFocus.startId], [StopGame.startId], [KeepPlaying.startId]). The watch sends such an action
+ * ([StopFocus.startId], [StopGame.startId], [KeepPlaying.startId]), a prompt's answer the answer to
+ * the step before ([Prompt.after]). The watch sends such an action
  * only once the one it names was answered, so naming one the phone's ledger doesn't hold is answered
  * rejected: that one was lost on one side and will never come. The watch drops an action whose named
  * one was answered rejected, read-only or unreadable, which nothing can complete.
@@ -181,6 +182,23 @@ sealed interface WatchAction {
         val startedAt: Long? = null,
         val startId: String? = null
     ) : WatchAction
+
+    /**
+     * An answer to a prompt's [step] (14.1, WO7): [choice], one of that step's choice keys, or null when
+     * the prompt was cleared on the watch. [after]: the answer to the step before (the check-in's face
+     * before its energy), which the phone must have applied first; a step the phone already moved past
+     * is answered rejected, and the next state shows where it stands.
+     */
+    @Serializable
+    @SerialName("prompt")
+    data class Prompt(
+        override val id: String,
+        override val at: Long,
+        val prompt: String,
+        val step: String = "",
+        val choice: String? = null,
+        val after: String? = null
+    ) : WatchAction
 }
 
 /** What the phone did with an action. Only [FAILED] is worth sending again ([retry]). */
@@ -239,7 +257,12 @@ data class WatchAck(
 @Serializable
 data class WatchHello(
     /** The watch app's version code, for the phone to know what the watch understands (0 when unknown). */
-    val versionCode: Long = 0L
+    val versionCode: Long = 0L,
+    /**
+     * 14.1 (WO7): the watch app may post notifications. The phone keeps its own copies of the prompts
+     * off the wrist only while a watch says so (Q58); the watch says hello again when it changes.
+     */
+    val notifications: Boolean = false
 )
 
 /** The checks every action passes before the phone applies it; the watch can run them before queuing. */
@@ -288,6 +311,9 @@ object WatchActions {
             is WatchAction.StopGame -> isMoment(action.startedAt) && isOptionalId(action.startId)
             is WatchAction.KeepPlaying -> isMoment(action.startedAt) && isOptionalId(action.startId)
             is WatchAction.StartGame -> action.page == null || (action.page.isNotEmpty() && action.page.length <= MAX_KEY)
+            is WatchAction.Prompt -> isRef(action.prompt) && action.step.length <= WatchLimits.CHOICE_KEY &&
+                (action.choice == null || (action.choice.isNotEmpty() && action.choice.length <= WatchLimits.CHOICE_KEY)) &&
+                isOptionalId(action.after)
         }
     }
 

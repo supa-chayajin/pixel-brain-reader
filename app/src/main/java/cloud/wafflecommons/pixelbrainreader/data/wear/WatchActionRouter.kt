@@ -123,6 +123,8 @@ class WatchActionRouter @Inject constructor(
             is WatchAction.StartGame -> startGame(action.page, at, now, zone)
             is WatchAction.StopGame -> Outcome(stopGame(action, at, now, zone))
             is WatchAction.KeepPlaying -> Outcome(keepPlaying(action, now))
+            // No prompt is kept on this phone yet: the watch drops the answer.
+            is WatchAction.Prompt -> Outcome(AckStatus.REJECTED)
         }
     }
 

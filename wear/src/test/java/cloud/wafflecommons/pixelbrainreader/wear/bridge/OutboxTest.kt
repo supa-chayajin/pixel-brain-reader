@@ -122,6 +122,17 @@ class OutboxTest {
     }
 
     @Test
+    fun `a prompt's answer waits for the answer before, and goes with it when that one is refused`() {
+        val face = WatchAction.Prompt("f", now, prompt = "checkin:2026-12-17", step = "mood", choice = "4")
+        val energy = WatchAction.Prompt("e", now, prompt = "checkin:2026-12-17", step = "energy", choice = "low", after = "f")
+        val state = queue(face, energy)
+
+        assertEquals(listOf("f"), Outbox.sendable(state, BridgeVersions.V14_1).ids())
+        assertEquals(listOf("e"), Outbox.sendable(state.answer("f", AckStatus.APPLIED), BridgeVersions.V14_1).ids())
+        assertTrue(state.answer("f", AckStatus.REJECTED).pending.isEmpty())
+    }
+
+    @Test
     fun `a refusal takes along what names what it took`() {
         val start = WatchAction.StartGame(id = "g1", at = now)
         val keep = WatchAction.KeepPlaying(id = "k1", at = now, startId = "g1")

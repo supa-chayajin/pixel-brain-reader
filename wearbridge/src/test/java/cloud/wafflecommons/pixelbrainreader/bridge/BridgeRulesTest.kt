@@ -124,14 +124,35 @@ class BridgeRulesTest {
             WatchAction.CycleMode("e", at), WatchAction.StartFocus("f", at, 25), WatchAction.StopFocus("g", at),
             WatchAction.StartGame("h", at), WatchAction.StopGame("i", at), WatchAction.KeepPlaying("j", at)
         )
-        val number = WatchAction.SetHabitValue("k", at, "water", 250.0)
+        val fourteenOne = listOf(
+            WatchAction.SetHabitValue("k", at, "water", 250.0),
+            WatchAction.Prompt("l", at, prompt = "checkin:2026-12-17", step = WatchPromptKinds.STEP_MOOD, choice = "4")
+        )
 
         // A 14.0 phone, or no state yet: 0.
         assertTrue(fourteenZero.all { BridgeVersions.phoneReads(it, 0L) })
-        assertFalse(BridgeVersions.phoneReads(number, 0L))
-        assertFalse(BridgeVersions.phoneReads(number, 140000L))
-        assertTrue(BridgeVersions.phoneReads(number, BridgeVersions.V14_1))
-        assertTrue(BridgeVersions.phoneReads(number, 150000L))
+        for (action in fourteenOne) {
+            assertFalse(BridgeVersions.phoneReads(action, 0L))
+            assertFalse(BridgeVersions.phoneReads(action, 140000L))
+            assertTrue(BridgeVersions.phoneReads(action, BridgeVersions.V14_1))
+            assertTrue(BridgeVersions.phoneReads(action, 150000L))
+        }
+    }
+
+    @Test
+    fun `a prompt's answer names its prompt, a short step and choice, and the answer before by its id`() {
+        val answer = WatchAction.Prompt("a", at, prompt = "checkin:2026-12-17", step = WatchPromptKinds.STEP_ENERGY, choice = "low", after = "b")
+
+        assertTrue(WatchActions.isWellFormed(answer))
+        // Cleared on the watch: no choice.
+        assertTrue(WatchActions.isWellFormed(answer.copy(choice = null, after = null)))
+        assertTrue(WatchActions.isWellFormed(answer.copy(step = "")))
+        assertFalse(WatchActions.isWellFormed(answer.copy(prompt = " ")))
+        assertFalse(WatchActions.isWellFormed(answer.copy(prompt = "p".repeat(WatchActions.MAX_REF + 1))))
+        assertFalse(WatchActions.isWellFormed(answer.copy(choice = "")))
+        assertFalse(WatchActions.isWellFormed(answer.copy(choice = "c".repeat(WatchLimits.CHOICE_KEY + 1))))
+        assertFalse(WatchActions.isWellFormed(answer.copy(step = "s".repeat(WatchLimits.CHOICE_KEY + 1))))
+        assertFalse(WatchActions.isWellFormed(answer.copy(after = "a|1")))
     }
 
     @Test

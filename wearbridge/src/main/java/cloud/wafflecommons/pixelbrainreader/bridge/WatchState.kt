@@ -34,7 +34,13 @@ data class WatchState(
     /** The Work glances: present in Work mode only, and never under screen-share safe. */
     val work: WatchWork? = null,
     /** Sleep, steps and the recovery verdict as the phone computed them: absent under screen-share safe. */
-    val vitals: WatchVitals? = null
+    val vitals: WatchVitals? = null,
+    /**
+     * The notifications the watch posts itself (14.1, WO7): never under the Work glance's rule broken
+     * (a meeting's and a 1:1's), never a note's text, People or the private journal. A 14.0 watch
+     * ignores them, and the phone's own copies then reach its wrist as before.
+     */
+    val prompts: List<WatchPrompt> = emptyList()
 )
 
 /**
@@ -225,4 +231,49 @@ data class WatchVitals(
     val recovery: String? = null,
     val recoveryLevel: String? = null,
     val measuredAt: Long? = null
+)
+
+/**
+ * A notification the watch posts itself (14.1, WO7; the owner's Q53–Q59): the evening check-in,
+ * "Still playing?", Focus done and Settings › Reminders' five ([WatchPromptKinds]). The phone writes
+ * every word, so a new reminder needs no watch release, and keeps its own copy off the wrist while a
+ * watch posts these (Q58); clearing one clears the other.
+ *
+ * [steps]: the step the phone is at, then the ones the watch walks by itself after an answer (the
+ * check-in's energy after its face), so a check-in runs at once, the phone near or not. [endsAt]:
+ * when it stops being asked (the phone's midnight, "Still playing?"'s deadline); null = until it is
+ * answered or cleared.
+ */
+@Serializable
+data class WatchPrompt(
+    /** One per occurrence (`checkin:2026-12-17`, `still_playing:<start>:<asked>`, …): the watch's notification tag. */
+    val id: String,
+    val kind: String,
+    val steps: List<WatchPromptStep> = emptyList(),
+    val postedAt: Long = 0L,
+    val endsAt: Long? = null
+)
+
+/** One step of a prompt: what an answer names it by ([key], "" for a prompt of one step), its words and its [choices]. */
+@Serializable
+data class WatchPromptStep(
+    val key: String = "",
+    val title: String,
+    val text: String = "",
+    /** A few lines under the text: a reminder's chores and habits. */
+    val lines: List<String> = emptyList(),
+    val choices: List<WatchChoice> = emptyList()
+)
+
+/**
+ * One of a step's buttons. A choice that already has a 14.0 kind sends that kind ([sends], a
+ * [WatchChoiceSends] key, with what it needs in [ref]: the session's start for Keep playing and Stop,
+ * the habit's id for a habit); "" = an answer to the prompt ([WatchAction.Prompt], naming [key]).
+ */
+@Serializable
+data class WatchChoice(
+    val key: String,
+    val label: String,
+    val sends: String = "",
+    val ref: String = ""
 )

@@ -41,7 +41,10 @@ class BridgeCodecTest {
         WatchAction.MoodDetails("a22", at, checkIn = "a1", energy = "", quadrant = "", score = 4),
         WatchAction.SetHabitValue("a23", at, habitId = "water", value = 1750.0),
         WatchAction.SetHabitValue("a24", at, habitId = "water", value = 0.0),
-        WatchAction.StartGame("a25", at, page = "0123456789abcdef0123456789abcdef")
+        WatchAction.StartGame("a25", at, page = "0123456789abcdef0123456789abcdef"),
+        WatchAction.Prompt("a26", at, prompt = "checkin:2026-12-17", step = WatchPromptKinds.STEP_MOOD, choice = "4"),
+        WatchAction.Prompt("a27", at, prompt = "checkin:2026-12-17", step = WatchPromptKinds.STEP_ENERGY, choice = "low", after = "a26"),
+        WatchAction.Prompt("a28", at, prompt = "focus_done:1797000000000")
     )
 
     @Test
@@ -210,6 +213,47 @@ class BridgeCodecTest {
     }
 
     @Test
+    fun `a 14_0 hello reads as a watch that posts no notification`() {
+        assertEquals(WatchHello(140000L, notifications = false), BridgeCodec.decodeHello("""{"v":1,"body":{"versionCode":140000}}""".encodeToByteArray()))
+        assertEquals(WatchHello(140100L, notifications = true), BridgeCodec.decodeHello(BridgeCodec.encode(WatchHello(140100L, notifications = true))))
+    }
+
+    @Test
+    fun `a 14_0 state reads with no prompt`() {
+        assertEquals(emptyList<WatchPrompt>(), BridgeCodec.decodeState("""{"v":1,"body":{"day":"2026-12-17"}}""".encodeToByteArray())?.prompts)
+    }
+
+    @Test
+    fun `prompts at their caps stay within their budget, and a day's real ones take little`() {
+        val widest = "\u4e2d"
+        val worst = List(2) { prompt(it, text = widest) }
+        val real = listOf(
+            WatchPrompt(
+                "checkin:2026-12-17", WatchPromptKinds.CHECK_IN, postedAt = at, endsAt = at + 3_600_000L,
+                steps = listOf(
+                    WatchPromptStep(WatchPromptKinds.STEP_MOOD, "How was today?", "One tap for your mood, one for your energy.",
+                        choices = List(5) { WatchChoice("${it + 1}", listOf("😫", "😕", "😐", "🙂", "😄")[it]) }),
+                    WatchPromptStep(WatchPromptKinds.STEP_ENERGY, "Mood saved. And your energy?",
+                        choices = listOf("low", "medium", "high", "skip").map { WatchChoice(it, it.replaceFirstChar { c -> c.uppercase() }) })
+                )
+            ),
+            WatchPrompt(
+                "still_playing:1797000000000:1797010800000", WatchPromptKinds.STILL_PLAYING, postedAt = at, endsAt = at + 3_600_000L,
+                steps = listOf(WatchPromptStep(title = "Still playing Hades?", text = "Playing since 20:15. No answer by 23:15: the session ends at 22:15.",
+                    choices = listOf(WatchChoice("keep", "Keep playing", WatchChoiceSends.KEEP_PLAYING, "1797000000000"),
+                        WatchChoice("stop", "Stop", WatchChoiceSends.GAME_STOP, "1797000000000"))))
+            )
+        )
+
+        val worstSize = BridgeCodec.encode(WatchState(prompts = worst)).size - BridgeCodec.encode(WatchState()).size
+        val realSize = BridgeCodec.encode(WatchState(prompts = real)).size - BridgeCodec.encode(WatchState()).size
+
+        assertTrue("two widest prompts take $worstSize bytes", worstSize <= WatchLimits.PROMPT_BYTES)
+        assertTrue("a check-in and a question take $realSize bytes", realSize < 2 * 1024)
+        assertEquals(WatchState(prompts = worst), BridgeCodec.decodeState(BridgeCodec.encode(WatchState(prompts = worst))))
+    }
+
+    @Test
     fun `a full state with every list at its cap stays under 20 KB`() {
         val size = BridgeCodec.encode(fullState()).size
 
@@ -220,12 +264,28 @@ class BridgeCodecTest {
     fun `the worst text the phone can send still fits in a message the watch reads`() {
         // Three UTF-8 bytes for each char, the most a line holds (control characters never reach one).
         val widest = "\u4e2d".repeat(WatchLimits.TEXT)
-        val state = fullState(text = widest, id = "x".repeat(WatchActions.MAX_REF))
+        // The prompts at their budget: two with every field at its longest.
+        val state = fullState(text = widest, id = "x".repeat(WatchActions.MAX_REF)).copy(prompts = List(2) { prompt(it, text = "\u4e2d") })
 
         val bytes = BridgeCodec.encode(state)
 
         assertTrue("the widest state takes ${bytes.size} bytes", bytes.size <= WatchLimits.MAX_MESSAGE_BYTES)
         assertEquals(state, BridgeCodec.decodeState(bytes))
+    }
+
+    /** A prompt with every field at its longest, [text] repeated to each one's length. */
+    private fun prompt(n: Int, text: String): WatchPrompt {
+        fun long(max: Int) = text.repeat(max)
+        val step = WatchPromptStep(
+            key = "k".repeat(WatchLimits.CHOICE_KEY),
+            title = long(WatchLimits.TEXT),
+            text = long(WatchLimits.PROMPT_TEXT),
+            lines = List(WatchLimits.PROMPT_LINES) { long(WatchLimits.TEXT) },
+            choices = List(WatchLimits.PROMPT_CHOICES) {
+                WatchChoice("c".repeat(WatchLimits.CHOICE_KEY), long(WatchLimits.CHOICE_LABEL), WatchChoiceSends.HABIT, "r".repeat(WatchActions.MAX_KEY))
+            }
+        )
+        return WatchPrompt("p$n:" + "x".repeat(WatchActions.MAX_REF - 3), WatchPromptKinds.CHORES, List(WatchLimits.PROMPT_STEPS) { step }, at, at + 1)
     }
 
     /** Every list at its cap, every text at its length: what a busy day on a phone in Work mode sends. */
