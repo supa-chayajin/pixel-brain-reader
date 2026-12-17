@@ -281,7 +281,7 @@ owner asked for the same morning and the fixes of a full pre-release review.
 
 ### 12.20.0 and after — The second brain (each gated on R1)
 
-- [ ] **K1 Smaller embedder.** int8 MiniLM (`scripts/convert_minilm.py`): the ~448 MB asset
+- [x] **K1 Smaller embedder.** *(Closed on 17 December 2026: the variable-length export shipped in 13.7.0; the int8 model is carried into the vault's ROADMAP_V15, later, without a date.)* int8 MiniLM (`scripts/convert_minilm.py`): the ~448 MB asset
       drops to ~120 MB and the APK from ~600 MB to ~170 MB, and indexing gets faster. Bump
       `EMBEDDER_SCHEMA_VERSION`. It ships only if R1's recall holds. *(Oct 17 3.7.)*
       Measured 2026-11-11: passages are ~99 tokens (median, p90 156) but every inference pays the
@@ -306,10 +306,10 @@ owner asked for the same morning and the fixes of a full pre-release review.
 
 - [x] **W2 Workshop kit (C14).** *(12.21.0: from a meeting note's agenda, a four-column board, the French synthesis beside the meeting)* An agenda timer, a capture board, and a French synthesis note at
       the end. *(v11 C14.)*
-- [ ] **W3 Security watch (C12).** A weekly digest note of public advisories (OSV) for a watchlist
+- [x] **W3 Security watch (C12).** *(Shipped in 13.6.0.)* A weekly digest note of public advisories (OSV) for a watchlist
       kept in `99_System/`, matched on the device. The desktop tooling scans lockfiles (its own
       RFC); the phone keeps the weekly view and the evidence-report line. *(v11 C12.)*
-- [ ] **W4 Small toolkit wins** *(V12 §8; 12.20.0 shipped E4 and E17; 12.21.0 E3, E6, E7 and E1's tabs; E2 and E1's widgets remain)*:
+- [x] **W4 Small toolkit wins** *(E2 and E1's widgets shipped in 13.6.0.)* *(V12 §8; 12.20.0 shipped E4 and E17; 12.21.0 E3, E6, E7 and E1's tabs; E2 and E1's widgets remain)*:
   - mission-log entry templates, one tap from the tile (E4);
   - a leave from an all-day calendar event (E3);
   - board swipe and WIP limits (E6);
@@ -325,14 +325,14 @@ owner asked for the same morning and the fixes of a full pre-release review.
       *(Oct 17 3.3; V12 6.5.)*
 - [x] **L2 Personal experiments (N-of-1).** *(12.21.0: in Life Stats; mood, sleep, HRV or tasks; the result once the trial is over)* A hypothesis, an intervention habit, a 14-day baseline
       then a 14-day trial, with a bootstrap 95% CI. Comes after L1. *(Oct 17 6.4.)*
-- [ ] **L3 Days like this.** Each day becomes one embedded day document, for "find days like
+- [x] **L3 Days like this.** *(Shipped in 13.6.0.)* Each day becomes one embedded day document, for "find days like
       today". Private notes count only when T3 is on. *(Oct 17 5.2.)*
-- [ ] **L4 Small wins.** Streak protection (E15), a 15-minute chore reset (E16), and dropped images
+- [x] **L4 Small wins.** *(E15 and E16 shipped in 12.20.0, the dropped images in 13.6.0.)* Streak protection (E15), a 15-minute chore reset (E16), and dropped images
       compressed (the ideas list, 6.2). *(12.20.0 shipped E15 and E16; the images remain.)*
 
 ### 13.0 — Platform (each starts from a written plan)
 
-- [ ] **X1 Wear OS companion** (RFC-007, deferred on 2026-11-04). Tiles for mood, the next action
+- [x] **X1 Wear OS companion** *(Shipped in 14.0.0 and 14.1.0, from RFC-010.)* (RFC-007, deferred on 2026-11-04). Tiles for mood, the next action
       and focus; voice capture to the inbox. It needs a new module and new dependencies (#9).
 - [x] **X2 Capture anything.** *(13.0.0: the Capture screen once unlocked, and an image shared to the app; ML Kit bundled)* A photo goes through on-device text recognition into an inbox note,
       with the image attached. A new dependency (#9). *(Oct 17 6.6.)*
