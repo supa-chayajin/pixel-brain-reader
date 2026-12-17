@@ -9,13 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 The int8 encoder waits, without a date.
 
-## [14.1.0] — in progress
+## [14.1.0] — 2026-12-17
 
 The rest of the watch companion (RFC-010 in the vault), from the owner's answers of 17 December
-(`documentation/plans/2026-12-17-14.1-the-rest-of-the-watch.md`, Q48–Q82): the Today, Session, Work
+(`documentation/plans/2026-12-17-14.1-the-rest-of-the-watch.md`, Q48–Q91): the Today, Session, Work
 and Vitals tiles, the app's Today and Session pages, the session's timer and Ongoing Activity, the
 watch's own notifications, which retire 13.7's watch card, and Orbit rearranged after the Pixel
-Watch's Active face. Voice from the watch is dropped (Q60), and with it the Capture screen.
+Watch's Active face. Voice from the watch is dropped (Q60), and with it the Capture screen. On the
+phone, the vault's hand-offs: the weekly review goes and the monthly reports stay, what moves my mood
+counts check-ins on the Mood Meter, lookalike console titles are held back and a page can say "Not a
+game", and the personal monthly report goes beside last month's.
 
 ### Added
 
@@ -133,6 +136,25 @@ Watch's Active face. Voice from the watch is dropped (Q60), and with it the Capt
   not sent again (the phone refused it, and every tile said so for an hour).
 - **A measurable habit ticked from the Habits widget earns its full XP**: 30 at its target, as on the
   Habits screen, instead of the partial day's 10.
+
+### Notes
+
+- No Room change (still version 36) and no new library: every lockfile stays as 14.0 left it. The
+  watch app declares `POST_NOTIFICATIONS` (Q24) and asks for it once, the first time it opens
+  without it.
+- New persisted keys: the bridge's `habit_value` and `prompt` kinds; the prompts' kinds (`checkin`,
+  `still_playing`, `focus_done`, `vault_reminder`, `chores`, `reviews`, `meeting_prep`,
+  `one_on_one`); the recovery levels (`below`, `usual`, `better`); the phone's store
+  `watch_prompts`; on the watch, the preferences `tile_taps`, `watch_app`, `watch_link` and
+  `watch_notices`, and the notification channels `session`, `checkin`, `still_playing`, `focus_done`
+  and `reminders`. Retired: `weekly_review_written`, the `weekly_review` screen key (it leads
+  nowhere) and 13.7's watch card's settings, forgotten once nothing of the card is left.
+- Either side can be updated first: a 14.0 watch keeps getting the phone's copies of its
+  notifications, and a kind a 14.0 phone can't read (a habit's number) waits on the watch, which says
+  "Update the phone app".
+- Checked on the emulators: the gates, the debug builds of both apps, then the minified release
+  builds (the watch app opened and its five tiles added, the phone's screens opened through their
+  links, no crash).
 
 ## [14.0.0] — 2026-12-13
 
