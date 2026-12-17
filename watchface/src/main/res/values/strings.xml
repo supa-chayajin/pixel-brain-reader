@@ -2,7 +2,7 @@
 <!-- The format reads its resources by name (res/raw/watchface.xml names the drawables and the
      strings; the system reads watchface.xml and watch_face_info.xml): tools:keep says so to lint. -->
 <resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@raw/watchface,@xml/watch_face_info,@drawable/shape_*,@string/palette_*,@string/slot_*">
+    tools:keep="@raw/watchface,@xml/watch_face_info,@drawable/shape_*,@drawable/weather_*,@string/palette_*,@string/slot_*">
     <!-- The face's name in the watch face picker. -->
     <string name="watch_face_name">Orbit</string>
 
@@ -12,13 +12,13 @@
     <string name="palette_coral">Coral</string>
     <string name="palette_lavender">Lavender</string>
 
-    <!-- The face editor: the eight complication slots. -->
+    <!-- The face editor: the eight complication slots (14.1, Q70). -->
     <string name="slot_mood">Mood</string>
-    <string name="slot_session">Session</string>
+    <string name="slot_heart_rate">Heart rate</string>
     <string name="slot_tasks">Tasks</string>
     <string name="slot_habits">Habits</string>
-    <string name="slot_vitals">Vitals</string>
+    <string name="slot_sleep">Sleep</string>
     <string name="slot_steps">Steps</string>
-    <string name="slot_battery">Battery</string>
-    <string name="slot_meeting">Next meeting</string>
+    <string name="slot_zone_minutes">Zone minutes</string>
+    <string name="slot_distance">Distance</string>
 </resources>

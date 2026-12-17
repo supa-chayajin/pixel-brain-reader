@@ -12,10 +12,10 @@ The int8 encoder waits, without a date.
 ## [14.1.0] — in progress
 
 The rest of the watch companion (RFC-010 in the vault), from the owner's answers of 17 December
-(`documentation/plans/2026-12-17-14.1-the-rest-of-the-watch.md`, Q48–Q69): the Today, Session, Work
-and Vitals tiles, the app's Today and Session pages, the session's timer and Ongoing Activity, and
-the watch's own notifications, which retire 13.7's watch card. Voice from the watch is dropped (Q60),
-and with it the Capture screen.
+(`documentation/plans/2026-12-17-14.1-the-rest-of-the-watch.md`, Q48–Q82): the Today, Session, Work
+and Vitals tiles, the app's Today and Session pages, the session's timer and Ongoing Activity, the
+watch's own notifications, which retire 13.7's watch card, and Orbit rearranged after the Pixel
+Watch's Active face. Voice from the watch is dropped (Q60), and with it the Capture screen.
 
 ### Added
 
@@ -24,11 +24,22 @@ and with it the Capture screen.
   its tags added on the phone afterwards. Up to 60 tags travel; a tag over 64 characters stays on the
   phone. A 14.0 watch keeps its six.
 
-
 ### Changed
 
+- **Orbit shows the Pixel Watch's Active infos, where Active shows them** (Q70–Q82): the shapes
+  stay, the infos move. The clover keeps the mood and the top circle the tasks; the scallop shows
+  the heart rate, the squircle the habits (now with a ring), and the lower circle the weather, which
+  the face draws from the watch's own weather (no permission; "--" until the watch knows where it
+  is). Zone minutes, steps, distance and sleep run along the edge at Active's sizes, each with its
+  icon, its value and its gauge; the date sits at 12 o'clock and the battery at 6, both drawn by the
+  face. Always-on shows everything as it is when active; only the time changes, its pill a line and
+  its digits lighter. The next meeting and the running session leave Orbit; their complications
+  stay for other faces. **After installing, pick Orbit's slots again, or add Orbit afresh:** a face
+  keeps its picks by slot, so an Orbit from 14.0 shows its old picks in the new places, and zone
+  minutes and distance have no default: they are chosen in the face's editor.
 - **The sleep complication shows the time alone** (Q81): "7h12", without "Sleep"; the moon beside it
   says it, and TalkBack still reads "Slept 7 hours 12 minutes last night".
+
 ### Fixed
 
 - **The 23:50 burn no longer writes an archived daily note back** (Q67): Room keeps every board it
