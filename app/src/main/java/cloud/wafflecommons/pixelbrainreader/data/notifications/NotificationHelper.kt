@@ -140,7 +140,7 @@ object NotificationHelper {
                 "Monthly reports",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "When the weekly review or a monthly report is written. Quiet."
+                description = "When a monthly report is written. Quiet."
                 group = GROUP_REMINDERS
             }
         )

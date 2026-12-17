@@ -619,7 +619,7 @@ private fun MeterMixCard(meter: MoodMeterPatternsResult, today: LocalDate, modif
     }
     StatsCard(title = "On the Mood Meter", icon = Icons.Rounded.GridView, accent = scheme.tertiary, modifier = modifier) {
         Text(
-            "Each day once, by the quadrant most of its check-ins fall in.",
+            "Each check-in by its own quadrant.",
             style = MaterialTheme.typography.bodyMedium,
             color = scheme.onSurfaceVariant
         )
@@ -888,7 +888,8 @@ private fun WeekCard(week: WeekPattern, streak: Int, modifier: Modifier = Modifi
 @Composable
 private fun PatternsFooter(modifier: Modifier = Modifier) {
     Text(
-        "Each day counts once, by its average. These go with your mood; they don't say why. " +
+        "Your mood counts each day once, by its average; the Mood Meter counts each check-in. " +
+            "These go with your mood; they don't say why. " +
             "With many tags, about one row in twenty can look clear by chance.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
