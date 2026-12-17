@@ -53,10 +53,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        // Allowed just now: a session already running gets its notification at once.
+        // Allowed just now: a session already running gets its notification at once, the phone's prompts
+        // theirs, and the phone hears it (14.1, WO7: it then keeps its copies off the wrist).
         if (notificationsAsked && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
             notificationsAsked = false
             graph.scope.launch { graph.sessions.refresh() }
+            graph.scope.launch { graph.notices.refresh() }
+            graph.scope.launch { graph.link.onGrantMaybeChanged() }
         }
     }
 

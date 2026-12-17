@@ -259,6 +259,12 @@
             android:name=".session.SessionActionReceiver"
             android:exported="false" />
 
+        <!-- The watch's own notifications' choices and clears (14.1, WO7): only this app's own
+             notifications reach it. -->
+        <receiver
+            android:name=".notify.NoticeReceiver"
+            android:exported="false" />
+
         <!-- The watch's clock or zone changed: the complications and the tile count the day afresh.
              Not exported: Android still delivers both of its own broadcasts to it. -->
         <receiver

@@ -7,8 +7,10 @@ import cloud.wafflecommons.pixelbrainreader.bridge.WatchAction
 import cloud.wafflecommons.pixelbrainreader.wear.bridge.OutboxStore
 import cloud.wafflecommons.pixelbrainreader.wear.bridge.PhoneLink
 import cloud.wafflecommons.pixelbrainreader.wear.bridge.PlayPhoneTransport
+import cloud.wafflecommons.pixelbrainreader.wear.bridge.PrefsGrantMemory
 import cloud.wafflecommons.pixelbrainreader.wear.bridge.StateStore
 import cloud.wafflecommons.pixelbrainreader.wear.complication.ComplicationUpdates
+import cloud.wafflecommons.pixelbrainreader.wear.notify.NoticePoster
 import cloud.wafflecommons.pixelbrainreader.wear.session.SessionOngoing
 import cloud.wafflecommons.pixelbrainreader.wear.tile.TapLedger
 import cloud.wafflecommons.pixelbrainreader.wear.tile.TileUpdates
@@ -32,8 +34,10 @@ class WearApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        // A reboot clears the notifications: the running session comes back as the process starts (14.1, WO3c).
+        // A reboot clears the notifications: the running session (14.1, WO3c) and the phone's prompts
+        // (WO7) come back as the process starts.
         graph.scope.launch { graph.sessions.refresh() }
+        graph.scope.launch { graph.notices.refresh() }
     }
 }
 
@@ -61,6 +65,9 @@ class WearGraph(private val app: Application) {
     /** The running session's notification (14.1, WO3c): follows each new state, a clock change and a tap. */
     val sessions = SessionOngoing(app, states, outbox)
 
+    /** The watch's own notifications (14.1, WO7): the phone's prompts, at each new state, a clock change and a tap. */
+    val notices = NoticePoster(app, states, outbox)
+
     /** The tiles (14.1, WO3b): asked again only when what one shows changed. */
     val tiles = TileUpdates(app)
 
@@ -75,9 +82,12 @@ class WearGraph(private val app: Application) {
         clock = System::currentTimeMillis,
         elapsed = SystemClock::elapsedRealtime,
         scope = scope,
+        notificationsAllowed = { NoticePoster.notificationsAllowed(app) },
+        grantMemory = PrefsGrantMemory(app),
         onStateChanged = { change ->
             complications.onStateChanged(change.before, change.after)
             scope.launch { sessions.refresh() }
+            scope.launch { notices.refresh() }
             tilesMayChange()
         }
     )
@@ -108,6 +118,7 @@ class WearGraph(private val app: Application) {
         tiles.requestAll()
         complications.requestAll()
         scope.launch { sessions.refresh() }
+        scope.launch { notices.refresh() }
     }
 
     private fun versionCode(): Long = try {

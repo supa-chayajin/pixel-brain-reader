@@ -21,4 +21,12 @@
     <string name="session_channel_description">A Focus or game session running on the phone, with its timer.</string>
     <string name="session_stop">Stop</string>
     <string name="session_keep_playing">Keep playing</string>
+    <string name="notice_checkin_channel_name">Evening check-in</string>
+    <string name="notice_checkin_channel_description">The phone\'s evening check-in: your mood, then its energy.</string>
+    <string name="notice_still_playing_channel_name">Still playing?</string>
+    <string name="notice_still_playing_channel_description">Asked during a long game session, with Keep playing and Stop.</string>
+    <string name="notice_focus_done_channel_name">Focus done</string>
+    <string name="notice_focus_done_channel_description">A Focus session that ran to its end.</string>
+    <string name="notice_reminders_channel_name">Reminders</string>
+    <string name="notice_reminders_channel_description">The phone\'s reminders: the private vault, chores and habits, reviews and meetings.</string>
 </resources>

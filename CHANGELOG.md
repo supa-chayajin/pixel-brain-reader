@@ -23,6 +23,16 @@ Watch's Active face. Voice from the watch is dropped (Q60), and with it the Capt
   (Activities, People, Places) and most used first, so a check-in logged on the watch no longer needs
   its tags added on the phone afterwards. Up to 60 tags travel; a tag over 64 characters stays on the
   phone. A 14.0 watch keeps its six.
+- **The watch's own notifications** (WO7, Q53–Q59): with 14.1's watch app allowed to post, the
+  evening check-in, "Still playing?", Focus done and Settings › Reminders' reminders (the private vault,
+  chores & habits, the weekly review and monthly reports, meeting prep and the 1:1, the last two in Work
+  mode only) come from the watch app itself, their buttons on the wrist: the check-in's five faces, then
+  its energy (the line to type stays on the phone), Keep playing and Stop, Focus done's Log it, a habit
+  ticked from the chores reminder. A tap counts at once, the phone near or not, and reaches the phone when
+  it's back; the check-in and the reminders last until the phone's midnight, "Still playing?" until its
+  answer is due. Clearing one on either side clears the other. While the watch posts them, the phone
+  keeps its copies, and its Focus and game Live Updates, off the wrist; the phone's switches and Shows in
+  decide both. A 14.0 watch, or one whose notifications are off, keeps getting the phone's.
 - **The running session on the watch** (WO3c, Q23): a Focus or game session running on the phone
   shows on the watch as an ongoing activity, its icon on the face and its timer in the notification
   list ("Focus · 28:43" counting down, the game counting up), until Focus ends or "Still playing?"

@@ -98,6 +98,17 @@ class PhoneLinkTest {
         scope.cancel()
     }
 
+    private var allowed = false
+
+    /** What the phone last heard of the grant, as the watch's preferences keep it. */
+    private val grants = object : GrantMemory {
+        var value: Boolean? = null
+        override fun last(): Boolean? = value
+        override fun remember(allowed: Boolean) {
+            value = allowed
+        }
+    }
+
     private fun link(outbox: File = File(folder.root, "outbox.json")): PhoneLink = PhoneLink(
         transport = transport,
         outbox = OutboxStore(outbox),
@@ -107,6 +118,8 @@ class PhoneLinkTest {
         elapsed = { ticks },
         scope = scope,
         sleep = sleeps::sleep,
+        notificationsAllowed = { allowed },
+        grantMemory = grants,
         onStateChanged = { tileUpdates++ }
     )
 
@@ -433,5 +446,31 @@ class PhoneLinkTest {
         assertEquals(Queued.NOT_KEPT, link.enqueue(mood("m1")))
         assertEquals(emptyList<String>(), transport.actions())
         assertEquals(Queued.KEPT, link().enqueue(mood("m2")))
+    }
+    @Test
+    fun `each hello says the notification grant, and a grant that changed is said at the next chance`() = runBlocking {
+        val link = link()
+        allowed = true
+
+        link.onAppStart()
+        assertEquals(1, transport.hellos())
+        assertEquals(true, BridgeCodec.decodeHello(transport.sent.last { it.first == BridgePaths.HELLO }.second)?.notifications)
+        assertEquals(true, grants.value)
+
+        // Unchanged: nothing more.
+        link.onGrantMaybeChanged()
+        assertEquals(1, transport.hellos())
+
+        // Turned off in the watch's settings while the app was closed: said with the phone's next message.
+        allowed = false
+        advance(PhoneLink.HELLO_GAP_MS)
+        link.onMessage(BridgePaths.STATE, BridgeCodec.encode(WatchState(publishedAt = now, day = "2026-12-12")))
+        assertEquals(2, transport.hellos())
+        assertEquals(false, BridgeCodec.decodeHello(transport.sent.last { it.first == BridgePaths.HELLO }.second)?.notifications)
+
+        // Allowed again from the app's ask: said at once.
+        allowed = true
+        link.onGrantMaybeChanged()
+        assertEquals(3, transport.hellos())
     }
 }

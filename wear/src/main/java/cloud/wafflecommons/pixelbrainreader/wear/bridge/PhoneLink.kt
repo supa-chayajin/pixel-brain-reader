@@ -59,6 +59,10 @@ class PhoneLink(
     private val elapsed: () -> Long,
     private val scope: CoroutineScope,
     private val sleep: suspend (Long) -> Unit = { delay(it) },
+    /** Whether the watch app may post its own notifications now (14.1, WO7): said in each hello. */
+    private val notificationsAllowed: () -> Boolean = { false },
+    /** What the last hello the phone got said of that grant, kept across processes. */
+    private val grantMemory: GrantMemory = GrantMemory.None,
     private val onStateChanged: (StateChange) -> Unit
 ) {
 
@@ -149,14 +153,28 @@ class PhoneLink(
             }
             BridgePaths.STATE -> BridgeCodec.decodeState(bytes)?.let { state -> states.save(state)?.let(onStateChanged) }
         }
+        // A grant changed with the app closed (allowed in the watch's settings): the phone hears it with its next message.
+        if (grantChanged() && claimGlanceHello()) sendHello()
         flush(fresh = moved)
     }
 
-    /** The app came to the screen: hello once a process (until one goes out), then what is queued. */
+    /** The app came to the screen: hello once a process (until one goes out) or when the grant changed, then what is queued. */
     suspend fun onAppStart() {
-        if (!greeted) sayHello()
+        if (!greeted || grantChanged()) sayHello()
         flush(fresh = true)
     }
+
+    /**
+     * The notification grant may have changed (14.1, WO7: the app's ask answered, or a look at it): a
+     * hello says so when it differs from what the phone last heard, which then keeps its copies off the
+     * wrist or lets them bridge again (Q58).
+     */
+    suspend fun onGrantMaybeChanged() {
+        if (grantChanged()) sayHello()
+    }
+
+    /** The grant differs from what the last hello the phone got said (none yet counts as "not allowed"). */
+    private fun grantChanged(): Boolean = (grantMemory.last() ?: false) != notificationsAllowed()
 
     /** The phone came back within reach: hello (what changed meanwhile comes back), then what is queued, again. */
     suspend fun onPhoneReachable() {
@@ -178,7 +196,7 @@ class PhoneLink(
      */
     suspend fun onGlanceRequest() {
         // The state read first, then the gap claimed in one step: of the requests the face makes at once, one says hello.
-        if (states.current() == null && claimGlanceHello()) sendHello()
+        if ((states.current() == null || grantChanged()) && claimGlanceHello()) sendHello()
         if (claim(lastReachCheck)) reach.value = transport.nearbyPhone() != null
         flush()
     }
@@ -247,7 +265,11 @@ class PhoneLink(
         val phone = transport.nearbyPhone()
         reach.value = phone != null
         if (phone == null) return
-        if (transport.send(phone, BridgePaths.HELLO, BridgeCodec.encode(WatchHello(versionCode)))) greeted = true
+        val allowed = notificationsAllowed()
+        if (transport.send(phone, BridgePaths.HELLO, BridgeCodec.encode(WatchHello(versionCode, notifications = allowed)))) {
+            greeted = true
+            grantMemory.remember(allowed)
+        }
     }
 
     companion object {
@@ -265,5 +287,20 @@ class PhoneLink(
 
         /** [lastHello] before any hello. */
         private const val NEVER = Long.MIN_VALUE
+    }
+}
+
+/**
+ * What the last hello the phone got said of the watch's notification grant (14.1, WO7), kept across
+ * processes: a grant changed while no hello went (the app closed) is said at the next chance.
+ */
+interface GrantMemory {
+    fun last(): Boolean?
+    fun remember(allowed: Boolean)
+
+    /** Remembers nothing: every hello says the grant, none is said for a change alone. */
+    object None : GrantMemory {
+        override fun last(): Boolean? = null
+        override fun remember(allowed: Boolean) = Unit
     }
 }
