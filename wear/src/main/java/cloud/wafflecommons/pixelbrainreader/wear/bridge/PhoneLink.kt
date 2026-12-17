@@ -171,7 +171,8 @@ class PhoneLink(
     private suspend fun sendFirst(resend: Boolean) {
         val state = outbox.read()
         sentAt.keys.retainAll(state.pending.mapTo(HashSet()) { it.id })
-        val first = Outbox.sendable(state).firstOrNull() ?: return
+        // What the phone's last state says it reads (14.1): a newer kind waits for a newer phone.
+        val first = Outbox.sendable(state, states.current()?.phoneVersionCode ?: 0L).firstOrNull() ?: return
         val now = elapsed()
         val inFlight = sentAt[first.id]?.let { now - it < RESEND_AFTER_MS } ?: false
         if (inFlight && !resend) return

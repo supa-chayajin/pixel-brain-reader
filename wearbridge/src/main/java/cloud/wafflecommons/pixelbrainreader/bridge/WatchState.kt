@@ -84,13 +84,22 @@ data class WatchHabits(
     val items: List<WatchHabit> = emptyList()
 )
 
-/** One habit; an [automatic] one (Health Connect) is read-only: the phone refuses its toggle. */
+/**
+ * One habit; an [automatic] one (Health Connect) is read-only: the phone refuses its toggle. 14.1
+ * (RFC §3's number): a measurable habit says its [target] (null for one ticked done or not), its
+ * [unit], today's [value] so far and the [step] one press of − or + changes, the Habits screen's own
+ * rule; the watch sets the number with [WatchAction.SetHabitValue].
+ */
 @Serializable
 data class WatchHabit(
     val id: String,
     val title: String,
     val done: Boolean = false,
-    val automatic: Boolean = false
+    val automatic: Boolean = false,
+    val target: Double? = null,
+    val unit: String = "",
+    val value: Double = 0.0,
+    val step: Double = 1.0
 )
 
 /**

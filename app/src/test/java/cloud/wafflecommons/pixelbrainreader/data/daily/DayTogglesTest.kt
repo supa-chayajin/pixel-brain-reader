@@ -127,6 +127,43 @@ class DayTogglesTest {
     }
 
     @Test
+    fun `a habit's number is written as the Habits screen writes it, XP once at its target`() = runTest {
+        val logged = mutableListOf<HabitLogEntry>()
+        coEvery { habits.logHabit(day, capture(logged)) } returns Unit
+
+        assertEquals(DayToggles.Outcome.DONE, toggles.setHabitValue(day, "water", 3.0))
+        assertEquals(DayToggles.Outcome.DONE, toggles.setHabitValue(day, "water", 6.5))
+        assertEquals(DayToggles.Outcome.DONE, toggles.setHabitValue(day, "water", 0.0))
+
+        assertEquals(listOf(3.0 to HabitStatus.PARTIAL, 6.5 to HabitStatus.COMPLETED, 0.0 to HabitStatus.SKIPPED), logged.map { it.value to it.status })
+        assertEquals(listOf("water"), logged.map { it.habitId }.distinct())
+        assertEquals(listOf("2026-12-12"), logged.map { it.date }.distinct())
+        coVerify(exactly = 1) { grantXp.execute("water", XpActionType.HABIT_DONE, 6.5) }
+    }
+
+    @Test
+    fun `a habit's number already completed that day earns nothing again`() = runTest {
+        coEvery { habits.getLogsForYear(2026) } returns mapOf("water" to listOf(HabitLogEntry("water", "2026-12-12", 6.0, HabitStatus.COMPLETED)))
+
+        toggles.setHabitValue(day, "water", 7.0)
+
+        coVerify(exactly = 1) { habits.logHabit(day, any()) }
+        coVerify(exactly = 0) { grantXp.execute(any(), any(), any()) }
+    }
+
+    @Test
+    fun `a number for a habit without a target, an automatic one or an unknown one writes nothing`() = runTest {
+        coEvery { habits.getHabitConfigs() } returns listOf(reading, steps, water, water.copy(id = "old", archived = true))
+
+        assertEquals(DayToggles.Outcome.UNKNOWN, toggles.setHabitValue(day, "reading", 1.0))
+        assertEquals(DayToggles.Outcome.AUTOMATIC, toggles.setHabitValue(day, "steps", 9000.0))
+        assertEquals(DayToggles.Outcome.UNKNOWN, toggles.setHabitValue(day, "old", 1.0))
+        assertEquals(DayToggles.Outcome.UNKNOWN, toggles.setHabitValue(day, "gone", 1.0))
+        coVerify(exactly = 0) { habits.logHabit(any(), any()) }
+        coVerify(exactly = 0) { grantXp.execute(any(), any(), any()) }
+    }
+
+    @Test
     fun `ticking a task grants its XP once, by the board's live state`() = runTest {
         every { dashboard.getLiveTasks(day) } returns flowOf(listOf(task("t1", done = false)))
 

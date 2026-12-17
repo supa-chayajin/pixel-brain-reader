@@ -89,6 +89,20 @@ sealed interface WatchAction {
     ) : WatchAction
 
     /**
+     * A measurable habit's number for the tap's day (14.1, RFC §3): the [value] itself, never a step,
+     * so a resend writes the same. Done at its target, as on the Habits screen; a habit without a
+     * target, an automatic one or an unknown one is refused. A 14.1 phone's kind ([BridgeVersions]).
+     */
+    @Serializable
+    @SerialName("habit_value")
+    data class SetHabitValue(
+        override val id: String,
+        override val at: Long,
+        val habitId: String,
+        val value: Double
+    ) : WatchAction
+
+    /**
      * The next mode, as the phone's Quick Settings tile cycles them (W11). [from] is the mode the
      * watch showed ([WatchModeKeys]): the next one is taken from it, so an action sent twice lands on
      * the same mode; without it (or with a key the phone doesn't know), from the phone's mode.
@@ -246,6 +260,9 @@ object WatchActions {
     /** A focus session's length, minutes: what the phone's focus session accepts. */
     val FOCUS_RANGE: IntRange = 1..600
 
+    /** A habit's number, at most: far past any glass of water counted in ml or step counted by hand. */
+    const val MAX_HABIT_VALUE = 1_000_000.0
+
     /** An action's id: 1 to [MAX_ID] ASCII letters, digits, `-` or `_` (a UUID fits; the phone's ledger relies on it). */
     fun isValidId(id: String): Boolean =
         id.isNotEmpty() && id.length <= MAX_ID && id.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '-' || it == '_' }
@@ -261,6 +278,8 @@ object WatchActions {
                 (action.score == null || action.score in SCORES)
             is WatchAction.ToggleTask -> isRef(action.taskId)
             is WatchAction.ToggleHabit -> isRef(action.habitId)
+            is WatchAction.SetHabitValue -> isRef(action.habitId) && action.value.isFinite() &&
+                action.value >= 0.0 && action.value <= MAX_HABIT_VALUE
             is WatchAction.CycleMode -> isKey(action.from)
             is WatchAction.StartFocus -> action.minutes in FOCUS_RANGE
             is WatchAction.StopFocus -> isMoment(action.startedAt) && isOptionalId(action.startId)

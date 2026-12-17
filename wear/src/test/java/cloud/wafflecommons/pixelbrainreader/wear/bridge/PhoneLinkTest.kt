@@ -3,6 +3,7 @@ package cloud.wafflecommons.pixelbrainreader.wear.bridge
 import cloud.wafflecommons.pixelbrainreader.bridge.AckStatus
 import cloud.wafflecommons.pixelbrainreader.bridge.BridgeCodec
 import cloud.wafflecommons.pixelbrainreader.bridge.BridgePaths
+import cloud.wafflecommons.pixelbrainreader.bridge.BridgeVersions
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchAck
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchAction
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchMood
@@ -214,6 +215,27 @@ class PhoneLinkTest {
 
         link.answer("m1", AckStatus.APPLIED)
         assertEquals(listOf("m1", "m2"), transport.actions())
+    }
+
+    @Test
+    fun `a habit's number waits, kept, for a phone that reads it, the taps behind it going meanwhile`() = runBlocking {
+        val link = link()
+
+        link.enqueue(WatchAction.SetHabitValue(id = "n1", at = now, habitId = "water", value = 750.0))
+        link.enqueue(mood("m1"))
+        // No state yet: the number stays queued, the check-in goes.
+        assertEquals(listOf("m1"), transport.actions())
+
+        link.answer("m1", AckStatus.APPLIED)
+        link.onMessage(BridgePaths.STATE, BridgeCodec.encode(WatchState(publishedAt = now, day = "2026-12-12", phoneVersionCode = 140_000L)))
+        assertEquals(listOf("m1"), transport.actions())
+
+        // The phone was updated: its state says so, and the number goes.
+        link.onMessage(
+            BridgePaths.STATE,
+            BridgeCodec.encode(WatchState(publishedAt = now + 1, day = "2026-12-12", phoneVersionCode = BridgeVersions.V14_1))
+        )
+        assertEquals(listOf("m1", "n1"), transport.actions())
     }
 
     @Test

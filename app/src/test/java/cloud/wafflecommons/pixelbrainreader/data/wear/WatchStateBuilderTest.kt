@@ -4,6 +4,7 @@ import cloud.wafflecommons.pixelbrainreader.bridge.BridgeCodec
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchActions
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchCheckIn
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchFocus
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchHabit
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchLimits
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchModeKeys
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchModeStyle
@@ -310,12 +311,38 @@ class WatchStateBuilderTest {
 
         assertEquals(
             listOf(
-                WatchHabitRow("first", "First", done = true, automatic = false),
+                WatchHabitRow("first", "First", done = true, automatic = false, target = 6.0, unit = "", value = 6.0),
                 WatchHabitRow("late", "Late", done = false, automatic = false),
                 WatchHabitRow("auto", "Auto", done = false, automatic = true)
             ),
             rows
         )
+    }
+
+    @Test
+    fun `a measurable habit sends its number, its unit and one press's step, a plain one none`() {
+        val rows = listOf(
+            WatchHabitRow("water", "Water", done = false, automatic = false, target = 2000.0, unit = "ml", value = 750.0),
+            WatchHabitRow("pages", "Read", done = true, automatic = false, target = 20.0, unit = "pages", value = 24.0),
+            WatchHabitRow("plain", "Stretch", done = false, automatic = false, unit = "ignored", value = 3.0),
+            WatchHabitRow("broken", "Broken", done = false, automatic = false, target = Double.NaN, unit = "ml", value = 1.0),
+            WatchHabitRow("odd", "Odd", done = false, automatic = false, target = 5.0, unit = "x".repeat(40), value = Double.NaN)
+        )
+
+        val items = WatchStateBuilder.build(inputs().copy(habits = rows)).habits.items.associateBy { it.id }
+
+        assertEquals(WatchHabit("water", "Water", target = 2000.0, unit = "ml", value = 750.0, step = 250.0), items["water"])
+        assertEquals(WatchHabit("pages", "Read", done = true, target = 20.0, unit = "pages", value = 24.0, step = 1.0), items["pages"])
+        assertEquals(WatchHabit("plain", "Stretch"), items["plain"])
+        assertEquals(WatchHabit("broken", "Broken"), items["broken"])
+        assertEquals(0.0, items.getValue("odd").value, 0.0)
+        assertEquals(WatchLimits.UNIT, items.getValue("odd").unit.length)
+    }
+
+    @Test
+    fun `the phone's version is stamped on the state`() {
+        assertEquals(140100L, WatchStateBuilder.build(inputs().copy(phoneVersionCode = 140100L)).phoneVersionCode)
+        assertEquals(0L, WatchStateBuilder.build(inputs()).phoneVersionCode)
     }
 
     @Test

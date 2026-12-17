@@ -48,6 +48,29 @@ object WatchModeKeys {
     }
 }
 
+/**
+ * Which phone reads which action (14.1, WO2b). The phone stamps its version on its state
+ * ([WatchState.phoneVersionCode]); the watch keeps an action that version can't read in its outbox,
+ * unsent, and sends it once a newer phone's state says it can. A 14.0 phone, and a watch that holds no
+ * state yet, read as 0: 14.0's ten kinds only. Every kind is placed here (no `else`), so a new one
+ * can't go to a phone that would answer it unreadable and have the watch drop it.
+ */
+object BridgeVersions {
+    /** 14.1.0: `habit_value`. */
+    const val V14_1 = 140100L
+
+    /** The lowest phone version that reads [action]. */
+    fun minPhone(action: WatchAction): Long = when (action) {
+        is WatchAction.LogMood, is WatchAction.MoodDetails, is WatchAction.ToggleTask, is WatchAction.ToggleHabit,
+        is WatchAction.CycleMode, is WatchAction.StartFocus, is WatchAction.StopFocus, is WatchAction.StartGame,
+        is WatchAction.StopGame, is WatchAction.KeepPlaying -> 0L
+        is WatchAction.SetHabitValue -> V14_1
+    }
+
+    /** True when a phone whose state says [phoneVersion] reads [action]. */
+    fun phoneReads(action: WatchAction, phoneVersion: Long): Boolean = phoneVersion >= minPhone(action)
+}
+
 /** What the phone's builder keeps the state within: one small Data Layer message, and a watch screen. */
 object WatchLimits {
     /** Today's tasks sent, open ones first. */
@@ -72,6 +95,8 @@ object WatchLimits {
 
     /** A label, a title or a tag, on one line. */
     const val TEXT = 80
+    /** A habit's unit ("ml", "pages"), on one line. */
+    const val UNIT = 16
 
     /**
      * A message larger than this is never decoded: far above any real state (well under 20 KB),

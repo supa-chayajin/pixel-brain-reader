@@ -135,6 +135,32 @@ class WatchActionRouterTest {
     }
 
     @Test
+    fun `a habit's number is written for the tap's day, once, and refused like a tick`() = runTest {
+        coEvery { toggles.setHabitValue(any(), "water", any()) } returns DayToggles.Outcome.DONE
+        coEvery { toggles.setHabitValue(any(), "steps", any()) } returns DayToggles.Outcome.AUTOMATIC
+        val lateLastNight = LocalDateTime.of(2026, 12, 11, 23, 58).atZone(zone).toInstant().toEpochMilli()
+
+        assertEquals(AckStatus.APPLIED, handle(WatchAction.SetHabitValue("a1", now, "water", 1750.0)))
+        assertEquals(AckStatus.DUPLICATE, handle(WatchAction.SetHabitValue("a1", now, "water", 1750.0)))
+        assertEquals(AckStatus.REJECTED, handle(WatchAction.SetHabitValue("a2", now, "steps", 9000.0)))
+        assertEquals(AckStatus.REJECTED, handle(WatchAction.SetHabitValue("a3", now, "water", -1.0)))
+        handle(WatchAction.SetHabitValue("a4", lateLastNight, "water", 2000.0))
+
+        coVerify(exactly = 1) { toggles.setHabitValue(today, "water", 1750.0) }
+        coVerify(exactly = 1) { toggles.setHabitValue(today.minusDays(1), "water", 2000.0) }
+        coVerify(exactly = 0) { toggles.setHabitValue(any(), any(), -1.0) }
+    }
+
+    @Test
+    fun `a read-only phone writes no habit's number`() = runTest {
+        VaultWriteGate.readOnly = true
+
+        assertEquals(AckStatus.READ_ONLY, handle(WatchAction.SetHabitValue("a1", now, "water", 250.0)))
+
+        coVerify(exactly = 0) { toggles.setHabitValue(any(), any(), any()) }
+    }
+
+    @Test
     fun `a habit ticked before midnight counts for that day`() = runTest {
         val lateLastNight = LocalDateTime.of(2026, 12, 11, 23, 58).atZone(zone).toInstant().toEpochMilli()
 

@@ -38,7 +38,9 @@ class BridgeCodecTest {
         WatchAction.StopFocus("a19", at, startId = "a9"),
         WatchAction.StopGame("a20", at, startId = "a11"),
         WatchAction.KeepPlaying("a21", at, startId = "a11"),
-        WatchAction.MoodDetails("a22", at, checkIn = "a1", energy = "", quadrant = "", score = 4)
+        WatchAction.MoodDetails("a22", at, checkIn = "a1", energy = "", quadrant = "", score = 4),
+        WatchAction.SetHabitValue("a23", at, habitId = "water", value = 1750.0),
+        WatchAction.SetHabitValue("a24", at, habitId = "water", value = 0.0)
     )
 
     @Test
@@ -250,7 +252,12 @@ class BridgeCodecTest {
         ),
         habits = WatchHabits(
             done = 7, total = 25,
-            items = List(WatchLimits.HABITS) { i -> WatchHabit(id ?: "habit-$i", text, done = i % 2 == 0, automatic = i == 3) }
+            items = List(WatchLimits.HABITS) { i ->
+                WatchHabit(
+                    id ?: "habit-$i", text, done = i % 2 == 0, automatic = i == 3,
+                    target = 2_000.0, unit = text.take(WatchLimits.UNIT), value = 1_750.25, step = 250.0
+                )
+            }
         ),
         mood = WatchMood(
             faces = listOf("😫", "😕", "😐", "🙂", "😄"),

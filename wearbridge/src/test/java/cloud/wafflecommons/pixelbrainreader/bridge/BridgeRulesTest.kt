@@ -104,4 +104,33 @@ class BridgeRulesTest {
     fun `a focus session ends after its minutes`() {
         assertEquals(at + 25 * 60_000L, WatchFocus(at, 25).endsAt)
     }
+
+    @Test
+    fun `a habit's number is finite, from 0 to its cap, for a habit named`() {
+        assertTrue(WatchActions.isWellFormed(WatchAction.SetHabitValue("a", at, "water", 0.0)))
+        assertTrue(WatchActions.isWellFormed(WatchAction.SetHabitValue("a", at, "water", WatchActions.MAX_HABIT_VALUE)))
+        assertFalse(WatchActions.isWellFormed(WatchAction.SetHabitValue("a", at, "water", -1.0)))
+        assertFalse(WatchActions.isWellFormed(WatchAction.SetHabitValue("a", at, "water", WatchActions.MAX_HABIT_VALUE + 1)))
+        assertFalse(WatchActions.isWellFormed(WatchAction.SetHabitValue("a", at, "water", Double.NaN)))
+        assertFalse(WatchActions.isWellFormed(WatchAction.SetHabitValue("a", at, "water", Double.POSITIVE_INFINITY)))
+        assertFalse(WatchActions.isWellFormed(WatchAction.SetHabitValue("a", at, " ", 1.0)))
+    }
+
+    @Test
+    fun `a 14_0 phone reads 14_0's kinds only, a 14_1 phone the habit's number too`() {
+        val fourteenZero = listOf(
+            WatchAction.LogMood("a", at, 3), WatchAction.MoodDetails("b", at, checkIn = "a"),
+            WatchAction.ToggleTask("c", at, "t", true), WatchAction.ToggleHabit("d", at, "h", true),
+            WatchAction.CycleMode("e", at), WatchAction.StartFocus("f", at, 25), WatchAction.StopFocus("g", at),
+            WatchAction.StartGame("h", at), WatchAction.StopGame("i", at), WatchAction.KeepPlaying("j", at)
+        )
+        val number = WatchAction.SetHabitValue("k", at, "water", 250.0)
+
+        // A 14.0 phone, or no state yet: 0.
+        assertTrue(fourteenZero.all { BridgeVersions.phoneReads(it, 0L) })
+        assertFalse(BridgeVersions.phoneReads(number, 0L))
+        assertFalse(BridgeVersions.phoneReads(number, 140000L))
+        assertTrue(BridgeVersions.phoneReads(number, BridgeVersions.V14_1))
+        assertTrue(BridgeVersions.phoneReads(number, 150000L))
+    }
 }

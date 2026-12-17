@@ -113,6 +113,8 @@ class WatchActionRouter @Inject constructor(
                 }
             )
             is WatchAction.ToggleHabit -> Outcome(toggles.toggleHabit(moment.toLocalDate(), action.habitId, action.done, knownOnly = true).status())
+            // The tap's day, as a tick: the number itself, so a resend writes the same.
+            is WatchAction.SetHabitValue -> Outcome(toggles.setHabitValue(moment.toLocalDate(), action.habitId, action.value).status())
             is WatchAction.CycleMode -> Outcome(cycleMode(action, moment, LocalDateTime.ofInstant(Instant.ofEpochMilli(now), zone)))
             is WatchAction.StartFocus -> startFocus(action.minutes, at, now)
             is WatchAction.StopFocus -> Outcome(stopFocus(action))

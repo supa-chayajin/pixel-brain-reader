@@ -1,5 +1,6 @@
 package cloud.wafflecommons.pixelbrainreader.data.wear
 
+import cloud.wafflecommons.pixelbrainreader.BuildConfig
 import android.util.Log
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchState
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
@@ -102,6 +103,7 @@ class WatchStateSource @Inject constructor(
                             zone = ZoneId.systemDefault(),
                             readOnly = VaultWriteGate.readOnly,
                             visibility = visibility,
+                            phoneVersionCode = BuildConfig.VERSION_CODE.toLong(),
                             modeUntil = mode.until,
                             tasks = taskRows,
                             habits = habitRows.rows,

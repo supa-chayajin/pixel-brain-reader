@@ -1,6 +1,7 @@
 package cloud.wafflecommons.pixelbrainreader.wear.bridge
 
 import cloud.wafflecommons.pixelbrainreader.bridge.AckStatus
+import cloud.wafflecommons.pixelbrainreader.bridge.BridgeVersions
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchAck
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchAction
 import org.junit.Assert.assertEquals
@@ -35,6 +36,17 @@ class OutboxTest {
 
         assertEquals(listOf("a", "b", "c"), state.ids())
         assertEquals(listOf("a", "b", "c"), Outbox.sendable(state).ids())
+    }
+
+    @Test
+    fun `a kind the phone's version can't read is kept, unsent, the taps behind it going, until a newer phone`() {
+        val number = WatchAction.SetHabitValue(id = "n1", at = now, habitId = "water", value = 750.0)
+        val state = queue(number, task("t"))
+
+        assertEquals(listOf("t"), Outbox.sendable(state).ids())
+        assertEquals(listOf("t"), Outbox.sendable(state, phoneVersion = 140_000L).ids())
+        assertEquals(listOf("n1", "t"), Outbox.sendable(state, phoneVersion = BridgeVersions.V14_1).ids())
+        assertEquals(listOf("n1", "t"), state.ids())
     }
 
     @Test

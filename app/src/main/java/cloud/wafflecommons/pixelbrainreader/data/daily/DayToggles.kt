@@ -3,10 +3,12 @@ package cloud.wafflecommons.pixelbrainreader.data.daily
 import android.util.Log
 import cloud.wafflecommons.pixelbrainreader.data.model.HabitLogEntry
 import cloud.wafflecommons.pixelbrainreader.data.model.HabitStatus
+import cloud.wafflecommons.pixelbrainreader.data.model.HabitType
 import cloud.wafflecommons.pixelbrainreader.data.repository.DailyDashboardRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.HabitRepository
 import cloud.wafflecommons.pixelbrainreader.domain.gamification.GrantXpUseCase
 import cloud.wafflecommons.pixelbrainreader.domain.gamification.XpActionType
+import cloud.wafflecommons.pixelbrainreader.domain.lifeos.HabitValues
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.firstOrNull
 import java.time.LocalDate
@@ -74,6 +76,26 @@ class DayToggles @Inject constructor(
         )
         // The value written: a measurable habit ticked at its target earns the full XP, as on the Habits screen.
         if (done && !alreadyCompleted) grant(habitId, XpActionType.HABIT_DONE, completedValue)
+        return Outcome.DONE
+    }
+
+    /**
+     * Sets the measurable habit [habitId]'s number on [date] (14.1, the watch's − and +): [value]
+     * itself, written as the Habits screen writes it ([HabitValues.statusOf]); HABIT_DONE XP with the
+     * value only when it reaches the target and the day wasn't completed before. A habit missing,
+     * archived or without a target to count to is [Outcome.UNKNOWN], an automatic one
+     * [Outcome.AUTOMATIC]; configs that can't be read throw.
+     */
+    suspend fun setHabitValue(date: LocalDate, habitId: String, value: Double): Outcome {
+        val config = habitRepository.getHabitConfigs().find { it.id == habitId && !it.archived } ?: return Outcome.UNKNOWN
+        if (config.type != HabitType.MEASURABLE || config.targetValue <= 0.0) return Outcome.UNKNOWN
+        if (config.autoSource?.isNotBlank() == true) return Outcome.AUTOMATIC
+        val day = date.toString()
+        val status = HabitValues.statusOf(value, config.targetValue)
+        val alreadyCompleted = habitRepository.getLogsForYear(date.year)[habitId].orEmpty()
+            .any { it.date == day && it.status == HabitStatus.COMPLETED }
+        habitRepository.logHabit(date, HabitLogEntry(habitId = habitId, date = day, value = value, status = status))
+        if (status == HabitStatus.COMPLETED && !alreadyCompleted) grant(habitId, XpActionType.HABIT_DONE, value)
         return Outcome.DONE
     }
 

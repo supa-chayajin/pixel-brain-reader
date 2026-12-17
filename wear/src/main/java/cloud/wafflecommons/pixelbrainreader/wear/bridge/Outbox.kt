@@ -1,6 +1,7 @@
 package cloud.wafflecommons.pixelbrainreader.wear.bridge
 
 import cloud.wafflecommons.pixelbrainreader.bridge.AckStatus
+import cloud.wafflecommons.pixelbrainreader.bridge.BridgeVersions
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchAck
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchAction
 
@@ -85,13 +86,17 @@ object Outbox {
 
     /**
      * The actions to send now, in their order: every queued action but the ones naming an action still
-     * queued (not applied yet), which wait for it. A refused one took the actions naming it along
-     * ([settle]); an action naming one the watch no longer remembers goes, and the phone, which keeps
-     * the same ledger, decides.
+     * queued (not applied yet), which wait for it, and the ones a phone of [phoneVersion] can't read
+     * (14.1, [BridgeVersions]: kept, unsent, never dropped, until a newer phone's state says it can; a
+     * 14.0 phone or no state yet is 0). A refused one took the actions naming it along ([settle]); an
+     * action naming one the watch no longer remembers goes, and the phone, which keeps the same
+     * ledger, decides.
      */
-    fun sendable(state: OutboxState): List<WatchAction> {
+    fun sendable(state: OutboxState, phoneVersion: Long = 0L): List<WatchAction> {
         val queued = state.pending.mapTo(HashSet()) { it.id }
-        return state.pending.filter { action -> namedBy(action)?.let { it !in queued } ?: true }
+        return state.pending.filter { action ->
+            BridgeVersions.phoneReads(action, phoneVersion) && (namedBy(action)?.let { it !in queued } ?: true)
+        }
     }
 
     /** True when the phone applied the action [id] (now or before). */

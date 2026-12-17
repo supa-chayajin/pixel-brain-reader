@@ -48,6 +48,7 @@ import cloud.wafflecommons.pixelbrainreader.data.repository.MoodEntry
 import cloud.wafflecommons.pixelbrainreader.data.repository.MoodTagCategory
 import cloud.wafflecommons.pixelbrainreader.ui.mood.MoodTagCategories
 import cloud.wafflecommons.pixelbrainreader.domain.lifeos.HabitScheduler
+import cloud.wafflecommons.pixelbrainreader.domain.lifeos.HabitValues
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -67,8 +68,19 @@ object WearModes {
     }
 }
 
-/** One of today's scheduled habits, as the Habits widget lists it. */
-data class WatchHabitRow(val id: String, val title: String, val done: Boolean, val automatic: Boolean)
+/**
+ * One of today's scheduled habits, as the Habits widget lists it; a measurable one with a target says
+ * it, its unit and today's [value] (14.1).
+ */
+data class WatchHabitRow(
+    val id: String,
+    val title: String,
+    val done: Boolean,
+    val automatic: Boolean,
+    val target: Double? = null,
+    val unit: String = "",
+    val value: Double = 0.0
+)
 
 /** What the mood part is made of: the device's faces and words, the tag book and its uses, today's check-ins. */
 data class WatchMoodInputs(
@@ -113,6 +125,8 @@ data class WatchStateInputs(
     val zone: ZoneId,
     val readOnly: Boolean,
     val visibility: Visibility,
+    /** The phone app's version code (`BuildConfig.VERSION_CODE`): the watch sends a 14.1 kind only to a 14.1 phone. */
+    val phoneVersionCode: Long = 0L,
     /** When the mode changes next on its own (`ModesRepository.nextChangeMillis`); null when nothing is due. */
     val modeUntil: Long? = null,
     /** Today's board, in its order (open ones first, by time). */
@@ -141,6 +155,7 @@ object WatchStateBuilder {
         val visibility = inputs.visibility
         return WatchState(
             publishedAt = 0L,
+            phoneVersionCode = inputs.phoneVersionCode,
             day = inputs.day.toString(),
             readOnly = inputs.readOnly,
             mode = modes(visibility, inputs.modeUntil),
@@ -175,11 +190,16 @@ object WatchStateBuilder {
                 .maxOrNull()
             if (!HabitScheduler.isScheduledOn(habit, day, lastCompleted, custody)) return@mapNotNull null
             val todayLog = ownLogs.find { it.date == dayKey }
+            // A number to count to: the Habits screen's measurable habits with a target.
+            val counted = habit.type == HabitType.MEASURABLE && habit.targetValue > 0.0
             WatchHabitRow(
                 id = habit.id,
                 title = habit.title,
                 done = todayLog != null && completion(todayLog.value, habit.targetValue, habit.type),
-                automatic = !habit.autoSource.isNullOrBlank()
+                automatic = !habit.autoSource.isNullOrBlank(),
+                target = if (counted) habit.targetValue else null,
+                unit = if (counted) habit.unit else "",
+                value = if (counted) todayLog?.value ?: 0.0 else 0.0
             )
         }
     }
@@ -249,7 +269,14 @@ object WatchStateBuilder {
         done = rows.count { it.done },
         total = rows.size,
         items = rows.filter { isRef(it.id) }.take(WatchLimits.HABITS).map {
-            WatchHabit(it.id, BridgeText.line(it.title), done = it.done, automatic = it.automatic)
+            val target = it.target?.takeIf { t -> t.isFinite() && t > 0.0 }
+            WatchHabit(
+                it.id, BridgeText.line(it.title), done = it.done, automatic = it.automatic,
+                target = target,
+                unit = if (target == null) "" else BridgeText.line(it.unit, WatchLimits.UNIT),
+                value = if (target == null) 0.0 else it.value.takeIf { v -> v.isFinite() && v >= 0.0 } ?: 0.0,
+                step = if (target == null) 1.0 else HabitValues.stepOf(it.unit)
+            )
         }
     )
 
