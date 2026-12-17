@@ -22,6 +22,7 @@ import androidx.wear.watchface.complications.datasource.TimeInterval
 import androidx.wear.watchface.complications.datasource.TimelineEntry
 import cloud.wafflecommons.pixelbrainreader.wear.MainActivity
 import cloud.wafflecommons.pixelbrainreader.wear.R
+import cloud.wafflecommons.pixelbrainreader.wear.mood.MoodActivity
 import java.util.concurrent.TimeUnit
 
 /** How a complication looks besides its text: its monochrome [icon] and its [tap], each when it has one. */
@@ -31,20 +32,21 @@ class ComplicationLook(val icon: MonochromaticImage?, val tap: PendingIntent?) {
         /**
          * Each complication's look: a check for the tasks, a flame for the habits, a moon for the sleep
          * (the watch face draws them under the value). The mood's tap opens the Mood screen on its
-         * face page; the session's (14.1) the app's Session page; the others have none yet (14.0's app
-         * was the Mood screen alone, Q36).
+         * face page; the session's (14.1) the app's Session page; the others (14.1, WO5) its Today page.
          */
         fun of(context: Context, complication: WatchComplication, withTap: Boolean = true): ComplicationLook = when (complication) {
-            WatchComplication.MOOD -> ComplicationLook(icon = null, tap = if (withTap) MainActivity.checkInIntent(context) else null)
-            WatchComplication.TASKS -> ComplicationLook(icon(context, R.drawable.ic_complication_tasks), tap = null)
-            WatchComplication.HABITS -> ComplicationLook(icon(context, R.drawable.ic_complication_habits), tap = null)
-            WatchComplication.VITALS -> ComplicationLook(icon(context, R.drawable.ic_complication_vitals), tap = null)
-            WatchComplication.MEETING -> ComplicationLook(icon = null, tap = null)
+            WatchComplication.MOOD -> ComplicationLook(icon = null, tap = if (withTap) MoodActivity.facesIntent(context) else null)
+            WatchComplication.TASKS -> ComplicationLook(icon(context, R.drawable.ic_complication_tasks), tap = today(context, withTap))
+            WatchComplication.HABITS -> ComplicationLook(icon(context, R.drawable.ic_complication_habits), tap = today(context, withTap))
+            WatchComplication.VITALS -> ComplicationLook(icon(context, R.drawable.ic_complication_vitals), tap = today(context, withTap))
+            WatchComplication.MEETING -> ComplicationLook(icon = null, tap = today(context, withTap))
             WatchComplication.SESSION -> ComplicationLook(
                 icon(context, R.drawable.ic_complication_session),
                 tap = if (withTap) MainActivity.sessionIntent(context) else null
             )
         }
+
+        private fun today(context: Context, withTap: Boolean): PendingIntent? = if (withTap) MainActivity.todayIntent(context) else null
 
         private fun icon(context: Context, resource: Int): MonochromaticImage =
             MonochromaticImage.Builder(Icon.createWithResource(context, resource)).build()

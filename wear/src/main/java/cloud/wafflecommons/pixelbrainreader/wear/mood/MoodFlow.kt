@@ -19,16 +19,24 @@ enum class MoodEdge { SKIP, NEXT, SAVE }
 
 /**
  * What a check-in on the wrist offers, from the phone's last state: the device's faces (the classic
- * five before any state), the owner's score words, the most used tags, the Mood Meter's words, and
- * whether the phone is read-only (then nothing is offered that it would refuse).
+ * five before any state), the owner's score words, the tags (14.1, the owner's Q66: every tag of the
+ * tag book in [tagGroups], by category; a 14.0 phone sends only the six most used, [tags]), the Mood
+ * Meter's words, and whether the phone is read-only (then nothing is offered that it would refuse).
  */
 data class MoodVocabulary(
     val faces: List<String> = CLASSIC_FACES,
     val scoreWords: List<String> = emptyList(),
     val tags: List<String> = emptyList(),
     val meter: List<WatchQuadrant> = emptyList(),
-    val readOnly: Boolean = false
+    val readOnly: Boolean = false,
+    val tagGroups: List<TagGroup> = emptyList()
 ) {
+    /** One category of the tag book: the phone's [key] (`activities`, `people`, `places`), its [label], its [tags], most used first. */
+    data class TagGroup(val key: String, val label: String, val tags: List<String>)
+
+    /** Every tag the tags page offers: the tag book's, else the six most used. */
+    val offeredTags: List<String> get() = if (tagGroups.isEmpty()) tags else tagGroups.flatMap { it.tags }
+
     /** The face for [score] (1 to 5). */
     fun face(score: Int): String = faces.getOrNull(score - 1) ?: CLASSIC_FACES[score - 1]
 
@@ -55,6 +63,9 @@ data class MoodVocabulary(
             MoodMeterRules.DRAINED to "Drained"
         )
 
+        /** The tag book's categories, as the phone names them, for a group sent without its label. */
+        private val CATEGORY_LABELS = mapOf("activities" to "Activities", "people" to "People", "places" to "Places")
+
         fun of(state: WatchState?): MoodVocabulary {
             val mood = state?.mood ?: return MoodVocabulary()
             return MoodVocabulary(
@@ -62,8 +73,20 @@ data class MoodVocabulary(
                 scoreWords = mood.words,
                 tags = mood.tags.filter { it.isNotBlank() }.distinct(),
                 meter = mood.meter,
-                readOnly = state.readOnly
+                readOnly = state.readOnly,
+                tagGroups = groups(state)
             )
+        }
+
+        /** The tag book's groups in the phone's order, each tag once, an empty group left out. */
+        private fun groups(state: WatchState): List<TagGroup> {
+            val seen = HashSet<String>()
+            return state.mood.tagBook.mapNotNull { group ->
+                val tags = group.tags.filter { it.isNotBlank() && seen.add(it) }
+                if (tags.isEmpty()) return@mapNotNull null
+                val label = group.label.takeIf { it.isNotBlank() } ?: CATEGORY_LABELS[group.key] ?: group.key
+                TagGroup(group.key, label, tags)
+            }
         }
     }
 }
@@ -136,7 +159,7 @@ object MoodFlow {
             add(MoodStep.ENERGY)
             if (MoodMeterRules.quadrantFor(score, draft.energy) == null && vocabulary.meter.isNotEmpty()) add(MoodStep.CLOSER)
             if (vocabulary.wordsOf(quadrant(draft)).isNotEmpty() || draft.feelings.isNotEmpty()) add(MoodStep.WORDS)
-            if (vocabulary.tags.isNotEmpty() || draft.tags.isNotEmpty()) add(MoodStep.TAGS)
+            if (vocabulary.offeredTags.isNotEmpty() || draft.tags.isNotEmpty()) add(MoodStep.TAGS)
         }
     }
 

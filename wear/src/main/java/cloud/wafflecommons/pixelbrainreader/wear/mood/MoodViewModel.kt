@@ -109,6 +109,16 @@ class MoodViewModel(private val graph: WearGraph, private val saved: SavedStateH
     fun leave() = sendDetails()
 
     /**
+     * The check-in ends in the app (14.1, WO5: Save, or a swipe back from its first page): what was
+     * picked goes, and the faces come back, so the app's pager shows again on the Mood page.
+     */
+    fun finish() {
+        advance?.cancel()
+        sendDetails()
+        update { MoodDraft() }
+    }
+
+    /**
      * The screen comes back: a check-in held too long ([MoodFlow.expired]) is finished, what was
      * picked sent, and the screen starts over on the faces; a line about a face not kept goes.
      */

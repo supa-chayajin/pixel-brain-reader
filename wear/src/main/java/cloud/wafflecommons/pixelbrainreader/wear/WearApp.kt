@@ -3,6 +3,7 @@ package cloud.wafflecommons.pixelbrainreader.wear
 import android.app.Application
 import android.os.SystemClock
 import android.util.Log
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchAction
 import cloud.wafflecommons.pixelbrainreader.wear.bridge.OutboxStore
 import cloud.wafflecommons.pixelbrainreader.wear.bridge.PhoneLink
 import cloud.wafflecommons.pixelbrainreader.wear.bridge.PlayPhoneTransport
@@ -15,7 +16,11 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
@@ -84,6 +89,12 @@ class WearGraph(private val app: Application) {
 
     /** What the tiles draw from, as it stands: the state, what waits, the phone's reach. */
     suspend fun tileInputs(): TileUpdates.Inputs = TileUpdates.Inputs(states.current(), outbox.read().pending, link.reachable.value)
+
+    /** What waits in the outbox, read once and then at each change (14.1, WO5: the app's pages mark it). */
+    fun pendingActions(): Flow<List<WatchAction>> = flow {
+        emit(outbox.read().pending)
+        emitAll(outbox.changes.filterNotNull().map { it.pending })
+    }.distinctUntilChanged()
 
     private fun tilesMayChange() {
         scope.launch { tiles.refresh(::tileInputs) }

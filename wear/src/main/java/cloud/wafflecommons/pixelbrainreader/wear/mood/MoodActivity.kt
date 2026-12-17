@@ -12,7 +12,7 @@ import kotlinx.coroutines.launch
 
 /**
  * The Mood screen opened by a face on the Mood tile (v14, WO3; the owner's Q33): the face is logged
- * at once, then the screen asks the rest. Not exported: only this app's PendingIntent opens it, so no
+ * at once, then the screen asks the rest. The Mood complication opens it on its face page (14.1, WO5). Not exported: only this app's PendingIntent opens it, so no
  * other app can log a check-in through it. It reads the face only on a fresh launch, never after a
  * recreation, so a face is logged once; leaving it (it keeps no history) sends what was picked.
  */
@@ -53,6 +53,16 @@ class MoodActivity : ComponentActivity() {
                 .putExtra(EXTRA_SCORE, score)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK)
             return PendingIntent.getActivity(context, score, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        }
+
+        /**
+         * The Mood complication's tap (14.1, WO5; 14.0's went to the app, which was this screen): this
+         * screen on its face page, request code 0 (the faces take 1 to 5). A screen still open is
+         * replaced (its picks are sent as it closes), so the tap always starts a check-in.
+         */
+        fun facesIntent(context: Context): PendingIntent {
+            val intent = Intent(context, MoodActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            return PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         }
     }
 }

@@ -3,6 +3,7 @@ package cloud.wafflecommons.pixelbrainreader.wear.mood
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchMood
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchQuadrant
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchState
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchTagGroup
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchWord
 import cloud.wafflecommons.pixelbrainreader.wear.mood.MoodStep.CLOSER
 import cloud.wafflecommons.pixelbrainreader.wear.mood.MoodStep.ENERGY
@@ -238,5 +239,47 @@ class MoodFlowTest {
     fun `a quadrant's label comes from the phone, else this version's`() {
         assertEquals("Calm", vocabulary.quadrantLabel("calm"))
         assertEquals("Drained", MoodVocabulary().quadrantLabel("drained"))
+    }
+
+    @Test
+    fun `the tag book by category, in the phone's order, each tag once, an empty group left out`() {
+        val state = WatchState(
+            mood = WatchMood(
+                tags = listOf("walk"),
+                tagBook = listOf(
+                    WatchTagGroup("activities", "Activities", listOf("walk", "coffee", " ")),
+                    WatchTagGroup("people", "", listOf("walk", "family")),
+                    WatchTagGroup("places", "Places", listOf(" ")),
+                    WatchTagGroup("custom", "", listOf("garden"))
+                )
+            )
+        )
+        val vocabulary = MoodVocabulary.of(state)
+
+        assertEquals(
+            listOf(
+                MoodVocabulary.TagGroup("activities", "Activities", listOf("walk", "coffee")),
+                MoodVocabulary.TagGroup("people", "People", listOf("family")),
+                MoodVocabulary.TagGroup("custom", "custom", listOf("garden"))
+            ),
+            vocabulary.tagGroups
+        )
+        assertEquals(listOf("walk", "coffee", "family", "garden"), vocabulary.offeredTags)
+    }
+
+    @Test
+    fun `a 14_0 phone sends no tag book, so its six most used are offered`() {
+        val vocabulary = MoodVocabulary.of(WatchState(mood = WatchMood(tags = listOf("walk", "coffee"))))
+
+        assertEquals(emptyList<MoodVocabulary.TagGroup>(), vocabulary.tagGroups)
+        assertEquals(listOf("walk", "coffee"), vocabulary.offeredTags)
+    }
+
+    @Test
+    fun `the tags page comes when only the tag book has tags`() {
+        val bookOnly = MoodVocabulary(meter = meter, tagGroups = listOf(MoodVocabulary.TagGroup("people", "People", listOf("family"))))
+
+        assertEquals(TAGS, MoodFlow.steps(logged(4), bookOnly).last())
+        assertEquals(listOf(FACE), MoodFlow.steps(MoodDraft(), bookOnly))
     }
 }

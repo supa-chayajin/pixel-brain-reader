@@ -26,6 +26,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -50,6 +51,7 @@ import androidx.wear.compose.material3.ColorScheme
 import androidx.wear.compose.material3.EdgeButton
 import androidx.wear.compose.material3.EdgeButtonSize
 import androidx.wear.compose.material3.ListHeader
+import androidx.wear.compose.material3.ListSubHeader
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.OutlinedButton
 import androidx.wear.compose.material3.ScreenScaffold
@@ -59,6 +61,7 @@ import androidx.wear.compose.material3.TextButton
 import androidx.wear.compose.material3.TextButtonDefaults
 import androidx.wear.compose.material3.dynamicColorScheme
 import cloud.wafflecommons.pixelbrainreader.bridge.MoodMeterRules
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchActions
 import kotlin.math.min
 
 /**
@@ -66,10 +69,31 @@ import kotlin.math.min
  * only until a check-in is logged; then the energy, "which is closer?" in between only, the
  * quadrant's words and the tags, each skippable; the edge button reads Skip, Next or, on the last
  * page, Save, and every other page ends with Save. A swipe steps back; on the first page it leaves,
- * and leaving keeps what was picked.
+ * and leaving keeps what was picked. The Mood tile's faces and the Mood complication open it.
  */
 @Composable
 fun MoodApp(model: MoodViewModel, onDone: () -> Unit) {
+    WatchTheme {
+        AppScaffold {
+            MoodPages(
+                model,
+                onFirstBack = null,
+                onSaved = {
+                    model.save()
+                    onDone()
+                }
+            )
+        }
+    }
+}
+
+/**
+ * The check-in's pages (14.1, WO5: also above the app's pager once a face is picked there). A swipe
+ * or Back steps back a page; on the first page [onFirstBack] runs (the app's pager comes back), or,
+ * when it is null, the swipe is the system's and leaves the screen. Save runs [onSaved].
+ */
+@Composable
+fun MoodPages(model: MoodViewModel, onFirstBack: (() -> Unit)?, onSaved: () -> Unit) {
     val draft by model.draft.collectAsStateWithLifecycle()
     val vocabulary by model.vocabulary.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -77,35 +101,49 @@ fun MoodApp(model: MoodViewModel, onDone: () -> Unit) {
     val autoAdvance = remember(context) { context.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled != true }
     val step = MoodFlow.shown(draft, vocabulary)
     val canGoBack = MoodFlow.previous(draft, vocabulary) != null
+    val backable = canGoBack || (onFirstBack != null && step != MoodStep.FACE)
+    val goBack = { if (canGoBack) model.back() else onFirstBack?.invoke() }
 
-    WatchTheme {
-        AppScaffold {
-            BackHandler(enabled = canGoBack) { model.back() }
-            SwipeToDismissBox(onDismissed = model::back, userSwipeEnabled = canGoBack, contentKey = step) { isBackground ->
-                if (!isBackground) {
-                    key(step) {
-                        MoodPage(
-                            step = step,
-                            draft = draft,
-                            vocabulary = vocabulary,
-                            actions = MoodActions(
-                                pickFace = model::pickFace,
-                                pickEnergy = { model.pickEnergy(it, autoAdvance) },
-                                pickCloser = { model.pickCloser(it, autoAdvance) },
-                                toggleWord = model::toggleWord,
-                                toggleTag = model::toggleTag,
-                                next = model::next,
-                                save = {
-                                    model.save()
-                                    onDone()
-                                }
-                            )
-                        )
-                    }
-                }
+    BackHandler(enabled = backable) { goBack() }
+    SwipeToDismissBox(onDismissed = { goBack() }, userSwipeEnabled = backable, contentKey = step) { isBackground ->
+        if (!isBackground) {
+            key(step) {
+                MoodPage(
+                    step = step,
+                    draft = draft,
+                    vocabulary = vocabulary,
+                    actions = MoodActions(
+                        pickFace = model::pickFace,
+                        pickEnergy = { model.pickEnergy(it, autoAdvance) },
+                        pickCloser = { model.pickCloser(it, autoAdvance) },
+                        toggleWord = model::toggleWord,
+                        toggleTag = model::toggleTag,
+                        next = model::next,
+                        save = onSaved
+                    )
+                )
             }
         }
     }
+}
+
+/**
+ * The Mood page of the app's pager (14.1, WO5; the owner's Q52): the faces, today's last check-in
+ * under them ([last], as the Mood tile shows it, [lastDescription] for TalkBack). A face logs the
+ * check-in at once; its steps then take the screen above the pager.
+ */
+@Composable
+fun MoodFacePage(model: MoodViewModel, last: List<String>, lastDescription: String?) {
+    val draft by model.draft.collectAsStateWithLifecycle()
+    val vocabulary by model.vocabulary.collectAsStateWithLifecycle()
+    MoodPage(
+        step = MoodStep.FACE,
+        draft = draft,
+        vocabulary = vocabulary,
+        actions = MoodActions(model::pickFace, {}, {}, {}, {}, {}, {}),
+        last = last,
+        lastDescription = lastDescription
+    )
 }
 
 /** The watch's colours: the wallpaper's on Wear OS 6 and later, Wear's defaults before. */
@@ -128,7 +166,14 @@ private class MoodActions(
 )
 
 @Composable
-private fun MoodPage(step: MoodStep, draft: MoodDraft, vocabulary: MoodVocabulary, actions: MoodActions) {
+private fun MoodPage(
+    step: MoodStep,
+    draft: MoodDraft,
+    vocabulary: MoodVocabulary,
+    actions: MoodActions,
+    last: List<String> = emptyList(),
+    lastDescription: String? = null
+) {
     val listState = rememberTransformingLazyColumnState()
     if (step == MoodStep.FACE) {
         ScreenScaffold(scrollState = listState) { padding ->
@@ -139,6 +184,8 @@ private fun MoodPage(step: MoodStep, draft: MoodDraft, vocabulary: MoodVocabular
                     item { Note("Your phone is read-only: check-ins are off.") }
                 } else if (draft.notKept) {
                     item { Note("Not saved on the watch. Try again.") }
+                } else if (last.isNotEmpty()) {
+                    item { Note(last.joinToString(" · "), description = lastDescription) }
                 }
             }
         }
@@ -213,13 +260,30 @@ private fun TransformingLazyColumnScope.wordsPage(draft: MoodDraft, vocabulary: 
     val offered = vocabulary.wordsOf(quadrant).map { it.key to it.label }
     val extra = draft.feelings.filter { picked -> offered.none { it.first == picked } }.map { it to it }
     item { Header(quadrant?.let(vocabulary::quadrantLabel) ?: "Words") }
-    item { ChipGrid(offered + extra, draft.feelings, actions.toggleWord) }
+    chipRows("word", offered + extra, draft.feelings, actions.toggleWord)
 }
 
+/**
+ * The tags: the tag book by category (14.1, the owner's Q66), a heading per category, each tag in its
+ * category's colour as on the phone's sheet, the most used first; a 14.0 phone's six most used
+ * otherwise. A tag picked that the phone no longer lists stays, last. At most
+ * [WatchActions.MAX_LIST] picked: past it, only a picked tag can be tapped (to take it back).
+ */
 private fun TransformingLazyColumnScope.tagsPage(draft: MoodDraft, vocabulary: MoodVocabulary, actions: MoodActions) {
-    val options = (vocabulary.tags + draft.tags.filter { it !in vocabulary.tags }).map { it to it }
     item { Header("Tags") }
-    item { ChipGrid(options, draft.tags, actions.toggleTag) }
+    val full = draft.tags.size >= WatchActions.MAX_LIST
+    if (vocabulary.tagGroups.isEmpty()) {
+        chipRows("tag", vocabulary.tags.map { it to it }, draft.tags, actions.toggleTag, full = full)
+    } else {
+        vocabulary.tagGroups.forEach { group ->
+            item(key = "group:" + group.key) { CategoryHeader(group) }
+            chipRows("tag:" + group.key, group.tags.map { it to it }, draft.tags, actions.toggleTag, category = group.key, full = full)
+        }
+    }
+    val offered = vocabulary.offeredTags
+    val extra = draft.tags.filter { it !in offered }
+    if (extra.isNotEmpty()) chipRows("tag:extra", extra.map { it to it }, draft.tags, actions.toggleTag, full = full)
+    if (full) item { Note("${WatchActions.MAX_LIST} tags at most") }
 }
 
 @Composable
@@ -230,11 +294,12 @@ private fun Header(title: String) {
 }
 
 @Composable
-private fun Note(text: String) {
+private fun Note(text: String, description: String? = null) {
     Text(
         text,
         // Inset from the round edge, which would otherwise cut the line's ends near the bottom.
-        modifier = Modifier.fillMaxWidth().padding(start = NOTE_INSET, end = NOTE_INSET, top = ITEM_GAP),
+        modifier = Modifier.fillMaxWidth().padding(start = NOTE_INSET, end = NOTE_INSET, top = ITEM_GAP)
+            .then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier),
         textAlign = TextAlign.Center,
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -347,17 +412,30 @@ private fun QuadrantCard(
     }
 }
 
-/** A multiple choice (the words, the tags) two by two, as previewed. */
-@Composable
-private fun ChipGrid(options: List<Pair<String, String>>, picked: List<String>, onToggle: (String) -> Unit) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(ITEM_GAP)) {
-        options.chunked(2).forEach { pair ->
+/**
+ * A multiple choice (the words, the tags) two by two, as previewed: a row per list item, so the list
+ * scrolls and shapes them one row at a time. [category]: the tag book's category, whose colours the
+ * chips take; [full]: no more can be picked, so only a picked chip can be tapped.
+ */
+private fun TransformingLazyColumnScope.chipRows(
+    keyPrefix: String,
+    options: List<Pair<String, String>>,
+    picked: List<String>,
+    onToggle: (String) -> Unit,
+    category: String? = null,
+    full: Boolean = false
+) {
+    options.chunked(2).forEachIndexed { index, pair ->
+        item(key = "$keyPrefix:$index") {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ITEM_GAP, Alignment.CenterHorizontally)) {
                 pair.forEach { (key, label) ->
+                    val checked = key in picked
                     ToggleChip(
                         label = label,
-                        checked = key in picked,
+                        checked = checked,
                         onToggle = { onToggle(key) },
+                        tone = categoryTone(category),
+                        enabled = checked || !full,
                         modifier = if (pair.size == 2) Modifier.weight(1f) else Modifier.fillMaxWidth(HALF)
                     )
                 }
@@ -366,16 +444,43 @@ private fun ChipGrid(options: List<Pair<String, String>>, picked: List<String>, 
     }
 }
 
+/** A chip's colours: its container and text, then the stronger pair once picked. */
+private class ChipTone(val container: Color, val content: Color, val picked: Color, val onPicked: Color)
+
+/**
+ * A category's colours, as the phone's check-in sheet (MoodTagCategories): Activities the tertiary
+ * tone, People a warm pink of its own (the phone's dark one: the watch is always dark), Places the
+ * primary; any other chip the surface, picked in the primary container.
+ */
 @Composable
-private fun ToggleChip(label: String, checked: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier) {
+private fun categoryTone(category: String?): ChipTone {
     val colors = MaterialTheme.colorScheme
-    val content = if (checked) colors.onPrimaryContainer else colors.onSurface
+    return when (category) {
+        CATEGORY_ACTIVITIES -> ChipTone(colors.tertiaryContainer, colors.onTertiaryContainer, colors.tertiary, colors.onTertiary)
+        CATEGORY_PEOPLE -> ChipTone(PEOPLE_CONTAINER, PEOPLE_CONTENT, PEOPLE_PICKED, PEOPLE_ON_PICKED)
+        CATEGORY_PLACES -> ChipTone(colors.primaryContainer, colors.onPrimaryContainer, colors.primary, colors.onPrimary)
+        else -> ChipTone(colors.surfaceContainer, colors.onSurface, colors.primaryContainer, colors.onPrimaryContainer)
+    }
+}
+
+/** A category's heading, in its picked colour. */
+@Composable
+private fun CategoryHeader(group: MoodVocabulary.TagGroup) {
+    ListSubHeader {
+        Text(group.label, color = categoryTone(group.key).picked, style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+@Composable
+private fun ToggleChip(label: String, checked: Boolean, onToggle: () -> Unit, tone: ChipTone, enabled: Boolean, modifier: Modifier = Modifier) {
+    val content = if (checked) tone.onPicked else tone.content
     Row(
         modifier = modifier
             .heightIn(min = CHIP_HEIGHT)
             .clip(RoundedCornerShape(percent = 50))
-            .background(if (checked) colors.primaryContainer else colors.surfaceContainer)
-            .toggleable(value = checked, role = Role.Checkbox, onValueChange = { onToggle() })
+            .background(if (checked) tone.picked else tone.container)
+            .toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = { onToggle() })
+            .alpha(if (enabled) 1f else DISABLED_ALPHA)
             .padding(horizontal = 8.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
@@ -463,3 +568,15 @@ private val CHIP_HEIGHT: Dp = 40.dp
 private val LOGGED_FACE: Dp = 52.dp
 private val MIN_FACE: Dp = 40.dp
 private val MAX_FACE: Dp = 56.dp
+private const val DISABLED_ALPHA = 0.38f
+
+/** The tag book's category keys (the phone's, persisted). */
+private const val CATEGORY_ACTIVITIES = "activities"
+private const val CATEGORY_PEOPLE = "people"
+private const val CATEGORY_PLACES = "places"
+
+/** People's pink, the phone's dark one (MoodTagCategories.PEOPLE_DARK): its text stays above 4.5:1. */
+private val PEOPLE_CONTAINER = Color(0xFF7D2950)
+private val PEOPLE_CONTENT = Color(0xFFFFD9E2)
+private val PEOPLE_PICKED = Color(0xFFFFB1C8)
+private val PEOPLE_ON_PICKED = Color(0xFF5E1133)

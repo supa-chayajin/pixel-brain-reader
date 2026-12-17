@@ -111,7 +111,7 @@ class MoodTileService : Material3TileService() {
     /**
      * A face's tap: the Mood screen with it, through this app's own PendingIntent (the screen isn't
      * exported, so no other app can log a check-in through it). A renderer that can't fire one opens
-     * the app on its face page instead. The tile service always builds its scope with the request's
+     * the app instead. The tile service always builds its scope with the request's
      * layout scope, which carries the PendingIntents to the renderer.
      */
     private fun MaterialScope.faceClick(score: Int): Clickable =

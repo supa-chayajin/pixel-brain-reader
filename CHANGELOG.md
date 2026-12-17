@@ -39,6 +39,18 @@ Watch's Active face. Voice from the watch is dropped (Q60), and with it the Capt
   done at once with a small clock until the phone answers (Q48); with the phone away the tiles say
   "Phone away · 14:20 · 2 waiting". A read-only phone shows everything and offers no tap; Work and
   Vitals say why when the phone sends nothing (outside Work mode, screen-share safe).
+- **The watch app's pages** (WO5, Q52): the app opens on **Today** with **Mood** and **Session** a
+  swipe away, the page dots showing as it opens and while paging. Today: the mode button (a tap moves to
+  the next mode, named under it), today's tasks (open first, ticked with a tap) and habits (a measurable
+  one opens a number page stepping by the phone's own step, "1,500 / 2,000 ml", Save sending the number;
+  with a 14.0 phone it ticks as before; one the phone counts itself shows, never ticked). Session: the
+  running sessions with their timers to the second, Stop, and Keep playing while "Still playing?" asks;
+  otherwise Focus 25 · 50 · 90 and the game to play again. Mood: the faces and today's last check-in; a
+  face takes the screen with its steps, and the pages come back once it's saved. A tap shows at once,
+  marked until the phone answers. The Tasks, Habits, Vitals and Meeting complications open Today, the
+  Session complication opens Session, and the Mood complication still starts a check-in. The first time
+  14.1's watch app opens, it asks to post notifications. The timers pause while the watch is in
+  always-on.
 
 ### Changed
 
