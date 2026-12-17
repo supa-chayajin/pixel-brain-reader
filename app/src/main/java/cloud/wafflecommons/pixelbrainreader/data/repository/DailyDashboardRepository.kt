@@ -299,25 +299,42 @@ class DailyDashboardRepository @Inject constructor(
             null // no verdict line: the rest of the section doesn't depend on it
         }
 
+    /**
+     * The 23:50 burn: today's board, and an earlier day only to catch up a burn that didn't run
+     * ([RetroactiveBurn]: a week back at most, and never a day whose note lives anywhere else in the
+     * vault — an archived daily note came back otherwise, 14.1's Q67).
+     */
     suspend fun performRetroactiveExport() = withContext(Dispatchers.IO) {
-        val allDashboards = dashboardDao.getAllDashboards()
-        var recoveredCount = 0
-        for (dashboard in allDashboards) {
-            val date = dashboard.date
-            val path = "10_Journal/${date.format(DateTimeFormatter.ISO_DATE)}.md"
-            val fileExists = java.io.File(fileRepository.getLocalFile(path).absolutePath).exists()
-            // We re-burn every day to ensure completeness, or just burn if it's not existing.
-            // But retroactive means catching up missing days.
-            // If the buffer exists but the md file does not, or we just want to ensure everything is synced:
-            if (!fileExists || date == LocalDate.now()) {
-                burnToDisk(date)
-                recoveredCount++
+        val boards = dashboardDao.getAllDashboards().map { it.date }
+        val namesInVault by lazy { dailyNoteNamesInVault() }
+        val days = cloud.wafflecommons.pixelbrainreader.data.daily.RetroactiveBurn.daysToBurn(
+            boards = boards,
+            today = LocalDate.now(),
+            inJournal = { fileRepository.getLocalFile("10_Journal/${it.format(DateTimeFormatter.ISO_DATE)}.md").exists() },
+            // A vault that can't be read is never written into: the day counts as found.
+            existsElsewhere = { day ->
+                namesInVault?.contains(cloud.wafflecommons.pixelbrainreader.data.daily.RetroactiveBurn.noteName(day)) ?: true
             }
-        }
-        
-        // Single Git Sync for all recovered/burned days
-        if (recoveredCount > 0) {
+        )
+        for (date in days) burnToDisk(date)
+
+        // One full sync for the night's burns: settled decision #6's one exception, kept on purpose
+        // (owner, 2026-12-17): it pushes the night's note even when the desktop pushed first, and brings
+        // the desktop's changes in before the Sunday weekly review lists the week's notes.
+        if (days.isNotEmpty()) {
             fileRepository.syncRepository(null, null, "main")
         }
+    }
+
+    /** The file names of every daily note in the vault (`yyyy-MM-dd.md`, any folder, `.git` aside); null when unreadable. */
+    private fun dailyNoteNamesInVault(): Set<String>? = try {
+        fileRepository.getLocalFile("").walkTopDown()
+            .onEnter { it.name != ".git" }
+            .filter { it.isFile && cloud.wafflecommons.pixelbrainreader.data.daily.RetroactiveBurn.isNoteName(it.name) }
+            .map { it.name }
+            .toSet()
+    } catch (e: Exception) {
+        android.util.Log.w("DailyDashboardRepo", "Vault walk failed; no earlier day caught up: ${e.javaClass.simpleName}")
+        null
     }
 }

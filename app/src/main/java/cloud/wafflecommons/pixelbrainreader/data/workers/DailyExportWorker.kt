@@ -35,7 +35,7 @@ class DailyExportWorker @AssistedInject constructor(
         if (VaultWriteGate.readOnly) return Result.success() // a read-only device runs no writer
         Log.i("DailyExportWorker", "Starting automated Daily Burn process...")
         return try {
-            // Full retroactive export: burns today and any past day whose markdown is missing.
+            // The burn: today, and an earlier day of the last week only when its note is nowhere (RetroactiveBurn).
             dashboardRepository.performRetroactiveExport()
             Log.i("DailyExportWorker", "Daily Burn and Retroactive Recovery completed successfully.")
             writeReviews()
