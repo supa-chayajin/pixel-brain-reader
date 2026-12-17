@@ -127,6 +127,10 @@ fun GamePageScreen(
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { viewModel.messages.collect { snackbar.showSnackbar(it) } }
+    // 14.1 (Q90): the page is gone after "Not a game".
+    LaunchedEffect(Unit) { viewModel.closed.collect { onBack() } }
+    var askingNotAGame by rememberSaveable { mutableStateOf(false) }
+    var pageMenu by remember { mutableStateOf(false) }
     // 13.6 (GV2): a note just written from a template opens in the reader.
     LaunchedEffect(viewModel) { viewModel.opened.collect { onOpenNote(it) } }
     // 13.6 (GV2): the kind of note the template form writes, while it is open.
@@ -188,6 +192,23 @@ fun GamePageScreen(
                         if (page.favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                         contentDescription = favoriteActionLabel(page.favorite)
                     )
+                }
+                // 14.1 (Q90): a page the import made for a hub, a launcher or an app.
+                if (!state.readOnly && state.consoleTitles > 0) {
+                    Box {
+                        IconButton(onClick = { pageMenu = true }, shapes = IconButtonDefaults.shapes()) {
+                            Icon(Icons.Rounded.MoreVert, contentDescription = "More for this game")
+                        }
+                        DropdownMenu(expanded = pageMenu, onDismissRequest = { pageMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Not a game") },
+                                onClick = {
+                                    pageMenu = false
+                                    askingNotAGame = true
+                                }
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -420,6 +441,24 @@ fun GamePageScreen(
             onDismiss = { changingMap = null }
         )
     }
+    if (askingNotAGame && page != null) {
+        AlertDialog(
+            onDismissRequest = { askingNotAGame = false },
+            title = { Text("Not a game?") },
+            text = { Text("Its console titles are hidden from Games and this page is deleted. Its sessions stay as they were.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        askingNotAGame = false
+                        viewModel.notAGame()
+                    },
+                    shapes = ButtonDefaults.shapes()
+                ) { Text("Delete the page", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { askingNotAGame = false }, shapes = ButtonDefaults.shapes()) { Text("Cancel") } }
+        )
+    }
+
     removingMap?.let { url -> page?.maps?.firstOrNull { it.url == url } }?.takeIf { !state.readOnly }?.let { map ->
         AlertDialog(
             onDismissRequest = { removingMap = null },

@@ -95,6 +95,13 @@ Watch's Active face. Voice from the watch is dropped (Q60), and with it the Capt
   newest earlier personal report now is (found by its name, up to two years back, an archived one left
   out), `00_Inbox` when there is none; a report already there, or moved after it was written, is never
   written again.
+- **A console title that looks like a page is asked about, both ways** (Q90): the syncs hold back a
+  title that is a page's name with a platform mark ("(PC)", "PS4 & PS5", "for Windows 10"…), or a
+  longer or shorter name of one ("Glass Tower Online" beside a "Glass Tower" page the sync made, and
+  the other way round), and one that looks like a page made earlier in the same sync. Each waits in the
+  fold's "Looks like…?". A game page made for a title that isn't a game (a hub, a launcher, an app) has
+  **Not a game** in its menu: the page's console titles are hidden from Games, then the page is deleted
+  (its own picture and folder too); its sessions stay as they were.
 
 ### Fixed
 

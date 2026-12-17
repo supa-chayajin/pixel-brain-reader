@@ -6,6 +6,9 @@ import cloud.wafflecommons.pixelbrainreader.data.vault.VaultSchema
 import java.time.LocalDate
 
 /** What a cover edit did (13.4, P5). */
+/** What "Not a game" did (14.1, the owner's Q90). */
+enum class NotAGameResult { DONE, GONE, READ_ONLY, LINKS_UNREADABLE, FAILED }
+
 enum class CoverEditResult { SAVED, NOTHING_TO_REMOVE, GONE, READ_ONLY, FAILED }
 
 /**

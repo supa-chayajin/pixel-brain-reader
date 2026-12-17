@@ -78,20 +78,68 @@ object GameNames {
     }
 
     /**
-     * The page [title] looks like (13.4, the owner's call): no page answers it, but it is the first
-     * whole words of a page's name or alias ("Glass Tower" beside a "Glass Tower Online" page: a
-     * console that listed the game again under a shorter name, or the base game of a sequel's page).
-     * The fold asks; nothing is linked on its own. The page whose such name is shortest wins, then by
-     * title; null when none.
+     * The page [title] looks like (13.4, the owner's call; both ways since 14.1, the owner's Q90): no
+     * page answers it, but one of a page's names or aliases names the same game by [looksAlike] ("Glass
+     * Tower" beside a "Glass Tower Online" page and the other way round, "Glass Tower (PC)" beside a
+     * "Glass Tower" one: a console that listed the game again under another name, or the base game of a
+     * sequel's page). The fold asks; nothing is linked on its own. The page whose such name is closest
+     * in length wins, then by title; null when none.
      */
     fun lookalike(title: String, pages: List<GamePage>): GamePage? {
         val name = normalize(title)
         if (name.isEmpty() || answered(title, pages)) return null
-        val prefix = "$name "
         return pages.mapNotNull { page ->
-            page.names.map(::normalize).filter { it.isNotEmpty() && it.startsWith(prefix) }.minOfOrNull { it.length }?.let { page to it }
+            page.names.filter { looksAlike(title, it) }.minOfOrNull { kotlin.math.abs(normalize(it).length - name.length) }?.let { page to it }
         }.minWithOrNull(compareBy<Pair<GamePage, Int>>({ it.second }, { it.first.title.lowercase() }))?.first
     }
+
+    /**
+     * True when [a] and [b] may name the same game (14.1, the owner's Q90): equal once a platform mark
+     * at the end is left out ([platformFree]: "(PC)", "PS4 & PS5", "for Windows 10"…), or one the first
+     * whole words of the other ("Glass Tower" and "Glass Tower Online"). Never on its own a link: what
+     * looks alike is asked.
+     */
+    fun looksAlike(a: String, b: String): Boolean {
+        val x = platformFree(a)
+        val y = platformFree(b)
+        if (x.isEmpty() || y.isEmpty()) return false
+        return x == y || x.startsWith("$y ") || y.startsWith("$x ")
+    }
+
+    /**
+     * [name] normalised, without the platform marks at its end (14.1, Q90): "Glass Tower (PC)", "Glass
+     * Tower PS4 & PS5" and "Glass Tower for Windows 10" are "glass tower". A name that is nothing but
+     * a mark stays as it is.
+     */
+    fun platformFree(name: String): String {
+        val words = normalize(name).split(' ').filter { it.isNotEmpty() }.toMutableList()
+        var cut = true
+        while (cut && words.size > 1) {
+            cut = false
+            if (words.last() in JOINERS) {
+                words.removeAt(words.lastIndex)
+                cut = true
+                continue
+            }
+            val mark = PLATFORM_MARKS.firstOrNull { mark -> words.size > mark.size && words.takeLast(mark.size) == mark }
+            if (mark != null) {
+                repeat(mark.size) { words.removeAt(words.lastIndex) }
+                cut = true
+            }
+        }
+        return words.joinToString(" ")
+    }
+
+    /** The words that join two platform marks ("PS4 & PS5" reads "ps4 ps5", "PS4 and PS5" keeps its "and"). */
+    private val JOINERS = setOf("and", "et")
+
+    /** Platform marks a console adds at a title's end, normalised, the longest first. */
+    private val PLATFORM_MARKS: List<List<String>> = listOf(
+        "xbox one xbox series x s", "xbox series x s", "for windows 10", "windows 10 edition", "windows 11 edition",
+        "xbox series x", "xbox series s", "playstation 4", "playstation 5", "playstation vr2", "playstation vr",
+        "for windows", "windows edition", "windows 10", "windows 11", "xbox one", "xbox 360", "ps vr2", "ps vr",
+        "playstation4", "playstation5", "psvr2", "psvr", "ps4", "ps5", "pc", "windows", "xbox", "mac", "vr"
+    ).map { it.split(' ') }.sortedByDescending { it.size }
 
     /** The page a Timeline line names, anywhere in the line as whole words; null when none or tied. */
     fun pageInLine(line: String, pages: List<GamePage>): GamePage? {

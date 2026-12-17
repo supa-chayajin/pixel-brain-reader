@@ -502,6 +502,40 @@ class GamesRepository @Inject constructor(
         }
     }
 
+    /**
+     * "Not a game" (14.1, the owner's Q90): a page the import made for a hub, a launcher or an app. Its
+     * console titles are hidden from the fold first (links.json read from disk; when it can't be read,
+     * nothing is deleted), then the page is deleted, with the app's own picture beside it and its own
+     * folder once empty. Its sessions and their Timeline lines stay; a sync never makes the page again
+     * (a link to a gone page counts as claimed, and the titles are hidden). Under the git lock, as the
+     * syncs' writes are: never call it while holding that lock. Refused on a read-only device.
+     */
+    suspend fun notAGame(path: String): NotAGameResult {
+        if (VaultWriteGate.refuses()) return NotAGameResult.READ_ONLY
+        return withContext(NonCancellable + Dispatchers.IO) {
+            gitSyncCoordinator.mutex.withLock {
+                val content = read(path) ?: return@withLock NotAGameResult.GONE
+                val page = GamePages.parse(path, content) ?: return@withLock NotAGameResult.GONE
+                updateLinks { links ->
+                    GameConsole.entries.fold(links) { acc, console ->
+                        acc.consoleTitles(console, path).fold(acc) { next, id -> next.hideConsole(console, id) }
+                    }
+                } ?: return@withLock NotAGameResult.LINKS_UNREADABLE
+                if (!assets.deleteAt(path)) return@withLock NotAGameResult.FAILED
+                val cover = page.cover
+                if (cover != null && GameCovers.namesOwnFile(page, cover)) assets.deleteAt(GameCovers.ownPath(page))
+                // Its own folder (Games/<Key>/<Key>.md) goes once nothing else is in it.
+                val folder = path.substringBeforeLast('/', missingDelimiterValue = "")
+                if (folder.isNotEmpty() && folder.substringAfterLast('/') == path.substringAfterLast('/').removeSuffix(".md")) {
+                    assets.deleteFolderIfEmpty(folder)
+                }
+                pushScheduler.requestPush()
+                _changes.value++
+                NotAGameResult.DONE
+            }
+        }
+    }
+
     // --- Data files ------------------------------------------------------------------------
 
     suspend fun snapshot(): PsnSnapshot? = load(GameFiles.SNAPSHOT, PsnSnapshot.serializer()).value

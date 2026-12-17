@@ -31,6 +31,7 @@ import cloud.wafflecommons.pixelbrainreader.data.games.GamesRepository
 import cloud.wafflecommons.pixelbrainreader.data.games.GuideCreateResult
 import cloud.wafflecommons.pixelbrainreader.data.games.GuideKind
 import cloud.wafflecommons.pixelbrainreader.data.games.MapEditResult
+import cloud.wafflecommons.pixelbrainreader.data.games.NotAGameResult
 import cloud.wafflecommons.pixelbrainreader.data.games.RunningGame
 import cloud.wafflecommons.pixelbrainreader.data.games.TrophyRecord
 import cloud.wafflecommons.pixelbrainreader.data.games.TrophySetFile
@@ -135,6 +136,8 @@ data class GamePageUiState(
     val art: GameArt? = null,
     /** `game_cover` names the app's own file beside the page (13.4, P5): it can be removed here. */
     val hasOwnPicture: Boolean = false,
+    /** The console titles linked to the page (14.1, Q90): with one, the page offers "Not a game". */
+    val consoleTitles: Int = 0,
     /** A picture is being read or saved: its buttons wait. */
     val coverBusy: Boolean = false,
     /** A line per day played, newest first. */
@@ -193,6 +196,31 @@ class GamePageViewModel @Inject constructor(
 
     /** What each map or picture edit did (13.3, ME1; 13.4, P5), for the page's snackbar. */
     val messages: Flow<String> = _messages.receiveAsFlow()
+
+    private val _closed = Channel<Unit>(Channel.CONFLATED)
+
+    /** The page is gone after "Not a game" (14.1, Q90): the screen leaves it. */
+    val closed: Flow<Unit> = _closed.receiveAsFlow()
+
+    /** "Not a game" (14.1, the owner's Q90): the console titles hidden, the page deleted, the screen left. */
+    fun notAGame() {
+        if (VaultWriteGate.refuses()) return
+        viewModelScope.launch {
+            val result = try {
+                games.notAGame(path)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                NotAGameResult.FAILED
+            }
+            when (result) {
+                NotAGameResult.DONE, NotAGameResult.GONE -> _closed.send(Unit)
+                NotAGameResult.LINKS_UNREADABLE -> _messages.send("Not deleted: the games' links file can't be read")
+                NotAGameResult.FAILED -> _messages.send("Couldn't delete the page")
+                NotAGameResult.READ_ONLY -> Unit
+            }
+        }
+    }
 
     private val _opened = Channel<String>(Channel.BUFFERED)
 
@@ -287,6 +315,7 @@ class GamePageViewModel @Inject constructor(
                     prose = GamePages.prose(content),
                     art = art,
                     hasOwnPicture = page.cover?.let { cover -> GameCovers.namesOwnFile(page, cover) } == true,
+                    consoleTitles = links.titlesOf(path).size + xboxIds.size,
                     days = days,
                     sessions = sessions.sortedWith(compareByDescending<GameSessionRecord> { s -> s.date }.thenByDescending { s -> s.start ?: "" }),
                     history = history ?: games.history(listOf(page)).also { history = it },

@@ -136,6 +136,21 @@ class AssetRepository @Inject constructor(
         }
     }
 
+    /** The vault folder at [path] deleted when it holds nothing (14.1: a game page's own folder after "Not a game"). */
+    suspend fun deleteFolderIfEmpty(path: String): Boolean = withContext(Dispatchers.IO) {
+        try {
+            VaultWriteGate.check()
+            val folder = safeFileProvider.getSafeFile(path)
+            if (!folder.isDirectory || !folder.list().isNullOrEmpty() || !folder.delete()) return@withContext false
+            vaultDiscoveryRepository.scanSingleFile(path)
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            false
+        }
+    }
+
     /** The existing vault file at [path], its canonical path inside the vault; null otherwise. Blocking: call from IO. */
     fun safeFile(path: String): File? = try {
         safeFileProvider.getSafeFile(path).canonicalFile.takeIf { it.isFile }

@@ -818,18 +818,19 @@ internal object GamesLibrary {
         titles.sortedByDescending { it.first }.map { it.second }
 
     /**
-     * [GameNames.lookalike], asked only of a title some page's name begins with, word for word: the
-     * same test, with the pages' names read once per build instead of once per title.
+     * [GameNames.lookalike], asked only of a title that looks like some page's name ([GameNames.looksAlike],
+     * both ways and without platform marks since 14.1): the same test, with the pages' names read once
+     * per build instead of once per title.
      */
     private class Lookalikes(private val pages: List<GamePage>) {
-        private val names = pages.flatMap { page -> page.names.map(GameNames::normalize) }.filter { it.isNotEmpty() }
+        private val names = pages.flatMap { page -> page.names.map(GameNames::platformFree) }.filter { it.isNotEmpty() }
 
         fun of(title: String): GamePage? {
             if (names.isEmpty()) return null
-            val name = GameNames.normalize(title)
+            val name = GameNames.platformFree(title)
             if (name.isEmpty()) return null
-            val prefix = "$name "
-            return if (names.any { it.startsWith(prefix) }) GameNames.lookalike(title, pages) else null
+            val alike = names.any { it == name || it.startsWith("$name ") || name.startsWith("$it ") }
+            return if (alike) GameNames.lookalike(title, pages) else null
         }
     }
 

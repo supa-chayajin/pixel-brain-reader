@@ -151,9 +151,11 @@ object GamePageCreation {
      * [limit]. A game some page already answers to gets none, nor one whose path is a note of
      * [takenPaths] (the notes under the layout's root, compared ignoring case: the desktop clones are
      * case-insensitive), or whose folder exists with another case, or that another plan of this call
-     * takes. With [holdLookalikes] (13.4), a title that is the first words of a page's name
-     * ([GameNames.lookalike]) is held back for the owner's call in the fold, and doesn't count toward
-     * [limit]. Empty without a layout.
+     * takes. With [holdLookalikes] (13.4), a title that looks like a page ([GameNames.lookalike]: the
+     * first words of its name or, since 14.1 (Q90), the other way round, or the same name with a
+     * platform mark) is held back for the owner's call in the fold, and doesn't count toward [limit];
+     * so is (14.1) one that looks like a title this call already planned, which keeps the page. Empty
+     * without a layout.
      */
     fun plan(
         candidates: List<PageCandidate>,
@@ -172,6 +174,7 @@ object GamePageCreation {
             val title = group.map { pageTitle(it.name) }.firstOrNull { it.isNotEmpty() } ?: continue
             if (answered(title, pages)) continue
             if (holdLookalikes && GameNames.lookalike(title, pages) != null) continue
+            if (holdLookalikes && out.any { plan -> GameNames.looksAlike(title, plan.title) }) continue
             val key = keyOf(title, layout.separator)
             if (key.isEmpty()) continue
             val path = pathOf(layout, key)

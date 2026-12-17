@@ -1,7 +1,9 @@
 package cloud.wafflecommons.pixelbrainreader.data.games
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GameNamesTest {
@@ -97,6 +99,33 @@ class GameNamesTest {
     }
 
     @Test
+    fun `a platform mark at the end names the same game, and either name may be the longer (the owner's Q90)`() {
+        assertEquals("glass tower", GameNames.platformFree("Glass Tower (PC)"))
+        assertEquals("glass tower", GameNames.platformFree("Glass Tower PS4 & PS5"))
+        assertEquals("glass tower", GameNames.platformFree("Glass Tower for Windows 10"))
+        assertEquals("glass tower", GameNames.platformFree("Glass Tower Xbox One & Xbox Series X|S"))
+        assertEquals("ratchet and clank", GameNames.platformFree("Ratchet and Clank PS4"))
+        // A name that is nothing but a mark stays as it is.
+        assertEquals("pc", GameNames.platformFree("PC"))
+
+        assertTrue(GameNames.looksAlike("Glass Tower (PC)", "Glass Tower"))
+        assertTrue(GameNames.looksAlike("Glass Tower", "Glass Tower Online"))
+        assertTrue(GameNames.looksAlike("Glass Tower Online", "Glass Tower"))
+        assertFalse(GameNames.looksAlike("Lantern", "Lanterns of the Bay"))
+        assertFalse(GameNames.looksAlike("™", "Glass Tower"))
+    }
+
+    @Test
+    fun `a longer title looks like a page the sync made, a marked one like any such page`() {
+        val desert = page("Black Desert").copy(exactName = true)
+        val tower = page("Glass Tower").copy(exactName = true)
+        assertEquals(desert, GameNames.lookalike("Black Desert Online", listOf(desert, tower)))
+        assertEquals(tower, GameNames.lookalike("Glass Tower (PC)", listOf(desert, tower)))
+        // A page named by hand takes a longer title by the prefix rule: answered, no question.
+        assertNull(GameNames.lookalike("Glass Tower (PC)", listOf(page("Glass Tower"))))
+    }
+
+    @Test
     fun `a page that answers the title is never a lookalike`() {
         val tower = page("Glass Tower")
         val sequel = page("Glass Tower 2")
@@ -112,9 +141,10 @@ class GameNamesTest {
         val tower = page("Glass Tower")
         assertEquals(tower, GameNames.pageForTitle("Glass Tower 2", listOf(tower)))
         assertNull(GameNames.lookalike("Glass Tower 2", listOf(tower)))
-        // A page the sync made for the short name answers its exact names only: the sequel looks like nothing.
+        // A page the sync made for the short name answers its exact names only; since 14.1 (Q90) the sequel
+        // is asked about in the fold ("Looks like Glass Tower?"), never linked on its own.
         val exact = tower.copy(exactName = true)
         assertNull(GameNames.pageForTitle("Glass Tower 2", listOf(exact)))
-        assertNull(GameNames.lookalike("Glass Tower 2", listOf(exact)))
+        assertEquals(exact, GameNames.lookalike("Glass Tower 2", listOf(exact)))
     }
 }

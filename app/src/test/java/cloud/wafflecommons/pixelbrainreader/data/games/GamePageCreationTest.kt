@@ -168,11 +168,14 @@ class GamePageCreationTest {
         // Two pages tied on the name still answer to it: no third one.
         val twins = listOf(page("A/Ring/Ring.md", "Ring of Ash"), page("B/Ring_2/Ring_2.md", "Ring of Ash"))
         assertTrue(GamePageCreation.plan(listOf(PageCandidate("1", "Ring of Ash")), twins, emptyList(), GameConsole.XBOX).isEmpty())
-        // A page marked exact doesn't answer to a longer name.
+        // A page marked exact doesn't answer to a longer name: since 14.1 (Q90) the name is asked about in
+        // the fold, and planned like any other without the hold.
         val exact = library + page("30_Areas/Games/Glass_Tower/Glass_Tower.md", "Glass Tower").copy(exactName = true)
+        val dungeons = listOf(PageCandidate("1", "Glass Tower Dungeons"))
+        assertTrue(GamePageCreation.plan(dungeons, exact, emptyList(), GameConsole.XBOX).isEmpty())
         assertEquals(
             listOf("Glass Tower Dungeons"),
-            GamePageCreation.plan(listOf(PageCandidate("1", "Glass Tower Dungeons")), exact, emptyList(), GameConsole.XBOX).map { it.title }
+            GamePageCreation.plan(dungeons, exact, emptyList(), GameConsole.XBOX, holdLookalikes = false).map { it.title }
         )
     }
 
@@ -346,6 +349,21 @@ class GamePageCreationTest {
         assertEquals(
             listOf("Glass Tower", "Tin Orchard"),
             GamePageCreation.plan(candidates, pages, emptyList(), GameConsole.XBOX, limit = 2, holdLookalikes = false).map { it.title }
+        )
+    }
+
+    @Test
+    fun `a title like one this sync already planned is held, the game played last keeping the page (Q90)`() {
+        val candidates = listOf(
+            PageCandidate("1", "Glass Tower", lastPlayed = evening),
+            PageCandidate("2", "Glass Tower (PC)", lastPlayed = evening.minusSeconds(3_600)),
+            PageCandidate("3", "Tin Orchard", lastPlayed = evening.minusSeconds(7_200))
+        )
+        assertEquals(listOf("Glass Tower", "Tin Orchard"), GamePageCreation.plan(candidates, library, emptyList(), GameConsole.XBOX).map { it.title })
+        // Without the hold, both.
+        assertEquals(
+            listOf("Glass Tower", "Glass Tower (PC)", "Tin Orchard"),
+            GamePageCreation.plan(candidates, library, emptyList(), GameConsole.XBOX, holdLookalikes = false).map { it.title }
         )
     }
 
