@@ -128,6 +128,11 @@ The int8 encoder waits, without a date.
   written keep their lines.
 - **The sync digest's reports** (found in 15.0's review): a report renamed inside a project's
   `Claude/Reports/` no longer shows again as a new report; one moved in from elsewhere still does.
+- **Tidy names** (15.0's TN; 14.1's H11 and H12): a habit's title is kept without the spaces around
+  it, so the two titles saved with a trailing space show without it at once and lose it in the vault
+  at the next habit save. Where a chore shows away from its room's list (the Chores widget, the
+  chores reminder on the phone and the watch), a name that a chore of another room shares carries its
+  room: "Vacuum · Kitchen".
 
 ## [14.1.0] — 2026-12-17
 

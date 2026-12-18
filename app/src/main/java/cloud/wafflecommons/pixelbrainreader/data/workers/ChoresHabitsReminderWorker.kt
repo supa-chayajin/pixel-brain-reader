@@ -17,6 +17,7 @@ import cloud.wafflecommons.pixelbrainreader.data.repository.ChoreRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.UserPreferencesRepository
 import cloud.wafflecommons.pixelbrainreader.data.wear.WatchCopies
 import cloud.wafflecommons.pixelbrainreader.domain.homeos.CalculateChoreEntropyUseCase
+import cloud.wafflecommons.pixelbrainreader.domain.homeos.ChoreNames
 import cloud.wafflecommons.pixelbrainreader.domain.lifeos.HabitScheduler
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
@@ -73,9 +74,11 @@ class ChoresHabitsReminderWorker @AssistedInject constructor(
     private suspend fun postReminderIfDue() {
         // Due chores: reuse the same entropy logic the Home OS dashboard shows (excluding archived chores).
         val chores = choreRepository.getAllChoresStream().first().filter { !it.archived }
+        // A name another room's chore shares carries its room (15.0's TN), on the watch's copy too.
+        val names = ChoreNames.labels(chores, choreRepository.getAllRoomsStream().first().associate { it.id to it.name })
         val dueChores = calculateChoreEntropy(chores)
             .filter { it.dirtinessPercentage >= 100f }
-            .map { it.entity.name }
+            .map { names[it.entity.id] ?: it.entity.name }
 
         // Habits scheduled today (via the shared HabitScheduler — supports weekly,
         // bi-weekly and interval modes) minus those already COMPLETED today.

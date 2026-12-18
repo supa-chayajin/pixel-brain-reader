@@ -10,6 +10,7 @@ import cloud.wafflecommons.pixelbrainreader.data.mood.MoodMarks
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodQuickEnergy
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodScoreWords
 import cloud.wafflecommons.pixelbrainreader.di.WidgetEntryPoint
+import cloud.wafflecommons.pixelbrainreader.domain.homeos.ChoreNames
 import cloud.wafflecommons.pixelbrainreader.domain.lifeos.HabitScheduler
 import cloud.wafflecommons.pixelbrainreader.ui.modes.TileIcons
 import dagger.hilt.android.EntryPointAccessors
@@ -199,12 +200,18 @@ object WidgetLiveData {
         WidgetProjectList(projects, empty)
     } catch (e: CancellationException) { throw e } catch (e: Exception) { WidgetProjectList(emptyList(), "No project to show") }
 
-    /** Chores that are due today (lastDone + frequency ≤ today), non-archived, by sortOrder. */
+    /**
+     * Chores that are due today (lastDone + frequency ≤ today), non-archived, by sortOrder; a name
+     * another room's chore shares carries its room (15.0's TN, [ChoreNames]).
+     */
     suspend fun choresDue(context: Context): List<WidgetChore> {
         return try {
             val ep = entryPoint(context)
             val today = LocalDate.now()
-            ep.choreRepository().getAllChoresStream().firstOrNull().orEmpty()
+            val chores = ep.choreRepository().getAllChoresStream().firstOrNull().orEmpty()
+            val rooms = ep.choreRepository().getAllRoomsStream().firstOrNull().orEmpty().associate { it.id to it.name }
+            val names = ChoreNames.labels(chores, rooms)
+            chores
                 .filter { !it.archived }
                 .filter { chore ->
                     val last = runCatching { LocalDate.parse(chore.lastDoneDate) }.getOrNull()
@@ -213,7 +220,7 @@ object WidgetLiveData {
                     last == null || !last.plusDays(chore.frequencyDays.coerceAtLeast(1).toLong()).isAfter(today)
                 }
                 .sortedBy { it.sortOrder }
-                .map { WidgetChore(it.id, it.name, it.baseEffort) }
+                .map { WidgetChore(it.id, names[it.id] ?: it.name, it.baseEffort) }
         } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyList() }
     }
 

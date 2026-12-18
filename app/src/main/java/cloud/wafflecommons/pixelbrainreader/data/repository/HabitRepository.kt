@@ -236,7 +236,7 @@ class HabitRepository @Inject constructor(
         .map { entity ->
             HabitConfigDto(
                 id = entity.id,
-                title = entity.title,
+                title = entity.title.trim(),
                 description = entity.description,
                 frequency = entity.frequency,
                 type = entity.type,
@@ -419,9 +419,10 @@ class HabitRepository @Inject constructor(
             HabitStatus.FAILED
         }
 
+    // A title is kept without the spaces around it (15.0's TN, 14.1's H11): read, saved and written back.
     private fun HabitConfigDto.toEntity() = HabitConfigEntity(
         id = id,
-        title = title,
+        title = title.trim(),
         description = description,
         frequency = frequency,
         targetValue = targetValue,
@@ -442,7 +443,7 @@ class HabitRepository @Inject constructor(
     private fun mapConfigToEntity(domain: HabitConfig): HabitConfigEntity {
         return HabitConfigEntity(
             id = domain.id,
-            title = domain.title,
+            title = domain.title.trim(),
             description = domain.description,
             frequency = domain.frequency, // List<String> natively supported with converters
             targetValue = domain.targetValue,
