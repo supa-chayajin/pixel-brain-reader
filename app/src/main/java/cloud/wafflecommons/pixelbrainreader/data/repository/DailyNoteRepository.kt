@@ -7,7 +7,6 @@ import cloud.wafflecommons.pixelbrainreader.data.local.dao.FileDao
 import cloud.wafflecommons.pixelbrainreader.data.local.entity.FileEntity
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.LocalDate
@@ -176,36 +175,6 @@ date: {{date}}
              }
          }
     }
-
-    /**
-     * Cleanup: Moves or Deletes misplaced daily notes at the root.
-     */
-    private suspend fun cleanupMisplacedDailyNotes() {
-        if (VaultWriteGate.readOnly) return
-        try {
-            // Find all files at the root (path doesn't contain '/')
-            val rootFiles = fileDao.getFiles("").firstOrNull() ?: emptyList()
-            val dailyNoteRegex = Regex("""^\d{4}-\d{2}-\d{2}\.md$""")
-
-            for (file in rootFiles) {
-                if (dailyNoteRegex.matches(file.name)) {
-                    val correctedPath = "$JOURNAL_ROOT/${file.name}"
-                    val existingInFolder = fileDao.getFile(correctedPath)
-
-                    if (existingInFolder != null) {
-                        Log.d("DailyNote", "Cleaning up duplicate root file: ${file.path}")
-                        fileDao.deleteFile(file.path)
-                    } else {
-                        Log.d("DailyNote", "Moving misplaced root file to journal: ${file.path} -> $correctedPath")
-                        fileRepository.renameFileSafe(file.path, correctedPath)
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            Log.e("DailyNote", "Failed during misplaced notes cleanup", e)
-        }
-    }
-
 
     /**
      * Safe Sync with Physical Backup.

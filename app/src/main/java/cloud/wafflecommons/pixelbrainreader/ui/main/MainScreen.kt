@@ -615,6 +615,25 @@ fun MainScreen(
                     }
                 }
 
+                // A rename or a move stays undoable while its snackbar is up (15.0's MV, R30).
+                val moveUndo by viewModel.moveUndo.collectAsStateWithLifecycle()
+                LaunchedEffect(moveUndo) {
+                    moveUndo?.let { message ->
+                        // The "Moving to…" line has said its part.
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                        val result = snackbarHostState.showSnackbar(
+                            message = message,
+                            actionLabel = "Undo",
+                            duration = androidx.compose.material3.SnackbarDuration.Long
+                        )
+                        if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) {
+                            viewModel.undoMove()
+                        } else {
+                            viewModel.moveUndoShown()
+                        }
+                    }
+                }
+
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
                     snackbarHost = {

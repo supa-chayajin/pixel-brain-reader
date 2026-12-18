@@ -3,7 +3,6 @@ package cloud.wafflecommons.pixelbrainreader.data.repository
 import cloud.wafflecommons.pixelbrainreader.data.ai.VectorSearchEngine
 import cloud.wafflecommons.pixelbrainreader.data.local.dao.FileContentDao
 import cloud.wafflecommons.pixelbrainreader.data.local.dao.FileDao
-import cloud.wafflecommons.pixelbrainreader.data.sync.VaultPushScheduler
 import cloud.wafflecommons.pixelbrainreader.data.utils.FrontmatterManager
 import cloud.wafflecommons.pixelbrainreader.data.vault.FrontmatterLines
 import cloud.wafflecommons.pixelbrainreader.data.vault.InboxFiling
@@ -28,8 +27,7 @@ class VaultRulesRepository @Inject constructor(
     private val fileDao: FileDao,
     private val fileContentDao: FileContentDao,
     private val vectorSearchEngine: VectorSearchEngine,
-    private val fileRepository: FileRepository,
-    private val pushScheduler: VaultPushScheduler
+    private val noteMoves: NoteMoves
 ) {
 
     suspend fun lint(path: String, content: String): List<LintIssue> = withContext(Dispatchers.IO) {
@@ -64,28 +62,24 @@ class VaultRulesRepository @Inject constructor(
     }
 
     /**
-     * Files [note] into [folder]: type and inbox status follow the destination (R4), the chosen
-     * [tags] are added, date_updated is today — one key at a time — then the note moves (a git
-     * rename). Returns the new path.
+     * Files [note] into [folder] through [NoteMoves] (15.0's MV: the links to it follow, one commit, Undo):
+     * type and inbox status follow the destination (R4), the chosen [tags] are added, date_updated is today
+     * (one key at a time), written with the move from the note as it is on disk.
      */
-    suspend fun file(note: WorkNote, folder: String, tags: List<String>): String = withContext(Dispatchers.IO) {
+    suspend fun file(note: WorkNote, folder: String, tags: List<String>): MoveOutcome {
         val target = "${folder.trim('/')}/${note.path.substringAfterLast('/')}"
-        if (fileRepository.fileExists(target)) throw IllegalStateException("A note with this name is already in $folder.")
-        val content = fileRepository.readFile(note.path) ?: throw IllegalStateException("The note is no longer there.")
+        return noteMoves.relocate(note.path, target) { content -> filed(content, target, tags) }
+    }
+
+    private fun filed(content: String, target: String, tags: List<String>): String {
+        if (!FrontmatterLines.hasFrontmatter(content)) return content
         val type = VaultSchema.typeFor(target)
-        var updated = content
-        if (FrontmatterLines.hasFrontmatter(updated)) {
-            updated = FrontmatterLines.set(updated, "type", type)
-            if (FrontmatterLines.get(updated, "status")?.startsWith("📥") != false) {
-                updated = FrontmatterLines.set(updated, "status", VaultSchema.defaultStatus(type))
-            }
-            val merged = (FrontmatterLines.getList(updated, "tags").filter { it.lowercase() != "inbox" } + tags.map(VaultSchema::normalizeTag)).distinct()
-            updated = FrontmatterLines.setList(updated, "tags", merged)
-            updated = FrontmatterLines.set(updated, "date_updated", VaultSchema.singleQuoted(LocalDate.now().toString()))
+        var updated = FrontmatterLines.set(content, "type", type)
+        if (FrontmatterLines.get(updated, "status")?.startsWith("📥") != false) {
+            updated = FrontmatterLines.set(updated, "status", VaultSchema.defaultStatus(type))
         }
-        if (updated != content) fileRepository.saveFileLocally(note.path, updated)
-        fileRepository.renameFileSafe(note.path, target).getOrThrow()
-        pushScheduler.requestPush()
-        target
+        val merged = (FrontmatterLines.getList(updated, "tags").filter { it.lowercase() != "inbox" } + tags.map(VaultSchema::normalizeTag)).distinct()
+        updated = FrontmatterLines.setList(updated, "tags", merged)
+        return FrontmatterLines.set(updated, "date_updated", VaultSchema.singleQuoted(LocalDate.now().toString()))
     }
 }

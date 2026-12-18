@@ -1,0 +1,241 @@
+package cloud.wafflecommons.pixelbrainreader.data.repository
+
+import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
+import cloud.wafflecommons.pixelbrainreader.data.guard.CommitHeldException
+import cloud.wafflecommons.pixelbrainreader.data.local.dao.FileContentDao
+import cloud.wafflecommons.pixelbrainreader.data.local.dao.FileDao
+import cloud.wafflecommons.pixelbrainreader.data.local.dao.LinkDao
+import cloud.wafflecommons.pixelbrainreader.data.remote.JGitProvider
+import cloud.wafflecommons.pixelbrainreader.data.sync.GitSyncCoordinator
+import cloud.wafflecommons.pixelbrainreader.data.sync.VaultPushScheduler
+import cloud.wafflecommons.pixelbrainreader.data.system.AppClock
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.time.LocalDate
+
+/** 15.0's MV: a move rewrites what links to it in one commit, refuses what it must, and comes back with Undo. */
+class NoteMovesTest {
+
+    private val today = LocalDate.of(2026, 12, 18)
+    private val fileRepository: FileRepository = mockk(relaxed = true)
+    private val noteRepository: NoteRepository = mockk(relaxed = true)
+    private val fileDao: FileDao = mockk(relaxed = true)
+    private val linkDao: LinkDao = mockk(relaxed = true)
+    private val fileContentDao: FileContentDao = mockk(relaxed = true)
+    private val board: DailyDashboardRepository = mockk(relaxed = true)
+    private val discovery: VaultDiscoveryRepository = mockk(relaxed = true)
+    private val git: JGitProvider = mockk(relaxed = true)
+    private val push: VaultPushScheduler = mockk(relaxed = true)
+    private val clock: AppClock = mockk { every { today } returns MutableStateFlow(this@NoteMovesTest.today) }
+    private val noteMoves = NoteMoves(
+        fileRepository, noteRepository, fileDao, linkDao, fileContentDao, board, discovery, git, GitSyncCoordinator(), push, clock
+    )
+
+    /** The vault on "disk": path → text. Room's copy is never read for a rewrite. */
+    private val disk = linkedMapOf<String, String>()
+
+    @Before
+    fun setUp() {
+        VaultWriteGate.readOnly = false
+        coEvery { fileRepository.filesUnder(any()) } answers {
+            val path = firstArg<String>()
+            disk.keys.filter { it == path || it.startsWith("$path/") }.sorted()
+        }
+        coEvery { fileRepository.readFile(any()) } answers { disk[firstArg()] }
+        coEvery { fileRepository.fileExists(any()) } answers {
+            val path = firstArg<String>()
+            disk.keys.any { it == path || it.startsWith("$path/") }
+        }
+        coEvery { fileRepository.moveOnDisk(any(), any()) } answers {
+            val from = firstArg<String>()
+            val to = secondArg<String>()
+            disk.keys.filter { it == from || it.startsWith("$from/") }.forEach { disk[to + it.removePrefix(from)] = disk.remove(it)!! }
+            Result.success(Unit)
+        }
+        coEvery { noteRepository.saveNote(any(), any()) } answers { disk[firstArg()] = secondArg() }
+        coEvery { fileDao.getFilePaths() } answers { disk.keys.toList() }
+        coEvery { linkDao.sourcesLinkingTo(any()) } returns emptyList()
+        // Room's text is stale on purpose: candidates come from it, the text from disk.
+        coEvery { fileContentDao.pathsContaining(any()) } answers { disk.keys.filter { it.endsWith(".md") } }
+        coEvery { board.rewriteText(any(), any()) } returns false
+        coEvery { git.commit(any()) } returns Result.success(Unit)
+    }
+
+    @After
+    fun tearDown() {
+        VaultWriteGate.readOnly = false
+    }
+
+    @Test
+    fun `a move rewrites the notes that linked to it from their text on disk, in one commit and one push`() = runBlocking {
+        disk["00_Inbox/Plan.md"] = "# Plan"
+        disk["30_Areas/Hub.md"] = "See [[00_Inbox/Plan|the plan]]."
+        disk["30_Areas/Other.md"] = "Nothing to see."
+
+        val outcome = noteMoves.relocate("00_Inbox/Plan.md", "20_Projects/Plan.md")
+
+        assertTrue(outcome is MoveOutcome.Done)
+        assertEquals("# Plan", disk["20_Projects/Plan.md"])
+        assertNull(disk["00_Inbox/Plan.md"])
+        assertEquals("See [[20_Projects/Plan|the plan]].", disk["30_Areas/Hub.md"])
+        assertEquals(listOf("30_Areas/Hub.md"), (outcome as MoveOutcome.Done).record.rewritten.map { it.path })
+        coVerify(exactly = 1) { git.commit("Move 00_Inbox/Plan.md to 20_Projects/Plan.md (links updated in 1 note)") }
+        coVerify(exactly = 1) { discovery.reindexAll(any()) }
+        verify(exactly = 1) { push.requestPush() }
+        coVerify(exactly = 0) { noteRepository.saveNote("30_Areas/Other.md", any()) }
+    }
+
+    @Test
+    fun `undo puts the note and each text back, and reverses the rewrite on a note changed since`() = runBlocking {
+        disk["00_Inbox/Plan.md"] = "# Plan"
+        disk["30_Areas/Hub.md"] = "See [[00_Inbox/Plan]]."
+        disk["30_Areas/Log.md"] = "Linked: [[00_Inbox/Plan.md]]"
+        val record = (noteMoves.relocate("00_Inbox/Plan.md", "20_Projects/Plan.md") as MoveOutcome.Done).record
+        disk["30_Areas/Log.md"] = disk.getValue("30_Areas/Log.md") + "\nA line written after the move."
+
+        val undone = noteMoves.undo(record)
+
+        assertTrue(undone is MoveOutcome.Done)
+        assertEquals("# Plan", disk["00_Inbox/Plan.md"])
+        assertNull(disk["20_Projects/Plan.md"])
+        assertEquals("See [[00_Inbox/Plan]].", disk["30_Areas/Hub.md"])
+        assertEquals("Linked: [[00_Inbox/Plan.md]]\nA line written after the move.", disk["30_Areas/Log.md"])
+        coVerify(exactly = 1) { git.commit("Undo the move of 00_Inbox/Plan.md") }
+    }
+
+    @Test
+    fun `filing edits the moved note in the same commit, and Undo takes the edit back too`() = runBlocking {
+        val original = "---\nstatus: inbox\n---\n# Idea"
+        disk["00_Inbox/Idea.md"] = original
+
+        val outcome = noteMoves.relocate("00_Inbox/Idea.md", "30_Areas/Idea.md") { it.replace("status: inbox", "status: filed") }
+        val record = (outcome as MoveOutcome.Done).record
+
+        assertEquals("---\nstatus: filed\n---\n# Idea", disk["30_Areas/Idea.md"])
+        assertEquals(RewrittenNote("30_Areas/Idea.md", original, "---\nstatus: filed\n---\n# Idea"), record.rewritten.single())
+        coVerify(exactly = 1) { git.commit(any()) }
+
+        noteMoves.undo(record)
+        assertEquals(original, disk["00_Inbox/Idea.md"])
+    }
+
+    @Test
+    fun `a held commit says Held, with the files moved and no push`() = runBlocking {
+        disk["00_Inbox/Plan.md"] = "# Plan"
+        coEvery { git.commit(any()) } returns Result.failure(CommitHeldException(emptyList()))
+
+        val outcome = noteMoves.relocate("00_Inbox/Plan.md", "20_Projects/Plan.md")
+
+        assertTrue(outcome is MoveOutcome.Held)
+        assertEquals("# Plan", disk["20_Projects/Plan.md"])
+        verify(exactly = 0) { push.requestPush() }
+    }
+
+    @Test
+    fun `today's note follows through the board, never a write of its file`() = runBlocking {
+        disk["00_Inbox/Plan.md"] = "# Plan"
+        disk["10_Journal/$today.md"] = "- 09:00 [[00_Inbox/Plan]]"
+        coEvery { board.rewriteText(today, any()) } answers {
+            val transform = secondArg<(String) -> String?>()
+            assertEquals("- 09:00 [[20_Projects/Plan]]", transform("- 09:00 [[00_Inbox/Plan]]"))
+            true
+        }
+
+        val record = (noteMoves.relocate("00_Inbox/Plan.md", "20_Projects/Plan.md") as MoveOutcome.Done).record
+
+        assertTrue(record.todayRewritten)
+        assertEquals(1, record.linkedNotes)
+        coVerify(exactly = 0) { noteRepository.saveNote("10_Journal/$today.md", any()) }
+    }
+
+    @Test
+    fun `without a board in Room, today's note is rewritten on disk like any other`() = runBlocking {
+        disk["00_Inbox/Plan.md"] = "# Plan"
+        disk["10_Journal/$today.md"] = "- 09:00 [[00_Inbox/Plan]]"
+        coEvery { board.rewriteText(today, any()) } returns null
+
+        val record = (noteMoves.relocate("00_Inbox/Plan.md", "20_Projects/Plan.md") as MoveOutcome.Done).record
+
+        assertEquals("- 09:00 [[20_Projects/Plan]]", disk["10_Journal/$today.md"])
+        assertFalse(record.todayRewritten)
+        assertEquals(1, record.linkedNotes)
+    }
+
+    @Test
+    fun `a filing's edit alone updates no link`() = runBlocking {
+        disk["00_Inbox/Idea.md"] = "---\nstatus: inbox\n---\n# Idea"
+
+        val record = (noteMoves.relocate("00_Inbox/Idea.md", "30_Areas/Idea.md") { it.replace("inbox", "filed") } as MoveOutcome.Done).record
+
+        assertEquals(0, record.linkedNotes)
+        coVerify(exactly = 1) { git.commit("Move 00_Inbox/Idea.md to 30_Areas/Idea.md") }
+    }
+
+    @Test
+    fun `refused - private notes, what the desktop writes, today's note, a taken name, a read-only device`() = runBlocking {
+        disk["00_Inbox/Plan.md"] = "# Plan"
+        disk["30_Areas/Plan.md"] = "# Another plan"
+        disk["99_Private/Secret.md"] = "x"
+        disk["20_Projects/App/Repo/README.md"] = "---\nmirror_of: app:README.md\n---\n# App"
+        disk["20_Projects/App/Worklog/2026-12-01.md"] = "# Worklog"
+        disk["10_Journal/$today.md"] = "# Today"
+
+        assertTrue(noteMoves.relocate("99_Private/Secret.md", "00_Inbox/Secret.md") is MoveOutcome.Refused)
+        assertTrue(noteMoves.relocate("00_Inbox/Plan.md", "99_Private/Plan.md") is MoveOutcome.Refused)
+        assertTrue(noteMoves.relocate("20_Projects/App/Repo/README.md", "00_Inbox/README.md") is MoveOutcome.Refused)
+        assertTrue(noteMoves.relocate("20_Projects/App", "40_Archives/App") is MoveOutcome.Refused) // it holds a mirror and a worklog
+        assertTrue(noteMoves.relocate("10_Journal/$today.md", "00_Inbox/$today.md") is MoveOutcome.Refused)
+        assertTrue(noteMoves.relocate("10_Journal", "Journal") is MoveOutcome.Refused)
+        assertTrue(noteMoves.relocate("00_Inbox/Plan.md", "30_Areas/Plan.md") is MoveOutcome.Refused)
+        VaultWriteGate.readOnly = true
+        assertEquals(MoveOutcome.ReadOnly, noteMoves.relocate("00_Inbox/Plan.md", "20_Projects/Plan.md"))
+
+        assertFalse("20_Projects/Plan.md" in disk)
+        coVerify(exactly = 0) { fileRepository.moveOnDisk(any(), any()) }
+        coVerify(exactly = 0) { git.commit(any()) }
+    }
+
+    @Test
+    fun `an empty folder moves too, with nothing to rewrite`() = runBlocking {
+        val emptyFolders = mutableSetOf("00_Inbox/Old")
+        coEvery { fileRepository.fileExists(any()) } answers { firstArg<String>() in emptyFolders }
+        coEvery { fileRepository.moveOnDisk("00_Inbox/Old", "40_Archives/Old") } answers {
+            emptyFolders.remove("00_Inbox/Old")
+            emptyFolders.add("40_Archives/Old")
+            Result.success(Unit)
+        }
+
+        val record = (noteMoves.relocate("00_Inbox/Old", "40_Archives/Old") as MoveOutcome.Done).record
+
+        assertTrue(record.files.isEmpty())
+        coVerify(exactly = 1) { git.commit("Move 00_Inbox/Old to 40_Archives/Old") }
+        assertTrue(noteMoves.undo(record) is MoveOutcome.Done)
+        coVerify(exactly = 1) { fileRepository.moveOnDisk("40_Archives/Old", "00_Inbox/Old") }
+    }
+
+    @Test
+    fun `a folder's move takes its notes, rewrites their links once, and names the folder in its commit`() = runBlocking {
+        disk["20_Projects/App/Notes.md"] = "Design: [[20_Projects/App/Design]]"
+        disk["20_Projects/App/Design.md"] = "# Design"
+        disk["30_Areas/Hub.md"] = "[[20_Projects/App/Notes]] and [[Design]]"
+
+        val record = (noteMoves.relocate("20_Projects/App", "40_Archives/App") as MoveOutcome.Done).record
+
+        assertEquals("Design: [[40_Archives/App/Design]]", disk["40_Archives/App/Notes.md"])
+        assertEquals("[[40_Archives/App/Notes]] and [[Design]]", disk["30_Areas/Hub.md"])
+        assertEquals(2, record.files.size)
+        coVerify(exactly = 1) { git.commit("Move 20_Projects/App to 40_Archives/App (links updated in 2 notes)") }
+    }
+}

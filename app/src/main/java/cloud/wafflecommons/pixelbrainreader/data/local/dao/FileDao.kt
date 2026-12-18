@@ -73,6 +73,10 @@ abstract class FileDao {
     @Query("SELECT path FROM files")
     abstract suspend fun getAllPaths(): List<String>
 
+    /** Every file's path, the folders left out (15.0's MV: what a link can find). */
+    @Query("SELECT path FROM files WHERE type = 'file'")
+    abstract suspend fun getFilePaths(): List<String>
+
     @Query("DELETE FROM files WHERE path IN (:paths)")
     abstract suspend fun deleteFiles(paths: List<String>)
 

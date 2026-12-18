@@ -53,9 +53,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.repository.FileRepository
+import cloud.wafflecommons.pixelbrainreader.data.repository.MoveOutcome
+import cloud.wafflecommons.pixelbrainreader.data.repository.MoveRecord
+import cloud.wafflecommons.pixelbrainreader.data.repository.NoteMoves
 import cloud.wafflecommons.pixelbrainreader.data.repository.FilingSuggestion
 import cloud.wafflecommons.pixelbrainreader.data.repository.UserPreferencesRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.VaultRulesRepository
+import cloud.wafflecommons.pixelbrainreader.ui.main.MoveLines
 import cloud.wafflecommons.pixelbrainreader.data.sync.VaultPushScheduler
 import cloud.wafflecommons.pixelbrainreader.data.system.AppClock
 import cloud.wafflecommons.pixelbrainreader.data.work.InboxSnooze
@@ -88,7 +92,8 @@ class InboxViewModel @Inject constructor(
     private val userPreferences: UserPreferencesRepository,
     private val appClock: AppClock,
     private val fileRepository: FileRepository,
-    private val pushScheduler: VaultPushScheduler
+    private val pushScheduler: VaultPushScheduler,
+    private val noteMoves: NoteMoves
 ) : ViewModel() {
 
     private val _notes = MutableStateFlow<List<WorkNote>?>(null)
@@ -121,14 +126,36 @@ class InboxViewModel @Inject constructor(
 
     fun file(note: WorkNote, folder: String, tags: List<String>) {
         viewModelScope.launch {
-            try {
-                val path = repository.file(note, folder, tags)
-                _messages.send(InboxMessage("Filed in ${path.substringBeforeLast('/')}"))
-                load()
+            val outcome = try {
+                repository.file(note, folder, tags)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _messages.send(InboxMessage("Couldn't file the note: ${e.message}"))
+                MoveOutcome.Refused(e.message ?: "unknown error")
+            }
+            when (outcome) {
+                is MoveOutcome.Done -> filed(outcome.record, held = false)
+                is MoveOutcome.Held -> filed(outcome.record, held = true)
+                is MoveOutcome.Refused -> _messages.send(InboxMessage("Couldn't file the note: ${outcome.reason}"))
+                MoveOutcome.ReadOnly -> Unit // the gate already said so
+            }
+        }
+    }
+
+    private suspend fun filed(record: MoveRecord, held: Boolean) {
+        load()
+        val what = "Filed in ${record.to.substringBeforeLast('/')}"
+        val text = if (held) MoveLines.held(what) else MoveLines.done(what, record.linkedNotes)
+        _messages.send(InboxMessage(text, undo = { unfile(record) }))
+    }
+
+    /** Undo (15.0's MV, R30): the note goes back to the inbox as it was, and the links that followed it. */
+    private fun unfile(record: MoveRecord) {
+        viewModelScope.launch {
+            when (val outcome = noteMoves.undo(record)) {
+                is MoveOutcome.Done, is MoveOutcome.Held -> load()
+                is MoveOutcome.Refused -> _messages.send(InboxMessage("Couldn't move it back: ${outcome.reason}"))
+                MoveOutcome.ReadOnly -> Unit
             }
         }
     }

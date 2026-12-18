@@ -1,0 +1,249 @@
+package cloud.wafflecommons.pixelbrainreader.data.repository
+
+import android.util.Log
+import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
+import cloud.wafflecommons.pixelbrainreader.data.guard.CommitHeldException
+import cloud.wafflecommons.pixelbrainreader.data.local.dao.FileContentDao
+import cloud.wafflecommons.pixelbrainreader.data.local.dao.FileDao
+import cloud.wafflecommons.pixelbrainreader.data.local.dao.LinkDao
+import cloud.wafflecommons.pixelbrainreader.data.remote.JGitProvider
+import cloud.wafflecommons.pixelbrainreader.data.sync.GitSyncCoordinator
+import cloud.wafflecommons.pixelbrainreader.data.sync.VaultPushScheduler
+import cloud.wafflecommons.pixelbrainreader.data.system.AppClock
+import cloud.wafflecommons.pixelbrainreader.data.vault.LinkExtractor
+import cloud.wafflecommons.pixelbrainreader.data.vault.LinkRewrite
+import cloud.wafflecommons.pixelbrainreader.data.vault.MirrorNotes
+import cloud.wafflecommons.pixelbrainreader.data.vault.PathMove
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/** A note a move wrote: its text before and after, so Undo can put it back. */
+data class RewrittenNote(val path: String, val before: String, val after: String)
+
+/**
+ * What a move did (15.0's MV), enough for Undo. [files] lists each file moved (a folder's one by one),
+ * [rewritten] each note written on disk with its text before, [linkedNotes] how many notes had their links
+ * changed (today's board included), [todayRewritten] whether the board in Room was.
+ */
+data class MoveRecord(
+    val from: String,
+    val to: String,
+    val files: List<PathMove>,
+    val rewritten: List<RewrittenNote>,
+    val linkedNotes: Int,
+    val today: LocalDate,
+    val todayRewritten: Boolean,
+    val pathsBefore: Set<String>,
+    val pathsAfter: Set<String>
+)
+
+/** How a move or its Undo ended. */
+sealed interface MoveOutcome {
+    /** Moved, links rewritten, one commit (a commit that failed for another reason goes with the next one). */
+    data class Done(val record: MoveRecord) : MoveOutcome
+
+    /** Moved and rewritten, but the confidentiality guard holds the commit until it is reviewed. */
+    data class Held(val record: MoveRecord) : MoveOutcome
+
+    /** A read-only device: nothing moved. */
+    data object ReadOnly : MoveOutcome
+
+    /** Nothing moved, for [reason] (English: the screens show it as it is). */
+    data class Refused(val reason: String) : MoveOutcome
+}
+
+/**
+ * The one place a note or a folder moves (15.0's MV, the owner's R29–R31). Under the git lock: the files
+ * move, every note that linked to them is read from disk and rewritten ([LinkRewrite]), today's board in
+ * Room too (the burn rebuilds today's note from Room), then the vault is indexed and one commit records
+ * it all; the push is requested once the lock is released. Refused: a desktop mirror, a worklog or the
+ * mirrored Claude memory, which the desktop writes back at its old path, any move into or out of the
+ * private folder, and today's daily note (or a folder holding it), which the burn writes in the journal.
+ * A mirror, a worklog or a private note that links to a moved file is left as it is. [undo] (R30) moves
+ * the files back and puts each note's text back, or reverses the rewrite on a note changed since.
+ */
+@Singleton
+class NoteMoves @Inject constructor(
+    private val fileRepository: FileRepository,
+    private val noteRepository: NoteRepository,
+    private val fileDao: FileDao,
+    private val linkDao: LinkDao,
+    private val fileContentDao: FileContentDao,
+    private val dailyDashboardRepository: DailyDashboardRepository,
+    private val vaultDiscoveryRepository: VaultDiscoveryRepository,
+    private val jGitProvider: JGitProvider,
+    private val gitSyncCoordinator: GitSyncCoordinator,
+    private val pushScheduler: VaultPushScheduler,
+    private val appClock: AppClock
+) {
+
+    /**
+     * Moves [oldPath] (a file or a folder) to [newPath]. [edit] changes the moved note's text in the same
+     * commit (Inbox filing's frontmatter); it gets the note as it is on disk under the lock.
+     */
+    suspend fun relocate(oldPath: String, newPath: String, edit: ((String) -> String)? = null): MoveOutcome =
+        withContext(Dispatchers.IO + NonCancellable) {
+            if (VaultWriteGate.refuses()) return@withContext MoveOutcome.ReadOnly
+            val from = oldPath.trim('/')
+            val to = newPath.trim('/')
+            if (from.isEmpty() || to.isEmpty() || from == to) return@withContext MoveOutcome.Refused("It's already there.")
+            if (to.startsWith("$from/")) return@withContext MoveOutcome.Refused("A folder can't move into itself.")
+            val outcome = gitSyncCoordinator.mutex.withLock {
+                refusal(from, to)?.let { MoveOutcome.Refused(it) } ?: relocateLocked(from, to, edit)
+            }
+            if (outcome is MoveOutcome.Done) pushScheduler.requestPush()
+            outcome
+        }
+
+    /** Puts a move back (R30): the files, the notes it wrote and today's board. */
+    suspend fun undo(record: MoveRecord): MoveOutcome = withContext(Dispatchers.IO + NonCancellable) {
+        if (VaultWriteGate.refuses()) return@withContext MoveOutcome.ReadOnly
+        val outcome = gitSyncCoordinator.mutex.withLock { undoLocked(record) }
+        if (outcome is MoveOutcome.Done) pushScheduler.requestPush()
+        outcome
+    }
+
+    private suspend fun refusal(from: String, to: String): String? {
+        if (isPrivate(from) || isPrivate(to)) return "Private notes stay in the private journal: nothing moved."
+        val todayNote = dailyNotePath(appClock.today.value)
+        if (from == todayNote || todayNote.startsWith("$from/")) return "Today's note stays in the journal until the day ends."
+        val files = fileRepository.filesUnder(from)
+        if (files.isEmpty() && !fileRepository.fileExists(from)) return "It's no longer there." // an empty folder moves
+        if (fileRepository.fileExists(to)) return "An item named ${to.substringAfterLast('/')} is already there."
+        val generated = files.any { path ->
+            MirrorNotes.isWorklog(path) || MirrorNotes.isClaudeMemory(path) ||
+                (path.endsWith(".md") && MirrorNotes.isMirror(fileRepository.readFile(path).orEmpty()))
+        }
+        if (generated) return "The desktop writes this, and would write it back where it was: nothing moved."
+        return null
+    }
+
+    private suspend fun relocateLocked(from: String, to: String, edit: ((String) -> String)?): MoveOutcome {
+        val sources = fileRepository.filesUnder(from)
+        val moves = sources.map { path -> PathMove(path, to + path.removePrefix(from)) }
+        val folder = sources.singleOrNull() != from
+        val pathsBefore = (fileDao.getFilePaths() + sources).toSet()
+        val pathsAfter = pathsBefore - sources.toSet() + moves.map { it.to }
+        val today = appClock.today.value
+        // The notes that may link to a moved file, read before the index follows the move.
+        val candidates = candidates(moves, folder, from)
+        // A single note's text before the move: Undo puts it back whole, an edit included.
+        val original = if (!folder && from.endsWith(".md")) fileRepository.readFile(from) else null
+
+        val moved = fileRepository.moveOnDisk(from, to)
+        if (moved.isFailure) return MoveOutcome.Refused("Couldn't move it: ${moved.exceptionOrNull()?.message}")
+
+        if (edit != null && original != null) {
+            val edited = edit(original)
+            if (edited != original) noteRepository.saveNote(to, edited)
+        }
+        fun rewrite(text: String) = LinkRewrite.rewrite(text, moves, pathsBefore, pathsAfter)?.content
+        // Today's note is rebuilt from the board in Room; without a board it is a note like any other.
+        val board = dailyDashboardRepository.rewriteText(today, ::rewrite)
+        val todayNote = dailyNotePath(today)
+        val newPathOf = moves.associate { it.from to it.to }
+        val rewritten = mutableListOf<RewrittenNote>()
+        var linked = if (board == true) 1 else 0
+        for (candidate in candidates.map { newPathOf[it] ?: it }.distinct()) {
+            if (candidate == todayNote && board != null) continue
+            val text = fileRepository.readFile(candidate) ?: continue
+            if (MirrorNotes.isGenerated(candidate, text)) continue
+            val result = rewrite(text) ?: continue
+            noteRepository.saveNote(candidate, result)
+            rewritten += RewrittenNote(candidate, if (candidate == to && original != null) original else text, result)
+            linked++
+        }
+        if (original != null && rewritten.none { it.path == to }) {
+            val now = fileRepository.readFile(to)
+            if (now != null && now != original) rewritten += RewrittenNote(to, original, now)
+        }
+        vaultDiscoveryRepository.reindexAll()
+
+        val record = MoveRecord(from, to, moves, rewritten, linked, today, board == true, pathsBefore, pathsAfter)
+        return commit(record, message(from, to, linked))
+    }
+
+    private suspend fun undoLocked(record: MoveRecord): MoveOutcome {
+        if (fileRepository.fileExists(record.from)) return MoveOutcome.Refused("Something else is at ${record.from} now: nothing moved back.")
+        if (!fileRepository.fileExists(record.to)) return MoveOutcome.Refused("It isn't at ${record.to} any more: nothing moved back.")
+        val moved = fileRepository.moveOnDisk(record.to, record.from)
+        if (moved.isFailure) return MoveOutcome.Refused("Couldn't move it back: ${moved.exceptionOrNull()?.message}")
+
+        val reverse = LinkRewrite.reversed(record.files)
+        fun rewrite(text: String) = LinkRewrite.rewrite(text, reverse, record.pathsAfter, record.pathsBefore)?.content
+        val backTo = record.files.associate { it.to to it.from }
+        val undone = mutableListOf<RewrittenNote>()
+        for (note in record.rewritten) {
+            val path = backTo[note.path] ?: note.path
+            val text = fileRepository.readFile(path) ?: continue
+            // Untouched since the move: its text before, whole; changed since: only the links go back.
+            val restored = if (text == note.after) note.before else rewrite(text)
+            if (restored != null && restored != text) {
+                noteRepository.saveNote(path, restored)
+                undone += RewrittenNote(path, text, restored)
+            }
+        }
+        val board = record.todayRewritten && dailyDashboardRepository.rewriteText(record.today, ::rewrite) == true
+        vaultDiscoveryRepository.reindexAll()
+
+        val back = MoveRecord(
+            record.to, record.from, reverse, undone, undone.size + if (board) 1 else 0,
+            record.today, board, record.pathsAfter, record.pathsBefore
+        )
+        return commit(back, "Undo the move of ${record.from}")
+    }
+
+    /** One commit for the whole move; a confidentiality hold leaves it moved on disk and says so. */
+    private suspend fun commit(record: MoveRecord, message: String): MoveOutcome {
+        val failure = jGitProvider.commit(message).exceptionOrNull()
+        if (failure is CommitHeldException) return MoveOutcome.Held(record)
+        // Any other failure: the move is on disk all the same, and the next commit records it.
+        if (failure != null) Log.w(TAG, "Move not committed yet: ${failure.javaClass.simpleName}")
+        return MoveOutcome.Done(record)
+    }
+
+    /**
+     * The notes that may link to a moved file: the links table, and the notes whose text names it (an
+     * embedded picture, a link the index hasn't read). A folder's move changes only the links that name the
+     * folder (a bare name or a path below it still finds its file), so its name is searched once. Never a
+     * private note.
+     */
+    private suspend fun candidates(moves: List<PathMove>, folder: Boolean, from: String): List<String> {
+        val found = LinkedHashSet<String>()
+        for (move in moves) {
+            if (move.from.endsWith(".md")) found += move.from
+            found += linkDao.sourcesLinkingTo(LinkExtractor.keyOfPath(move.from))
+        }
+        val name = from.substringAfterLast('/')
+        val needles = if (folder) listOf("$name/") else listOf(name.removeSuffix(".md"))
+        for (needle in needles.flatMap { listOf(it, it.replace(" ", "%20")) }.distinct()) {
+            if (needle.isNotBlank()) found += fileContentDao.pathsContaining(needle)
+        }
+        return found.filter { it.endsWith(".md") && !isPrivate(it) }
+    }
+
+    private fun message(from: String, to: String, linked: Int): String {
+        val verb = if (from.substringBeforeLast('/', "") == to.substringBeforeLast('/', "")) "Rename" else "Move"
+        val links = when (linked) {
+            0 -> ""
+            1 -> " (links updated in 1 note)"
+            else -> " (links updated in $linked notes)"
+        }
+        return "$verb $from to $to$links"
+    }
+
+    private companion object {
+        const val TAG = "NoteMoves"
+        const val PRIVATE_FOLDER = "99_Private"
+
+        fun isPrivate(path: String): Boolean =
+            path == PRIVATE_FOLDER || path.startsWith("$PRIVATE_FOLDER/") || path.endsWith(".md.enc")
+
+        fun dailyNotePath(day: LocalDate): String = "10_Journal/$day.md"
+    }
+}

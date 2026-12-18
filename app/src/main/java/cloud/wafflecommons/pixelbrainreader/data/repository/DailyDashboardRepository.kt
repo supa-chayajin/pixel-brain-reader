@@ -279,6 +279,38 @@ class DailyDashboardRepository @Inject constructor(
         }
     }
 
+    /**
+     * Rewrites the board's text for [date] in Room through [transform] (null = unchanged), then burns the day's
+     * note when anything changed (15.0's MV: a move's links in today's note, which the burn rebuilds from
+     * Room). The mantra, ideas, notes, timeline, tasks, the scraps the burn writes and the gratitude. Null when
+     * Room holds no board for that day: its note on disk is then a note like any other.
+     */
+    suspend fun rewriteText(date: LocalDate, transform: (String) -> String?): Boolean? = withContext(Dispatchers.IO) {
+        val dashboard = dashboardDao.getDashboard(date) ?: return@withContext null
+        var changed = false
+        fun rewritten(text: String): String? = transform(text)?.takeIf { it != text }?.also { changed = true }
+        rewritten(dashboard.dailyMantra)?.let { dashboardDao.updateMantra(date, it) }
+        rewritten(dashboard.ideasContent)?.let { dashboardDao.updateIdeas(date, it) }
+        rewritten(dashboard.notesContent)?.let { dashboardDao.updateNotes(date, it) }
+        dashboardDao.getTimelineSnapshot(date).forEach { entry ->
+            rewritten(entry.content)?.let { dashboardDao.insertTimelineEntry(entry.copy(content = it)) }
+        }
+        dashboardDao.getTasksSnapshot(date).forEach { task ->
+            rewritten(task.label)?.let { dashboardDao.insertTask(task.copy(label = it)) }
+        }
+        // As the burn: the active scraps go into today's note only.
+        if (date == LocalDate.now()) {
+            scratchDao.getActiveScrapsSync().forEach { scrap ->
+                rewritten(scrap.content)?.let { scratchDao.updateScrap(scrap.copy(content = it)) }
+            }
+        }
+        gratitudeDao.getGratitudesForDateOneShot(date.format(DateTimeFormatter.ISO_DATE)).forEach { gratitude ->
+            rewritten(gratitude.content)?.let { gratitudeDao.insertGratitude(gratitude.copy(content = it)) }
+        }
+        if (changed) burnToDisk(date)
+        changed
+    }
+
     /** The day's game lines; none when the games data can't be read (the burn never fails for it). */
     private suspend fun gameLines(date: LocalDate): List<cloud.wafflecommons.pixelbrainreader.data.utils.TimelineLine> =
         try {

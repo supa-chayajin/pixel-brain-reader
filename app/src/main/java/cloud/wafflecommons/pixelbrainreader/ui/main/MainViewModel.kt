@@ -14,6 +14,9 @@ import cloud.wafflecommons.pixelbrainreader.data.remote.GitCommitDto
 import cloud.wafflecommons.pixelbrainreader.data.remote.model.GithubFileDto
 import cloud.wafflecommons.pixelbrainreader.data.repository.DailyNoteRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.FileRepository
+import cloud.wafflecommons.pixelbrainreader.data.repository.MoveOutcome
+import cloud.wafflecommons.pixelbrainreader.data.repository.MoveRecord
+import cloud.wafflecommons.pixelbrainreader.data.repository.NoteMoves
 import cloud.wafflecommons.pixelbrainreader.data.repository.TemplateRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.UserPreferencesRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.VaultDiscoveryRepository
@@ -90,7 +93,8 @@ class MainViewModel @Inject constructor(
     appClock: AppClock,
     @param:ApplicationScope private val appScope: CoroutineScope,
     vaultDiscoveryRepository: VaultDiscoveryRepository,
-    private val modesRepository: ModesRepository
+    private val modesRepository: ModesRepository,
+    private val noteMoves: NoteMoves
 ) : ViewModel() {
 
     private val _currentPath = MutableStateFlow("")
@@ -815,7 +819,8 @@ class MainViewModel @Inject constructor(
         val path = targetFile?.path ?: _selectedFilePath.value ?: return
         val isDirectory = uiState.value.files.find { it.path == path }?.type == "dir"
         val parentPath = if (path.contains("/")) path.substringBeforeLast("/") else ""
-        val finalNewName = if (isDirectory || newName.endsWith(".md")) newName else "$newName.md"
+        // A note keeps its .md; any other file is named in full (a picture renamed got ".png.md").
+        val finalNewName = if (isDirectory || !path.endsWith(".md") || newName.endsWith(".md")) newName else "$newName.md"
         val finalNewPath = if (parentPath.isNotEmpty()) "$parentPath/$finalNewName" else finalNewName
         if (finalNewPath == path) return
 
@@ -823,8 +828,8 @@ class MainViewModel @Inject constructor(
             oldPath = path,
             newPath = finalNewPath,
             progressMessage = "Renaming ${if (isDirectory) "folder" else "file"}...",
-            successMessage = "Renamed successfully",
-            failurePrefix = "Rename Failed"
+            successMessage = "Renamed",
+            failurePrefix = "Rename failed"
         )
     }
 
@@ -840,36 +845,86 @@ class MainViewModel @Inject constructor(
             oldPath = file.path,
             newPath = newPath,
             progressMessage = "Moving to ${if (targetFolder.isEmpty()) "Root" else targetFolder}...",
-            successMessage = "Moved successfully",
-            failurePrefix = "Move Failed"
+            successMessage = "Moved",
+            failurePrefix = "Move failed"
         )
     }
 
-    /** Local rename/move (recorded in a commit) + batched background push. */
+    /** The last move, while its snackbar can still undo it (15.0's MV, the owner's R30). */
+    private var lastMove: MoveRecord? = null
+
+    private val _moveUndo = MutableStateFlow<String?>(null)
+    /** Non-null while the last move can be undone: the snackbar message offering "Undo". */
+    val moveUndo: StateFlow<String?> = _moveUndo.asStateFlow()
+
+    /**
+     * A rename or a move through [NoteMoves]: the links to it are rewritten and one commit records it all;
+     * the push is batched. The open note follows its new path, and the disk when a link in it changed.
+     */
     private fun relocate(oldPath: String, newPath: String, progressMessage: String, successMessage: String, failurePrefix: String) {
         viewModelScope.launch {
             _isSyncing.value = true
             _userMessage.value = progressMessage
-            val result = try {
+            val outcome = try {
                 // Pending edits of the open note are saved first, so they move with it.
                 flushEditor()
-                repository.renameFileSafe(oldPath, newPath)
+                noteMoves.relocate(oldPath, newPath)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Result.failure(e)
+                MoveOutcome.Refused(e.message ?: "unknown error")
             } finally {
                 _isSyncing.value = false
             }
-
-            if (result.isSuccess) {
-                followRelocation(oldPath, newPath)
-                pushScheduler.requestPush()
-                _userMessage.value = successMessage
-            } else {
-                _error.value = "$failurePrefix: ${result.exceptionOrNull()?.message}"
+            when (outcome) {
+                is MoveOutcome.Done -> moved(outcome.record, MoveLines.done(successMessage, outcome.record.linkedNotes))
+                is MoveOutcome.Held -> moved(outcome.record, MoveLines.held(successMessage))
+                is MoveOutcome.Refused -> _error.value = "$failurePrefix: ${outcome.reason}"
+                MoveOutcome.ReadOnly -> Unit // the gate already said so
             }
         }
+    }
+
+    private fun moved(record: MoveRecord, message: String) {
+        followRelocation(record.from, record.to)
+        onVaultContentChanged()
+        lastMove = record
+        _moveUndo.value = message
+    }
+
+    /** Moves the last move back, and the links it rewrote. */
+    fun undoMove() {
+        val record = lastMove ?: return
+        lastMove = null
+        _moveUndo.value = null
+        viewModelScope.launch {
+            _isSyncing.value = true
+            val outcome = try {
+                flushEditor()
+                noteMoves.undo(record)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                MoveOutcome.Refused(e.message ?: "unknown error")
+            } finally {
+                _isSyncing.value = false
+            }
+            when (outcome) {
+                is MoveOutcome.Done, is MoveOutcome.Held -> {
+                    followRelocation(record.to, record.from)
+                    onVaultContentChanged()
+                    _userMessage.value = if (outcome is MoveOutcome.Held) MoveLines.held("Moved back") else "Moved back"
+                }
+                is MoveOutcome.Refused -> _error.value = "Undo failed: ${outcome.reason}"
+                MoveOutcome.ReadOnly -> Unit
+            }
+        }
+    }
+
+    /** The move's snackbar went away without being used. */
+    fun moveUndoShown() {
+        _moveUndo.value = null
+        lastMove = null
     }
 
     /**

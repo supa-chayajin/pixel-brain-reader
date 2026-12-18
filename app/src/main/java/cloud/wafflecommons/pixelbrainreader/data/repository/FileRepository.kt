@@ -173,21 +173,41 @@ class FileRepository @Inject constructor(
     }
 
     /**
-     * Renames/moves a file or folder inside the vault and records it in a local commit (the commit
-     * stages both the new path and the removal of the old one). Refuses to overwrite an existing
-     * target and reports failures instead of throwing.
+     * Moves a file or a folder inside the vault, on disk only (15.0's MV): [NoteMoves] rewrites the links,
+     * indexes and commits once for the whole move. Refuses to overwrite, to leave the vault or to touch
+     * `.git`, and reports failures instead of throwing.
      */
-    suspend fun renameFileSafe(oldPath: String, newPath: String): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun moveOnDisk(oldPath: String, newPath: String): Result<Unit> = withContext(Dispatchers.IO) {
         if (VaultWriteGate.refuses()) return@withContext Result.failure(ReadOnlyDeviceException())
         val old = File(vaultRoot, oldPath)
         val new = File(vaultRoot, newPath)
+        if (!insideVault(old) || !insideVault(new)) return@withContext Result.failure(IOException("Not a vault path: $oldPath → $newPath"))
         if (!old.exists()) return@withContext Result.failure(IOException("Source not found: $oldPath"))
         if (new.exists()) return@withContext Result.failure(IOException("An item named ${new.name} already exists there"))
         new.parentFile?.mkdirs()
         if (!old.renameTo(new)) return@withContext Result.failure(IOException("Could not rename $oldPath"))
-        vaultDiscoveryRepository.reindexAll()
-        jGitProvider.commit("Rename $oldPath to $newPath")
         Result.success(Unit)
+    }
+
+    /** The files at [path] on disk, as vault paths: itself when it is a file, every file under it when a folder. */
+    suspend fun filesUnder(path: String): List<String> = withContext(Dispatchers.IO) {
+        val root = File(vaultRoot, path)
+        when {
+            !insideVault(root) -> emptyList()
+            root.isFile -> listOf(path)
+            root.isDirectory -> root.walkTopDown().filter { it.isFile }
+                .map { "$path/" + it.relativeTo(root).invariantSeparatorsPath }
+                .sorted().toList()
+            else -> emptyList()
+        }
+    }
+
+    /** Strictly under the vault's root and outside its `.git`. */
+    private fun insideVault(file: File): Boolean {
+        val root = vaultRoot.canonicalFile
+        val canonical = file.canonicalFile
+        if (canonical == root || !canonical.path.startsWith(root.path + File.separator)) return false
+        return canonical.relativeTo(root).invariantSeparatorsPath.substringBefore('/') != ".git"
     }
 
     /** Deletes a file or a whole folder and records the deletion in a local commit. */

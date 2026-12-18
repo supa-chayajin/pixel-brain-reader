@@ -4,7 +4,12 @@ import cloud.wafflecommons.pixelbrainreader.data.ai.GeminiRagManager
 import cloud.wafflecommons.pixelbrainreader.data.gamification.GamificationRepository
 import cloud.wafflecommons.pixelbrainreader.data.local.security.SecretManager
 import cloud.wafflecommons.pixelbrainreader.data.repository.DailyNoteRepository
+import cloud.wafflecommons.pixelbrainreader.data.remote.model.GithubFileDto
 import cloud.wafflecommons.pixelbrainreader.data.repository.FileRepository
+import cloud.wafflecommons.pixelbrainreader.data.repository.MoveOutcome
+import cloud.wafflecommons.pixelbrainreader.data.repository.MoveRecord
+import cloud.wafflecommons.pixelbrainreader.data.repository.NoteMoves
+import cloud.wafflecommons.pixelbrainreader.data.vault.PathMove
 import cloud.wafflecommons.pixelbrainreader.data.repository.TemplateRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.UserPreferencesRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.VaultExportRepository
@@ -61,6 +66,7 @@ class MainViewModelTest {
     private val appClock: AppClock = mockk(relaxed = true)
     private val vaultDiscoveryRepository: cloud.wafflecommons.pixelbrainreader.data.repository.VaultDiscoveryRepository = mockk(relaxed = true)
     private val modesRepository: cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository = mockk(relaxed = true)
+    private val noteMoves: NoteMoves = mockk(relaxed = true)
 
     private lateinit var viewModel: MainViewModel
     private val testDispatcher = kotlinx.coroutines.test.UnconfinedTestDispatcher()
@@ -98,7 +104,8 @@ class MainViewModelTest {
             appClock = appClock,
             appScope = CoroutineScope(testDispatcher),
             vaultDiscoveryRepository = vaultDiscoveryRepository,
-            modesRepository = modesRepository
+            modesRepository = modesRepository,
+            noteMoves = noteMoves
         )
     }
 
@@ -107,6 +114,28 @@ class MainViewModelTest {
         // flowOn(Dispatchers.Default) and withContext(Dispatchers.IO) inside: wait for them before Main goes away.
         viewModel.cancelAndAwait()
         Dispatchers.resetMain()
+    }
+
+    @Test
+    fun `a renamed picture keeps its own name, a note keeps its md, and the move offers Undo`() = runTest {
+        val record = MoveRecord(
+            "00_Inbox/Plan.md", "00_Inbox/Roadmap.md", listOf(PathMove("00_Inbox/Plan.md", "00_Inbox/Roadmap.md")),
+            emptyList(), 2, LocalDate.of(2026, 1, 1), false, emptySet(), emptySet()
+        )
+        coEvery { noteMoves.relocate(any(), any(), any()) } returns MoveOutcome.Done(record)
+        coEvery { noteMoves.undo(any()) } returns MoveOutcome.Done(record)
+
+        viewModel.renameFile("sunset.png", GithubFileDto("photo.png", "assets/photo.png", "file", null))
+        coVerify(timeout = 5_000) { noteMoves.relocate("assets/photo.png", "assets/sunset.png", any()) }
+        viewModel.moveUndoShown()
+        viewModel.renameFile("Roadmap", GithubFileDto("Plan.md", "00_Inbox/Plan.md", "file", null))
+        coVerify(timeout = 5_000) { noteMoves.relocate("00_Inbox/Plan.md", "00_Inbox/Roadmap.md", any()) }
+        assertEquals("Renamed · links updated in 2 notes", withTimeout(5_000) { viewModel.moveUndo.first { it != null } })
+
+        viewModel.undoMove()
+
+        coVerify(timeout = 5_000) { noteMoves.undo(record) }
+        assertEquals(null, viewModel.moveUndo.value)
     }
 
     @Test

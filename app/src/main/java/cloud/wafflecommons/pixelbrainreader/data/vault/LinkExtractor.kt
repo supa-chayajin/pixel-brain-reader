@@ -22,10 +22,11 @@ object LinkExtractor {
     const val KIND_MARKDOWN = "md"
 
     // Brackets are escaped everywhere: these patterns must compile on Android's ICU engine too.
-    private val WIKI = Regex("""(!?)\[\[([^\]|#^\n]+)(?:[#^][^\]|\n]*)?(?:\|[^\]\n]*)?\]\]""")
-    private val MARKDOWN = Regex("""(?<!!)\[[^\]\n]*\]\(([^)\s]+?\.md)(?:#[^)\s]*)?\)""")
-    private val INLINE_CODE = Regex("""`[^`\n]*`""")
-    private val FENCE = Regex("""^\s*(```|~~~)""")
+    // Internal: LinkRewrite (15.0's MV) rewrites links on this same grammar.
+    internal val WIKI = Regex("""(!?)\[\[([^\]|#^\n]+)(?:[#^][^\]|\n]*)?(?:\|[^\]\n]*)?\]\]""")
+    internal val MARKDOWN = Regex("""(?<!!)\[[^\]\n]*\]\(([^)\s]+?\.md)(?:#[^)\s]*)?\)""")
+    internal val INLINE_CODE = Regex("""`[^`\n]*`""")
+    internal val FENCE = Regex("""^\s*(```|~~~)""")
     private const val CONTEXT_CHARS = 160
 
     fun extract(content: String): List<ExtractedLink> {
@@ -68,7 +69,7 @@ object LinkExtractor {
     /** The key a vault file answers to (`20_Projects/A/My Note.md` → `my note`). */
     fun keyOfPath(path: String): String = keyOf(path)
 
-    private fun decode(raw: String): String = try {
+    internal fun decode(raw: String): String = try {
         java.net.URLDecoder.decode(raw.replace("+", "%2B"), "UTF-8")
     } catch (e: IllegalArgumentException) {
         raw

@@ -25,6 +25,13 @@ The int8 encoder waits, without a date.
   1 Dec 2026 · last changed 3 Nov 2026 · 27 commits".
 - **Moves in the leave briefing** (R35): "what happened" lists the work notes moved during the
   absence, each with the path it came from.
+- **Moving a note keeps its links** (15.0's MV, the owner's R29–R31): renaming or moving a note or a
+  folder from the file list, and filing a note from the Inbox, rewrite the links to it in the other
+  notes, today's board included, all in one commit ("Move a to b (links updated in 2 notes)"). The
+  snackbar says how many notes changed and offers Undo, which moves it back and puts the links back
+  (a note edited since keeps its edit). A link that still finds the note stays as written; a bare
+  `[[Name]]` follows a rename only when no other note had the old name. Private notes, today's note,
+  the desktop's mirrors, worklogs and Claude's memory don't move, and a name already taken is refused.
 
 ### Changed
 
@@ -48,6 +55,8 @@ The int8 encoder waits, without a date.
 - **Archived daily notes in Wrapped and Focus** (15.0's MV, the owner's R34): a daily note archived
   under `90_Archives/91_Journal/` no longer counts as a note written or edited, as the live one never
   did.
+- **Renaming a picture** (15.0's MV): renaming a file that isn't a note no longer adds ".md" to the
+  name typed (a photo renamed "sunset.png" became "sunset.png.md").
 
 ## [14.1.0] — 2026-12-17
 
