@@ -4,7 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.local.preferences.GamificationPreferences
+import cloud.wafflecommons.pixelbrainreader.data.mood.MeterWords
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEmojiSet
+import cloud.wafflecommons.pixelbrainreader.data.mood.MoodFeelings
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEmojiSets
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodScoreWords
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodTagBook
@@ -136,6 +138,27 @@ class MoodTagSettingsViewModel @Inject constructor(
     fun rename(tag: MoodTag, newName: String) {
         if (VaultWriteGate.refuses()) return
         viewModelScope.launch { repository.rename(tag.name, newName, MoodTagSettingsLists.shownIconKey(tag)) }
+    }
+
+    /** The Mood Meter's words as the owner set them (15.0's MW). */
+    val meterWords: StateFlow<MeterWords> = repository.meterWords
+
+    /** [slot]'s word takes [text], its key kept: past check-ins show the new word (15.0's MW). */
+    fun renameMeterWord(slot: Int, text: String) {
+        if (VaultWriteGate.refuses()) return
+        viewModelScope.launch { repository.renameMeterWord(MoodFeelings.ALL[slot].key, text) }
+    }
+
+    /** [slot] takes [text] as a new word with its own count; past check-ins keep theirs (15.0's MW). */
+    fun replaceMeterWord(slot: Int, text: String) {
+        if (VaultWriteGate.refuses()) return
+        viewModelScope.launch { repository.replaceMeterWord(MoodFeelings.ALL[slot].key, text) }
+    }
+
+    /** [slot] holds its built-in word again (15.0's MW). */
+    fun restoreMeterWord(slot: Int) {
+        if (VaultWriteGate.refuses()) return
+        viewModelScope.launch { repository.restoreMeterWord(MoodFeelings.ALL[slot].key) }
     }
 
     /** Merges the tag [tag] into the tag [into]: its check-ins read as [into]; its icon and category go. */

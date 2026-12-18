@@ -1,6 +1,11 @@
 package cloud.wafflecommons.pixelbrainreader.data.repository
 
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
+import cloud.wafflecommons.pixelbrainreader.data.mood.MeterSlotEntry
+import cloud.wafflecommons.pixelbrainreader.data.mood.MeterWordEntry
+import cloud.wafflecommons.pixelbrainreader.data.mood.MeterWordSave
+import cloud.wafflecommons.pixelbrainreader.data.mood.MeterWords
+import cloud.wafflecommons.pixelbrainreader.data.mood.MeterWordsFile
 import cloud.wafflecommons.pixelbrainreader.data.sync.VaultPushScheduler
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -31,9 +36,12 @@ import java.io.File
 class MoodTagRepositoryTest {
 
     private var stored: String? = null
+    private var storedWords: String? = null
     private val fileRepository: FileRepository = mockk {
         coEvery { readFile(MoodTagRepository.TAGS_PATH) } answers { stored }
         coEvery { saveFileLocally(MoodTagRepository.TAGS_PATH, any()) } answers { stored = secondArg() }
+        coEvery { readFile(MoodTagRepository.WORDS_PATH) } answers { storedWords }
+        coEvery { saveFileLocally(MoodTagRepository.WORDS_PATH, any()) } answers { storedWords = secondArg() }
     }
     private val pushScheduler: VaultPushScheduler = mockk(relaxed = true)
     private val repository = MoodTagRepository(fileRepository, pushScheduler)
@@ -345,5 +353,56 @@ class MoodTagRepositoryTest {
         assertEquals(emptyMap<String, String>(), repository.aliases.value)
         coVerify(exactly = 0) { fileRepository.saveFileLocally(any(), any()) }
         verify(exactly = 0) { pushScheduler.requestPush() }
+    }
+
+    @Test
+    fun `the Mood Meter words load with the tags, and a replace is written beside them and pushed (15_0's MW)`() = runTest {
+        storedWords = """{ "slots": [ { "slot": "excited", "key": "excited", "label": "Pumped" } ] }"""
+        repository.ensureLoaded()
+        assertEquals("Pumped", repository.meterWords.value.byKey("excited")?.label)
+
+        assertEquals(MeterWordSave.SAVED, repository.replaceMeterWord("excited", "Thrilled"))
+
+        val file = json.decodeFromString(MeterWordsFile.serializer(), storedWords!!)
+        assertEquals(listOf(MeterSlotEntry("excited", "thrilled", "Thrilled")), file.slots)
+        assertEquals(listOf(MeterWordEntry("excited", "Pumped", "charged")), file.retired)
+        assertEquals("Pumped", repository.meterWords.value.byKey("excited")?.label)
+        assertEquals("Thrilled", repository.meterWords.value.slots[0].label)
+        verify { pushScheduler.requestPush() }
+        assertNull(stored)
+    }
+
+    @Test
+    fun `the words are read from disk before a change, an unreadable file is moved aside, a read-only device changes none (15_0's MW)`() = runTest {
+        repository.ensureLoaded()
+        assertEquals(MeterWords.BUILT_IN, repository.meterWords.value)
+        // A sync brought words changed since.
+        storedWords = """{ "slots": [ { "slot": "down", "key": "sunk", "label": "Sunk" } ] }"""
+        assertEquals(MeterWordSave.SAVED, repository.renameMeterWord("excited", "Pumped"))
+        assertEquals(setOf("excited", "down"), json.decodeFromString(MeterWordsFile.serializer(), storedWords!!).slots.map { it.slot }.toSet())
+
+        storedWords = "{ not json"
+        every { fileRepository.moveAsideCorrupt(MoodTagRepository.WORDS_PATH) } returns File("mood_meter_words.json.corrupt-1")
+        assertEquals(MeterWordSave.SAVED, repository.restoreMeterWord("excited"))
+        verify { fileRepository.moveAsideCorrupt(MoodTagRepository.WORDS_PATH) }
+        assertEquals(listOf(MeterSlotEntry("down", "sunk", "Sunk")), json.decodeFromString(MeterWordsFile.serializer(), storedWords!!).slots)
+
+        VaultWriteGate.readOnly = true
+        val before = storedWords
+        assertEquals(MeterWordSave.REFUSED, repository.renameMeterWord("down", "Low"))
+        assertEquals(before, storedWords)
+    }
+
+    @Test
+    fun `a sync's reload reads the words pulled, and a file gone means the built-in words (15_0's MW)`() = runTest {
+        repository.ensureLoaded()
+        storedWords = """{ "slots": [ { "slot": "down", "key": "sunk", "label": "Sunk" } ] }"""
+
+        repository.reload()
+        assertEquals("Sunk", repository.meterWords.value.slots[19].label)
+
+        storedWords = null
+        repository.reload()
+        assertEquals(MeterWords.BUILT_IN, repository.meterWords.value)
     }
 }

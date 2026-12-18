@@ -133,9 +133,9 @@ class MoodMixTest {
     }
 
     @Test
-    fun `a word this version doesn't know is left out of the top words`() {
-        val day = listOf(entry("08:00", 4, energy = "low", feelings = listOf("serene", "relaxed")))
-        assertEquals(listOf("relaxed"), MoodMix.topWords(day))
+    fun `every word named counts, a typed one's key included (15_0's MW)`() {
+        val day = listOf(entry("08:00", 4, energy = "low", feelings = listOf(" Serene", "relaxed", " ")))
+        assertEquals(listOf("serene", "relaxed"), MoodMix.topWords(day))
         assertTrue(MoodMix.topWords(day, max = 0).isEmpty())
         assertTrue(MoodMix.topWords(emptyList()).isEmpty())
     }

@@ -100,14 +100,16 @@ class SettingsIndexTest {
     }
 
     @Test
-    fun `the Moods page's score words and old tag names open it at their rows`() {
+    fun `the Moods page's score words, old tag names and Mood Meter words open it at their rows`() {
         assertEquals(SettingsAnchors.SCORE_WORDS, entry("moods.words").anchor)
         assertEquals(SettingsAnchors.OLD_NAMES, entry("moods.old_names").anchor)
+        assertEquals(SettingsAnchors.METER_WORDS, entry("moods.meter_words").anchor)
         assertEquals(SettingsPage.MOODS, entry("moods.words").page)
         assertEquals(SettingsPage.MOODS, entry("moods.old_names").page)
-        // In the page's order: the faces and their words, then the tags and their old names.
+        assertEquals(SettingsPage.MOODS, entry("moods.meter_words").page)
+        // In the page's order: the faces and their words, the tags and their old names, then the Meter's words (15.0's MW).
         assertEquals(
-            listOf("moods.faces", "moods.words", "moods.tags", "moods.old_names"),
+            listOf("moods.faces", "moods.words", "moods.tags", "moods.old_names", "moods.meter_words"),
             SettingsIndex.ENTRIES.filter { it.page == SettingsPage.MOODS }.map { it.key }
         )
     }

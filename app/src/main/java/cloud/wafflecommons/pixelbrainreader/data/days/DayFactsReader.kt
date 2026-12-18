@@ -218,6 +218,7 @@ class DayFactsReader @Inject constructor(
     private suspend fun moods(first: LocalDate, last: LocalDate): Map<LocalDate, DayMood> = guarded(emptyMap()) {
         moodTagRepository.ensureLoaded()
         val book = moodTagRepository.book()
+        val meterWords = moodTagRepository.meterWords.value
         val rows = moodRepository.getMoodsBetween(first, last).first()
         val rowsByDay = rows.groupBy { it.date }
         MoodDays.of(rows, book).mapValues { (day, moodDay) ->
@@ -230,7 +231,8 @@ class DayFactsReader @Inject constructor(
                 notes = dayRows.mapNotNull { it.note?.trim()?.takeIf(String::isNotEmpty) },
                 quadrant = MoodMix.dominant(entries),
                 energies = MoodMix.of(entries).energyRanked.map { it.first },
-                words = MoodMix.topWords(entries, DayDocument.MAX_WORDS)
+                // As the AI reads them (15.0's MW): a built-in word's French noun, a typed one as typed.
+                words = meterWords.nouns(MoodMix.topWords(entries, Int.MAX_VALUE)).distinct().take(DayDocument.MAX_WORDS)
             )
         }
     }

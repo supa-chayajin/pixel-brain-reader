@@ -27,6 +27,9 @@ import cloud.wafflecommons.pixelbrainreader.data.modes.ModeAppearance
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModeBlocks
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModeStyle
 import cloud.wafflecommons.pixelbrainreader.data.modes.Visibility
+import cloud.wafflecommons.pixelbrainreader.data.mood.MeterWordEdit
+import cloud.wafflecommons.pixelbrainreader.data.mood.MeterWordEdits
+import cloud.wafflecommons.pixelbrainreader.data.mood.MeterWords
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEmojiSets
 import cloud.wafflecommons.pixelbrainreader.data.repository.MoodEntry
 import cloud.wafflecommons.pixelbrainreader.data.repository.MoodTagCategory
@@ -232,6 +235,17 @@ class WatchStateBuilderTest {
         assertEquals(listOf("activities"), book.map { it.key })
         assertEquals(List(WatchLimits.TAG_BOOK) { "Tag$it" }, book.single().tags)
         assertEquals(emptyList<Any>(), WatchStateBuilder.tagBook(emptyList(), emptyMap(), emptyMap()))
+    }
+
+    @Test
+    fun `the watch offers the owner's words (15_0's MW)`() {
+        val words = (MeterWordEdits.replace(MeterWords.BUILT_IN, "excited", "Pumped") as MeterWordEdit.Done).words
+        val base = inputs()
+
+        val meter = WatchStateBuilder.build(base.copy(mood = base.mood.copy(meterWords = words))).mood.meter
+
+        assertEquals(listOf("pumped", "motivated"), meter.first().words.take(2).map { it.key })
+        assertEquals("Pumped", meter.first().words.first().label)
     }
 
     @Test

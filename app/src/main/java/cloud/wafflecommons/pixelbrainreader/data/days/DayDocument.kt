@@ -42,6 +42,7 @@ data class DayFacts(
     val moodNotes: List<String> = emptyList(),
     val moodQuadrant: MoodQuadrant? = null,
     val moodEnergies: List<MoodEnergy> = emptyList(),
+    /** The day's words as the AI reads them (15.0's MW): a built-in word's French noun, a typed one as typed. */
     val moodWords: List<String> = emptyList(),
     val sleepMinutes: Long? = null,
     val steps: Long? = null,
@@ -161,7 +162,7 @@ object DayDocument {
         // v14 (MM5): the Mood Meter, in the owner's French names (Q18).
         facts.moodQuadrant?.let { parts += "Quadrant : ${MoodFeelings.noun(it)}." }
         if (facts.moodEnergies.isNotEmpty()) parts += "Énergie : ${facts.moodEnergies.distinct().joinToString(", ") { MoodFeelings.level(it) }}."
-        MoodFeelings.nouns(facts.moodWords).distinct().take(MAX_WORDS).takeIf { it.isNotEmpty() }?.let { parts += "Ressentis : ${it.joinToString(", ")}." }
+        facts.moodWords.distinct().take(MAX_WORDS).takeIf { it.isNotEmpty() }?.let { parts += "Ressentis : ${it.joinToString(", ")}." }
         if (facts.moodTags.isNotEmpty()) parts += "Tags : ${facts.moodTags.joinToString(", ")}."
         facts.sleepMinutes?.let { parts += "Sommeil : ${sleepWords(it)}." }
         facts.steps?.let { parts += "Activité : ${stepsWords(it)}." }

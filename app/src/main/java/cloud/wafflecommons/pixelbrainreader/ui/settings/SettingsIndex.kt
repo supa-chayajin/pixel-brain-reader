@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Sell
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Spellcheck
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.Timelapse
@@ -231,12 +232,13 @@ object SettingsIndex {
         leadsTo(SettingsPage.MODES, "modes.dates", SettingsPage.MODES_DATES, "Days off, and the countdowns Daily shows")
     )
 
-    /** The Moods page's rows, in its order (13.5, MD14: the score words under the faces, the old names after the tags). */
+    /** The Moods page's rows, in its order (13.5, MD14: the score words under the faces, the old names after the tags; 15.0, MW: the Mood Meter's words last). */
     private val MOODS: List<SettingsEntry> = listOf(
         on(SettingsPage.MOODS, "moods.faces", "Mood faces", "The face set your moods wear, with each face's score", Icons.Rounded.EmojiEmotions, SettingsAnchors.FACES),
         on(SettingsPage.MOODS, "moods.words", "Score words", "Your own words for the five scores, shown with the faces", Icons.Rounded.TextFields, SettingsAnchors.SCORE_WORDS),
         on(SettingsPage.MOODS, "moods.tags", "Mood tags", "The tags you add to a mood: icons, categories, renames and uses", Icons.AutoMirrored.Rounded.Label, SettingsAnchors.TAGS),
-        on(SettingsPage.MOODS, "moods.old_names", "Old tag names", "Names in past check-ins: map each to a tag or bring it back", Icons.Rounded.History, SettingsAnchors.OLD_NAMES)
+        on(SettingsPage.MOODS, "moods.old_names", "Old tag names", "Names in past check-ins: map each to a tag or bring it back", Icons.Rounded.History, SettingsAnchors.OLD_NAMES),
+        on(SettingsPage.MOODS, "moods.meter_words", "Mood Meter words", "The words a check-in offers for each quadrant: rename, replace or put back", Icons.Rounded.Spellcheck, SettingsAnchors.METER_WORDS)
     )
 
     private val RPG: List<SettingsEntry> = listOf(

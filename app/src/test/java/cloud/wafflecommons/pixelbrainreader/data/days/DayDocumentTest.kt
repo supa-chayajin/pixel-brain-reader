@@ -107,8 +107,8 @@ class DayDocumentTest {
             moodAverage = 3.8,
             moodQuadrant = MoodQuadrant.CALM,
             moodEnergies = listOf(MoodEnergy.LOW, MoodEnergy.MEDIUM),
-            // An unknown word is left out; the nouns agree with nothing.
-            moodWords = listOf("relaxed", "serene", "grateful"),
+            // The words as the reader resolved them (15.0's MW): nouns, which agree with nothing, each once.
+            moodWords = listOf("détente", "gratitude", "détente"),
             moodTags = listOf("hiking")
         )
         assertEquals(
@@ -122,7 +122,7 @@ class DayDocumentTest {
 
     @Test
     fun `the facts name six words at most, and a day off the Meter reads as before`() {
-        val many = listOf("excited", "motivated", "proud", "happy", "focused", "inspired", "relaxed", "content")
+        val many = listOf("enthousiasme", "motivation", "fierté", "bonheur", "concentration", "inspiration", "détente", "contentement")
         val header = DayDocument.header(DayFacts(day = day, moodAverage = 4.6, moodQuadrant = MoodQuadrant.CHARGED, moodWords = many))
         assertTrue(header, header.contains("Ressentis : enthousiasme, motivation, fierté, bonheur, concentration, inspiration."))
         assertFalse(header.contains("détente"))

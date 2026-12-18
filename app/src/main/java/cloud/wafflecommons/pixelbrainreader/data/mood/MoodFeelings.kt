@@ -1,7 +1,5 @@
 package cloud.wafflecommons.pixelbrainreader.data.mood
 
-import java.util.Locale
-
 /**
  * One feelings word of the Mood Meter (v14, MM2): its [key], written in the day files (never rename
  * one), the English [label] the screens show, the French [noun] the AI and the vault's French notes
@@ -10,17 +8,18 @@ import java.util.Locale
 data class MoodFeeling(val key: String, val label: String, val noun: String, val quadrant: MoodQuadrant)
 
 /**
- * The Mood Meter's vocabulary (v14, MM2; the owner's Q3, Q4 and Q12 of 12 December 2026): six words a
- * quadrant, built in (editing them is for a later release), offered after the face and the energy by
- * the quadrant they point to ([offered]). Also the English names of the energies and the quadrants,
- * and their French ones for the AI and the vault's French notes (v14, MM5, the owner's Q18).
+ * The Mood Meter's built-in vocabulary (v14, MM2; the owner's Q3, Q4 and Q12 of 12 December 2026): six
+ * words a quadrant, offered after the face and the energy by the quadrant they point to. The owner
+ * changes them since 15.0 (MW): what a slot offers, and every word lookup, is [MeterWords]'s. Also the
+ * English names of the energies and the quadrants, and their French ones for the AI and the vault's
+ * French notes (v14, MM5, the owner's Q18).
  */
 object MoodFeelings {
 
     /** Words a quadrant offers (Q4): what a watch screen holds, so the phone and the watch offer the same. */
     const val PER_QUADRANT = 6
 
-    /** The 24 words, each quadrant's in the order they're offered. */
+    /** The 24 built-in words, each quadrant's in its slots' order ([MeterWords.slots] follows it). */
     val ALL: List<MoodFeeling> = listOf(
         MoodFeeling("excited", "Excited", "enthousiasme", MoodQuadrant.CHARGED),
         MoodFeeling("motivated", "Motivated", "motivation", MoodQuadrant.CHARGED),
@@ -47,27 +46,6 @@ object MoodFeelings {
         MoodFeeling("unmotivated", "Unmotivated", "démotivation", MoodQuadrant.DRAINED),
         MoodFeeling("melancholic", "Melancholic", "mélancolie", MoodQuadrant.DRAINED)
     )
-
-    private val keyed: Map<String, MoodFeeling> = ALL.associateBy { it.key }
-
-    /** A quadrant's six words, in their order. */
-    fun of(quadrant: MoodQuadrant): List<MoodFeeling> = ALL.filter { it.quadrant == quadrant }
-
-    /** The words a check-in offers: its quadrant's ([MoodMeter.quadrantOf]); none while it has none. */
-    fun offered(quadrant: MoodQuadrant?): List<MoodFeeling> = quadrant?.let(::of).orEmpty()
-
-    /** The word [key] names, case and surrounding spaces aside; null for one this version doesn't know. */
-    fun byKey(key: String?): MoodFeeling? = key?.trim()?.lowercase(Locale.ROOT)?.let { keyed[it] }
-
-    /**
-     * What the screens show for a check-in's keys: each word's label, once (a desktop edit can write a
-     * word twice, as "cozy" and "Cozy"); a key this version doesn't know as written, so nothing vanishes.
-     */
-    fun labels(keys: List<String>): List<String> =
-        keys.mapNotNull { key -> byKey(key)?.label ?: key.trim().takeIf { it.isNotEmpty() } }.distinct()
-
-    /** The French nouns for a check-in's keys, for the AI and the vault's French notes: known words only. */
-    fun nouns(keys: List<String>): List<String> = keys.mapNotNull { byKey(it)?.noun }
 
     /** The energy's English name on the screens. */
     fun label(energy: MoodEnergy): String = when (energy) {

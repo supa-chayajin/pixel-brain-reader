@@ -62,8 +62,8 @@ object MoodMix {
     }
 
     /**
-     * The words a day's check-ins named most (Q19: beside the day's top tags), as keys this version knows,
-     * each counted once per check-in; most first, a tie going to the word named latest, and two named
+     * The words a day's check-ins named most (Q19: beside the day's top tags), as keys (every word named,
+     * a typed one's included: 15.0's MW), each counted once per check-in; most first, a tie going to the word named latest, and two named
      * last by the same check-in in that check-in's order. At most [max].
      */
     fun topWords(entries: List<MoodEntry>, max: Int = TOP_WORDS): List<String> {
@@ -72,7 +72,7 @@ object MoodMix {
         // Where each word was named last: the check-in's place oldest first, then the word's place in it.
         val lastNamed = HashMap<String, Pair<Int, Int>>()
         chronological(entries).forEachIndexed { order, entry ->
-            entry.feelings.mapNotNull { MoodFeelings.byKey(it)?.key }.distinct().forEachIndexed { place, key ->
+            entry.feelings.mapNotNull { MeterWords.key(it).takeIf(String::isNotEmpty) }.distinct().forEachIndexed { place, key ->
                 counts[key] = (counts[key] ?: 0) + 1
                 lastNamed[key] = order to place
             }

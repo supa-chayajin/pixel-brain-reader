@@ -484,8 +484,9 @@ fun FileDetailPane(
                                             val topDailyTags = remember(moodData, moodBook) { moodBook.topOf(moodData.entries) }
                                             val lastUpdate = remember(moodData) { moodData.entries.firstOrNull()?.time }
                                             // The day's quadrant and its top words (v14, MM5, Q19); the header never shows under screen-share safe.
-                                            val dayLook = remember(moodData) {
-                                                cloud.wafflecommons.pixelbrainreader.ui.mood.MoodMeterLook.day(moodData.entries)
+                                            val meterWords = cloud.wafflecommons.pixelbrainreader.ui.mood.LocalMeterWords.current
+                                            val dayLook = remember(moodData, meterWords) {
+                                                cloud.wafflecommons.pixelbrainreader.ui.mood.MoodMeterLook.day(moodData.entries, meterWords)
                                             }
 
                                             DailyNoteHeader(

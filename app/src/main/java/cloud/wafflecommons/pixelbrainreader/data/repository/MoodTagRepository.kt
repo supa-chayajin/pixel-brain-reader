@@ -2,6 +2,11 @@ package cloud.wafflecommons.pixelbrainreader.data.repository
 
 import android.util.Log
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
+import cloud.wafflecommons.pixelbrainreader.data.mood.MeterWordEdit
+import cloud.wafflecommons.pixelbrainreader.data.mood.MeterWordEdits
+import cloud.wafflecommons.pixelbrainreader.data.mood.MeterWordSave
+import cloud.wafflecommons.pixelbrainreader.data.mood.MeterWords
+import cloud.wafflecommons.pixelbrainreader.data.mood.MeterWordsFile
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodTagAliases
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodTagBook
 import cloud.wafflecommons.pixelbrainreader.data.sync.VaultPushScheduler
@@ -76,6 +81,9 @@ private data class MoodTagsDto(
  * On the very first run (no file yet) the in-memory list falls back to
  * [DEFAULT_TAGS]; nothing is written until the user makes an edit, so merely opening
  * the mood sheet never creates a commit.
+ *
+ * Also the Mood Meter's words as the owner set them (15.0's MW, [meterWords]), from their own file
+ * beside the tags ([WORDS_PATH]): loaded and reloaded with the tags, under the same lock.
  */
 @Singleton
 class MoodTagRepository @Inject constructor(
@@ -106,6 +114,11 @@ class MoodTagRepository @Inject constructor(
     /** The list and the mapping as this process knows them now. */
     fun book(): MoodTagBook = MoodTagBook(_tags.value, _aliases.value)
 
+    private val _meterWords = MutableStateFlow(MeterWords.BUILT_IN)
+
+    /** The Mood Meter's words (15.0's MW): the built-in ones until the file says otherwise. */
+    val meterWords: StateFlow<MeterWords> = _meterWords.asStateFlow()
+
     /**
      * Loads the tag list from the vault, seeding the in-memory list with [DEFAULT_TAGS]
      * only when there is **no** saved file yet (absent / blank / unparseable). A validly
@@ -132,8 +145,9 @@ class MoodTagRepository @Inject constructor(
         }
     }
 
-    /** Caller holds [ioMutex]. */
+    /** Caller holds [ioMutex]. The Mood Meter's words first, so [loaded] covers both. */
     private suspend fun loadFromDisk() {
+        loadWordsFromDisk()
         val parsed: MoodTagBook? = try {
             fileRepository.readFile(TAGS_PATH)
                 ?.takeIf { it.isNotBlank() }
@@ -279,6 +293,90 @@ class MoodTagRepository @Inject constructor(
         }
     }
 
+    /** [slot]'s Mood Meter word takes [text] and keeps its key: past check-ins show the new word (15.0's MW). */
+    suspend fun renameMeterWord(slot: String, text: String): MeterWordSave = updateWords { MeterWordEdits.rename(it, slot, text) }
+
+    /** [slot] takes [text] as a new word with its own count; past check-ins keep the word they named (15.0's MW). */
+    suspend fun replaceMeterWord(slot: String, text: String): MeterWordSave = updateWords { MeterWordEdits.replace(it, slot, text) }
+
+    /** [slot] holds its built-in word again (15.0's MW). */
+    suspend fun restoreMeterWord(slot: String): MeterWordSave = updateWords { MeterWordEdits.restore(it, slot) }
+
+    /**
+     * The words' read-modify-write, as [update] does the tags': from the file on disk now (a parsed one
+     * is the base and the screens take it at once; none = the built-in words; an unreadable one is moved
+     * aside before anything is written over it, the words last read as the base). A refused or no-op
+     * edit writes nothing; a written one updates the screens and requests a push. A read-only device,
+     * and a second one (the phone's words), change nothing.
+     */
+    private suspend fun updateWords(edit: (MeterWords) -> MeterWordEdit): MeterWordSave {
+        if (VaultWriteGate.refuses()) return MeterWordSave.REFUSED
+        return withContext(Dispatchers.IO) {
+            ioMutex.withLock {
+                val onDisk = readWords() ?: return@withLock MeterWordSave.REFUSED
+                val base = when (onDisk) {
+                    is WordsOnDisk.Parsed -> MeterWords.from(onDisk.file).also { _meterWords.value = it }
+                    WordsOnDisk.Absent -> MeterWords.BUILT_IN.also { _meterWords.value = it }
+                    WordsOnDisk.Unreadable -> _meterWords.value
+                }
+                val next = when (val result = edit(base)) {
+                    is MeterWordEdit.Done -> result.words
+                    is MeterWordEdit.NoChange -> return@withLock result.outcome
+                }
+                if (next == base) return@withLock MeterWordSave.UNCHANGED
+                if (onDisk == WordsOnDisk.Unreadable && fileRepository.moveAsideCorrupt(WORDS_PATH) == null) {
+                    Log.w(TAG, "An unreadable Mood Meter words file couldn't be moved aside; nothing written")
+                    return@withLock MeterWordSave.REFUSED
+                }
+                try {
+                    fileRepository.saveFileLocally(WORDS_PATH, json.encodeToString(MeterWordsFile.serializer(), MeterWords.toFile(next)))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.e(TAG, "Failed to write the Mood Meter words to vault: ${e.javaClass.simpleName}")
+                    return@withLock MeterWordSave.REFUSED
+                }
+                _meterWords.value = next
+                pushScheduler.requestPush()
+                MeterWordSave.SAVED
+            }
+        }
+    }
+
+    /** Caller holds [ioMutex]. No file = the built-in words; one that can't be read or parsed keeps the words known. */
+    private suspend fun loadWordsFromDisk() {
+        when (val onDisk = readWords()) {
+            is WordsOnDisk.Parsed -> _meterWords.value = MeterWords.from(onDisk.file)
+            WordsOnDisk.Absent -> _meterWords.value = MeterWords.BUILT_IN
+            WordsOnDisk.Unreadable, null -> Unit
+        }
+    }
+
+    /** What the words file holds now; null when it couldn't even be read. Caller holds [ioMutex]. */
+    private suspend fun readWords(): WordsOnDisk? {
+        val content = try {
+            fileRepository.readFile(WORDS_PATH)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to read the Mood Meter words: ${e.javaClass.simpleName}")
+            return null
+        }
+        if (content.isNullOrBlank()) return WordsOnDisk.Absent
+        return try {
+            WordsOnDisk.Parsed(json.decodeFromString(MeterWordsFile.serializer(), content))
+        } catch (e: Exception) {
+            Log.w(TAG, "The Mood Meter words file doesn't parse: ${e.javaClass.simpleName}")
+            WordsOnDisk.Unreadable
+        }
+    }
+
+    private sealed interface WordsOnDisk {
+        data class Parsed(val file: MeterWordsFile) : WordsOnDisk
+        data object Absent : WordsOnDisk
+        data object Unreadable : WordsOnDisk
+    }
+
     /** What the tag file holds now; null when it couldn't even be read (nothing is written then). Caller holds [ioMutex]. */
     private suspend fun readForEdit(): OnDisk? {
         val content = try {
@@ -322,6 +420,9 @@ class MoodTagRepository @Inject constructor(
     companion object {
         private const val TAG = "MoodTagRepository"
         const val TAGS_PATH = "10_Journal/data/config/mood_tags.json"
+
+        /** The Mood Meter's words as the owner set them (15.0's MW), beside the tags. */
+        const val WORDS_PATH = "10_Journal/data/config/mood_meter_words.json"
 
         /** Seed list — mirrors the tags that were previously hardcoded in the check-in sheet. */
         val DEFAULT_TAGS: List<String> = listOf(

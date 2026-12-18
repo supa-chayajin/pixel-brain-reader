@@ -179,8 +179,9 @@ internal fun CheckInRow(
     val shape = segmentShape(index, count)
     val tags = MoodTagLook.byCategory(entry.activities, book)
     val meterLine = MoodMeterLook.line(entry)
-    val feelings = MoodMeterLook.words(entry)
-    val description = MoodMeterLook.rowDescription(entry, words.of(entry.score), tags)
+    val vocabulary = LocalMeterWords.current
+    val feelings = MoodMeterLook.words(entry, vocabulary)
+    val description = MoodMeterLook.rowDescription(entry, words.of(entry.score), tags, vocabulary)
     // The quadrant's tone (Q10): its container under the row, its content colour for all written on it.
     // A plain row keeps surfaceContainerHigh and onSurface (Surface's own pick for it). A fix that moves
     // the quadrant fades the row to its new tone, as the sheet's wash does.

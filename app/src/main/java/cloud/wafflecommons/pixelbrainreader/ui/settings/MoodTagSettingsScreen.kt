@@ -132,6 +132,9 @@ fun MoodTagSettingsScreen(
     var mapping by rememberSaveable { mutableStateOf<String?>(null) }
     var bringingBack by rememberSaveable { mutableStateOf<String?>(null) }
     var wordsOpen by rememberSaveable { mutableStateOf(false) }
+    // The Mood Meter word being changed, by its slot (15.0's MW).
+    var meterSlot by rememberSaveable { mutableStateOf<Int?>(null) }
+    val meterWords by viewModel.meterWords.collectAsStateWithLifecycle()
     val view = LocalView.current
 
     val newIcon = MoodTagIcons.forKey(newTagIcon) ?: MoodTagIcons.resolve(MoodTag(newTag.trim()))
@@ -301,6 +304,29 @@ fun MoodTagSettingsScreen(
         )
     }
 
+    meterSlot?.let { slot ->
+        MeterWordDialog(
+            words = meterWords,
+            slot = slot,
+            onRename = { text ->
+                view.performHapticClick()
+                viewModel.renameMeterWord(slot, text)
+                meterSlot = null
+            },
+            onReplace = { text ->
+                view.performHapticClick()
+                viewModel.replaceMeterWord(slot, text)
+                meterSlot = null
+            },
+            onRestore = {
+                view.performHapticClick()
+                viewModel.restoreMeterWord(slot)
+                meterSlot = null
+            },
+            onDismiss = { meterSlot = null }
+        )
+    }
+
     SettingsPageScaffold(page = SettingsPage.MOODS, onBack = onNavigateBack) {
         // Faces: this device's own setting.
         SettingsPageSection("Faces") {
@@ -428,6 +454,15 @@ fun MoodTagSettingsScreen(
                 }
             }
         }
+
+        MeterWordsSection(
+            words = meterWords,
+            readOnly = readOnly,
+            onOpen = { slot ->
+                view.performHapticClick()
+                meterSlot = slot
+            }
+        )
     }
 }
 

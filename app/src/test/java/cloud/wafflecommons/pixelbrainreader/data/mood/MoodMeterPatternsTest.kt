@@ -62,9 +62,9 @@ class MoodMeterPatternsTest {
         val saturday = days.getValue(LocalDate.of(2026, 11, 28))
         assertEquals(MoodEnergy.LOW, saturday.checkIns[0].energy)
         assertEquals(setOf("relaxed", "grateful"), saturday.checkIns[0].words)
-        // A key read whatever its case and spaces; a word this version doesn't know left out.
+        // A key read whatever its case and spaces; any word named counts, a typed one's included (15.0's MW).
         assertEquals(MoodEnergy.LOW, saturday.checkIns[2].energy)
-        assertEquals(emptySet<String>(), saturday.checkIns[2].words)
+        assertEquals(setOf("not-a-word"), saturday.checkIns[2].words)
         // Calm twice, Charged once: the day shows Calm, as Daily's halo does; each check-in keeps its own.
         assertEquals(MoodQuadrant.CALM, saturday.quadrant)
         assertEquals(listOf(MoodQuadrant.CALM, MoodQuadrant.CHARGED, MoodQuadrant.CALM), saturday.checkIns.map { it.quadrant })

@@ -42,6 +42,7 @@ import cloud.wafflecommons.pixelbrainreader.data.modes.ContextMode
 import cloud.wafflecommons.pixelbrainreader.data.modes.CustodySchedule
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModeBlocks
 import cloud.wafflecommons.pixelbrainreader.data.modes.Visibility
+import cloud.wafflecommons.pixelbrainreader.data.mood.MeterWords
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodFeelings
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodMeter
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodQuadrant
@@ -94,7 +95,9 @@ data class WatchMoodInputs(
     val tagUses: Map<String, Int> = emptyMap(),
     /** Each tag's category, as the Mood pages show it (`MoodTagCategories.of`). */
     val tagCategories: Map<String, MoodTagCategory> = emptyMap(),
-    val today: List<MoodEntry> = emptyList()
+    val today: List<MoodEntry> = emptyList(),
+    /** The Mood Meter's words as the owner set them (15.0's MW): the watch offers the phone's. */
+    val meterWords: MeterWords = MeterWords.BUILT_IN
 )
 
 /** The sessions: the running focus and game ones, the game's title, "Still playing?", the game a start begins. */
@@ -300,7 +303,7 @@ object WatchStateBuilder {
             WatchQuadrant(
                 key = quadrant.key,
                 label = MoodFeelings.label(quadrant),
-                words = MoodFeelings.of(quadrant).map { WatchWord(it.key, it.label) }
+                words = inputs.meterWords.of(quadrant).map { WatchWord(it.key, BridgeText.line(it.label)) }
             )
         },
         today = if (hideToday) null else today(inputs.today, inputs.faces),

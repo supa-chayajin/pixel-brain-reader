@@ -153,6 +153,7 @@ internal fun CloserStep(rows: List<List<MoodQuadrant>>, picked: MoodQuadrant?, o
 /** The words (Q3, Q4, Q12): [chips] as filter chips, several allowed (checkboxes for TalkBack), picked ones in [tone]. */
 @Composable
 internal fun WordsStep(chips: List<String>, picked: List<String>, tone: MoodPalette.Tone, onToggle: (String) -> Unit) {
+    val vocabulary = LocalMeterWords.current
     FlowRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
@@ -163,7 +164,7 @@ internal fun WordsStep(chips: List<String>, picked: List<String>, tone: MoodPale
             FilterChip(
                 selected = selected,
                 onClick = { onToggle(key) },
-                label = { Text(MoodFeelings.byKey(key)?.label ?: key, style = MaterialTheme.typography.labelLarge) },
+                label = { Text(vocabulary.byKey(key)?.label ?: key, style = MaterialTheme.typography.labelLarge) },
                 leadingIcon = if (selected) {
                     { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize)) }
                 } else {

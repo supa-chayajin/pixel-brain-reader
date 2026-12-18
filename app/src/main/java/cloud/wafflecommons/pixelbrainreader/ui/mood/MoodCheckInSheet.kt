@@ -208,7 +208,9 @@ fun MoodCheckInSheet(
     var note by rememberSaveable { mutableStateOf(editing?.note.orEmpty()) }
     // The Mood Meter (v14, MM3): the energy and the closer quadrant by their keys, the words picked, and
     // whether a fix changed any of them (only then does Save hand a choice over: MM1's review).
-    val carriedWords = remember { MoodSheetSteps.initialWords(editing?.feelings.orEmpty()) }
+    // 15.0 (MW): the words as the owner set them.
+    val meterWords = LocalMeterWords.current
+    val carriedWords = remember { MoodSheetSteps.initialWords(editing?.feelings.orEmpty(), meterWords) }
     var energyKey by rememberSaveable { mutableStateOf(MoodEnergy.fromKey(editing?.energy)?.key) }
     var pickedKey by rememberSaveable { mutableStateOf(MoodQuadrant.fromKey(editing?.quadrant)?.key) }
     var feelings by rememberSaveable(stateSaver = NamesSaver) { mutableStateOf(carriedWords) }
@@ -284,7 +286,7 @@ fun MoodCheckInSheet(
     fun quadrantMoves(newScore: Int?, newEnergy: MoodEnergy?, newPicked: MoodQuadrant?) {
         val before = score?.let { MoodMeter.quadrantOf(it, MoodEnergy.fromKey(energyKey), MoodQuadrant.fromKey(pickedKey)) }
         val after = newScore?.let { MoodMeter.quadrantOf(it, newEnergy, newPicked) }
-        if (after != before) feelings = MoodSheetSteps.wordsAfter(feelings, after, carriedWords)
+        if (after != before) feelings = MoodSheetSteps.wordsAfter(feelings, after, carriedWords, meterWords)
     }
 
     // The quadrant shown before a move carries over as the pick while it is still one (the review of MM3),
@@ -433,7 +435,7 @@ fun MoodCheckInSheet(
                             onPick = pickCloser
                         )
                         MoodSheetStep.WORDS -> WordsStep(
-                            chips = MoodSheetSteps.wordChips(quadrant, feelings, carriedWords),
+                            chips = MoodSheetSteps.wordChips(quadrant, feelings, carriedWords, meterWords),
                             picked = feelings,
                             tone = tone ?: MoodPalette.Tone(scheme.secondaryContainer, scheme.onSecondaryContainer),
                             onToggle = toggleWord

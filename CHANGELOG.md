@@ -84,6 +84,14 @@ The int8 encoder waits, without a date.
 
 ### Changed
 
+- **The Mood Meter's words, yours** (15.0's MW; the owner's answers of 18 December): Settings › Moods
+  lists each quadrant's six words. A tap renames one (past check-ins show the new word, and the
+  patterns count both as one), replaces it (past check-ins keep the word they named, and the new
+  word starts its own count) or puts the built-in word back. The words live in the vault,
+  `10_Journal/data/config/mood_meter_words.json` beside the mood tags (only what differs from the
+  built-in words), and reach the check-in sheet, the Mood tab, its patterns, the daily header and
+  the watch, which offers the phone's words. A built-in word keeps its French noun for the AI; a
+  typed one is read as typed.
 - **A note's history follows its moves** (15.0's MV, the owner's R33): a note renamed or moved, here or
   by a desktop's `git mv`, keeps its first appearance, its last change and its commits, as git's rename
   detection finds them; the move itself doesn't make it "changed", nor does a frontmatter edit made

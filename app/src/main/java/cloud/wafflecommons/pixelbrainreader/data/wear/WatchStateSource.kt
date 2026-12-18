@@ -167,18 +167,19 @@ class WatchStateSource @Inject constructor(
             }
             .orEmptyOnFailure("habits", HabitPart())
 
-    /** The faces, the score words, the tag book's tags with their uses and categories, and today's check-ins. */
+    /** The faces, the score words, the tag book's tags with their uses and categories, today's check-ins, the Meter's words. */
     private fun mood(day: LocalDate): Flow<WatchMoodInputs> =
         combine(
             moods.getDailyMood(day).map { it?.entries.orEmpty() },
             gamification.moodEmojiSetFlow,
             gamification.moodScoreWordsFlow,
-            tagUses()
-        ) { todayEntries, faces, words, book ->
+            tagUses(),
+            tags.meterWords
+        ) { todayEntries, faces, words, book, meterWords ->
             WatchMoodInputs(
                 faces = faces.faces, words = words.words,
                 tags = book.names, tagUses = book.uses, tagCategories = book.categories,
-                today = todayEntries
+                today = todayEntries, meterWords = meterWords
             )
         }.orEmptyOnFailure("mood", WatchMoodInputs())
 

@@ -194,6 +194,9 @@ object SettingsAnchors {
 
     /** The Moods page's old tag names (13.5, MD13): on the section's modifier, which it lights whole. */
     const val OLD_NAMES = "old_names"
+
+    /** The Moods page's Mood Meter words (15.0, MW): on the section's modifier, as the old names'. */
+    const val METER_WORDS = "meter_words"
     const val GOALS = "goals"
     const val TAG_RULES = "tag_rules"
     const val GAME_NIGHT = "game_night"

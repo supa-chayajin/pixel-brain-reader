@@ -1,5 +1,6 @@
 package cloud.wafflecommons.pixelbrainreader.ui.mood
 
+import cloud.wafflecommons.pixelbrainreader.data.mood.MeterWords
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodFeelings
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodMeterPatternsResult
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodPatterns
@@ -252,19 +253,23 @@ internal object MoodMeterPatternsLook {
 
     // --- The words named most ---
 
-    /** The quadrant that offers the word, for its tone; null for a word this version doesn't know. */
-    fun wordQuadrant(word: WordCount): MoodQuadrant? = MoodFeelings.byKey(word.key)?.quadrant
+    /** The quadrant that offers (or offered) the word, for its tone; null for a word no word of [vocabulary] answers. */
+    fun wordQuadrant(word: WordCount, vocabulary: MeterWords = MeterWords.BUILT_IN): MoodQuadrant? = vocabulary.byKey(word.key)?.quadrant
 
-    /** "Grateful · 12 check-ins"; a word this version doesn't know as written. */
-    fun wordLabel(word: WordCount): String = "${wordName(word)} · ${MoodText.checkIns(word.checkIns)}"
+    /** "Grateful · 12 check-ins"; a word no word of [vocabulary] answers as written. */
+    fun wordLabel(word: WordCount, vocabulary: MeterWords = MeterWords.BUILT_IN): String =
+        "${wordName(word, vocabulary)} · ${MoodText.checkIns(word.checkIns)}"
 
     /** "Grateful, Calm, on 12 check-ins": the word, the quadrant its tone stands for, its check-ins. */
-    fun wordDescription(word: WordCount): String =
-        listOfNotNull(wordName(word), wordQuadrant(word)?.let { MoodFeelings.label(it) }, "on ${MoodText.checkIns(word.checkIns)}")
-            .joinToString(", ")
+    fun wordDescription(word: WordCount, vocabulary: MeterWords = MeterWords.BUILT_IN): String =
+        listOfNotNull(
+            wordName(word, vocabulary),
+            wordQuadrant(word, vocabulary)?.let { MoodFeelings.label(it) },
+            "on ${MoodText.checkIns(word.checkIns)}"
+        ).joinToString(", ")
 
     /** "12 check-ins with words". */
     fun wordCheckIns(count: Int): String = "${MoodText.checkIns(count)} with words"
 
-    private fun wordName(word: WordCount): String = MoodFeelings.byKey(word.key)?.label ?: word.key.trim()
+    private fun wordName(word: WordCount, vocabulary: MeterWords): String = vocabulary.byKey(word.key)?.label ?: word.key.trim()
 }

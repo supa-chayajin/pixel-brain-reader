@@ -1,7 +1,7 @@
 package cloud.wafflecommons.pixelbrainreader.ui.mood
 
+import cloud.wafflecommons.pixelbrainreader.data.mood.MeterWords
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEnergy
-import cloud.wafflecommons.pixelbrainreader.data.mood.MoodFeelings
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodMeter
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodMeterChoice
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodQuadrant
@@ -60,16 +60,21 @@ internal object MoodSheetSteps {
     fun first(editing: Boolean, initialScore: Int?): MoodSheetStep =
         if (!editing && initialScore != null) MoodSheetStep.ENERGY else MoodSheetStep.FACE
 
-    /** An edit's words as the sheet holds them: a word this version knows by its key, any other as written (trimmed), once each. */
-    fun initialWords(feelings: List<String>): List<String> =
-        feelings.mapNotNull { MoodFeelings.byKey(it)?.key ?: it.trim().takeIf { word -> word.isNotEmpty() } }.distinct()
+    /** An edit's words as the sheet holds them: a word [vocabulary] knows by its key, any other as written (trimmed), once each. */
+    fun initialWords(feelings: List<String>, vocabulary: MeterWords = MeterWords.BUILT_IN): List<String> =
+        feelings.mapNotNull { vocabulary.byKey(it)?.key ?: it.trim().takeIf { word -> word.isNotEmpty() } }.distinct()
 
     /**
      * The words still picked once the quadrant shown becomes [quadrant]: the ones it offers, and the
      * check-in's own [carried] words, which only an untap removes. A word picked for another quadrant goes.
      */
-    fun wordsAfter(words: List<String>, quadrant: MoodQuadrant?, carried: Collection<String>): List<String> {
-        val offered = MoodFeelings.offered(quadrant).mapTo(HashSet()) { it.key }
+    fun wordsAfter(
+        words: List<String>,
+        quadrant: MoodQuadrant?,
+        carried: Collection<String>,
+        vocabulary: MeterWords = MeterWords.BUILT_IN
+    ): List<String> {
+        val offered = vocabulary.offered(quadrant).mapTo(HashSet()) { it.key }
         return words.filter { it in offered || it in carried }
     }
 
@@ -78,8 +83,13 @@ internal object MoodSheetSteps {
      * word they don't include, so every picked word can be untapped and a carried one tapped again (the
      * review of MM3: an untapped carried word used to vanish).
      */
-    fun wordChips(quadrant: MoodQuadrant?, words: List<String>, carried: List<String> = emptyList()): List<String> {
-        val offered = MoodFeelings.offered(quadrant).map { it.key }
+    fun wordChips(
+        quadrant: MoodQuadrant?,
+        words: List<String>,
+        carried: List<String> = emptyList(),
+        vocabulary: MeterWords = MeterWords.BUILT_IN
+    ): List<String> {
+        val offered = vocabulary.offered(quadrant).map { it.key }
         return offered + (carried + words).distinct().filter { it !in offered }
     }
 

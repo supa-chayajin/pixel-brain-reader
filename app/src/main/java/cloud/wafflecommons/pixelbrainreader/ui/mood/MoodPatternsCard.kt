@@ -816,8 +816,9 @@ private fun WordsCard(words: WordPatterns, modifier: Modifier = Modifier) {
 @Composable
 private fun WordPill(word: WordCount) {
     val scheme = MaterialTheme.colorScheme
-    val tone = MoodMeterPatternsLook.wordQuadrant(word)?.let { MoodQuadrantTones.of(it, scheme) }
-    val description = MoodMeterPatternsLook.wordDescription(word)
+    val vocabulary = LocalMeterWords.current
+    val tone = MoodMeterPatternsLook.wordQuadrant(word, vocabulary)?.let { MoodQuadrantTones.of(it, scheme) }
+    val description = MoodMeterPatternsLook.wordDescription(word, vocabulary)
     Surface(
         modifier = Modifier.clearAndSetSemantics { contentDescription = description },
         shape = CircleShape,
@@ -825,7 +826,7 @@ private fun WordPill(word: WordCount) {
         contentColor = tone?.content ?: scheme.onSurface
     ) {
         Text(
-            MoodMeterPatternsLook.wordLabel(word),
+            MoodMeterPatternsLook.wordLabel(word, vocabulary),
             style = MaterialTheme.typography.labelLarge,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
         )

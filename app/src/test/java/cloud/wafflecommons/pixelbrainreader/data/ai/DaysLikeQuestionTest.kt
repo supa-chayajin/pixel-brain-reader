@@ -91,7 +91,7 @@ class DaysLikeQuestionTest {
 
     @Test
     fun `the Mood Meter reaches the context, and screen-share safe keeps it out too (MM5)`() {
-        val onMeter = today.copy(moodQuadrant = MoodQuadrant.CALM, moodEnergies = listOf(MoodEnergy.LOW), moodWords = listOf("grateful"))
+        val onMeter = today.copy(moodQuadrant = MoodQuadrant.CALM, moodEnergies = listOf(MoodEnergy.LOW), moodWords = listOf("gratitude"))
         val shown = DaysLikeQuestion.context(onMeter, listOf(past), hideHealth = false)
         assertTrue(shown, shown.contains("Quadrant : Calme. Énergie : basse. Ressentis : gratitude."))
 

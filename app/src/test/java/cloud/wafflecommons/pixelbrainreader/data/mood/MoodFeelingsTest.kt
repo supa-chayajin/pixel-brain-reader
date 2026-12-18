@@ -10,10 +10,10 @@ class MoodFeelingsTest {
 
     @Test
     fun `six words a quadrant, in the owner's order, keys never renamed`() {
-        assertEquals(listOf("excited", "motivated", "proud", "happy", "focused", "inspired"), MoodFeelings.of(MoodQuadrant.CHARGED).map { it.key })
-        assertEquals(listOf("relaxed", "content", "grateful", "peaceful", "cozy", "relieved"), MoodFeelings.of(MoodQuadrant.CALM).map { it.key })
-        assertEquals(listOf("anxious", "stressed", "frustrated", "angry", "overwhelmed", "worried"), MoodFeelings.of(MoodQuadrant.TENSE).map { it.key })
-        assertEquals(listOf("exhausted", "down", "disappointed", "empty", "unmotivated", "melancholic"), MoodFeelings.of(MoodQuadrant.DRAINED).map { it.key })
+        assertEquals(listOf("excited", "motivated", "proud", "happy", "focused", "inspired"), MeterWords.BUILT_IN.of(MoodQuadrant.CHARGED).map { it.key })
+        assertEquals(listOf("relaxed", "content", "grateful", "peaceful", "cozy", "relieved"), MeterWords.BUILT_IN.of(MoodQuadrant.CALM).map { it.key })
+        assertEquals(listOf("anxious", "stressed", "frustrated", "angry", "overwhelmed", "worried"), MeterWords.BUILT_IN.of(MoodQuadrant.TENSE).map { it.key })
+        assertEquals(listOf("exhausted", "down", "disappointed", "empty", "unmotivated", "melancholic"), MeterWords.BUILT_IN.of(MoodQuadrant.DRAINED).map { it.key })
         assertEquals(MoodQuadrant.entries.size * MoodFeelings.PER_QUADRANT, MoodFeelings.ALL.size)
     }
 
@@ -42,28 +42,28 @@ class MoodFeelingsTest {
 
     @Test
     fun `a key reads back with case and spaces aside, an unknown one is none`() {
-        assertEquals("cozy", MoodFeelings.byKey(" Cozy ")?.key)
-        assertNull(MoodFeelings.byKey("zesty"))
-        assertNull(MoodFeelings.byKey(null))
+        assertEquals("cozy", MeterWords.BUILT_IN.byKey(" Cozy ")?.key)
+        assertNull(MeterWords.BUILT_IN.byKey("zesty"))
+        assertNull(MeterWords.BUILT_IN.byKey(null))
     }
 
     @Test
     fun `a check-in offers its quadrant's words, none without a quadrant`() {
-        assertEquals(MoodFeelings.of(MoodQuadrant.TENSE), MoodFeelings.offered(MoodQuadrant.TENSE))
-        assertEquals(emptyList<MoodFeeling>(), MoodFeelings.offered(null))
+        assertEquals(MeterWords.BUILT_IN.of(MoodQuadrant.TENSE), MeterWords.BUILT_IN.offered(MoodQuadrant.TENSE))
+        assertEquals(emptyList<MoodFeeling>(), MeterWords.BUILT_IN.offered(null))
     }
 
     @Test
     fun `labels show an unknown key as written, nouns leave it out`() {
         val keys = listOf("anxious", " zesty ", "", "Relieved")
-        assertEquals(listOf("Anxious", "zesty", "Relieved"), MoodFeelings.labels(keys))
-        assertEquals(listOf("anxiété", "soulagement"), MoodFeelings.nouns(keys))
+        assertEquals(listOf("Anxious", "zesty", "Relieved"), MeterWords.BUILT_IN.labels(keys))
+        assertEquals(listOf("anxiété", "soulagement"), MeterWords.BUILT_IN.nouns(keys))
     }
 
     @Test
     fun `a word written twice shows once`() {
         // A desktop edit: the same word in two spellings, and an unknown one with a trailing space.
-        assertEquals(listOf("Cozy", "zesty"), MoodFeelings.labels(listOf("cozy", "Cozy", "zesty", "zesty ")))
+        assertEquals(listOf("Cozy", "zesty"), MeterWords.BUILT_IN.labels(listOf("cozy", "Cozy", "zesty", "zesty ")))
     }
 
     @Test

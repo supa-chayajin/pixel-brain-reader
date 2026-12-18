@@ -90,6 +90,10 @@ class MainActivity : FragmentActivity() {
     @Inject
     lateinit var syncOrchestrator: dagger.Lazy<cloud.wafflecommons.pixelbrainreader.data.sync.SyncOrchestrator>
 
+    /** 15.0 (MW): the Mood Meter's words as the owner set them, for every mood screen. */
+    @Inject
+    lateinit var moodTags: dagger.Lazy<cloud.wafflecommons.pixelbrainreader.data.repository.MoodTagRepository>
+
     private val viewModel: MainViewModel by viewModels()
 
     /**
@@ -214,9 +218,12 @@ class MainActivity : FragmentActivity() {
                     true -> {
                         val attachments by viewModel.attachmentIndex.collectAsStateWithLifecycle()
                         val noteNames by viewModel.noteNames.collectAsStateWithLifecycle()
+                        val meterWords by remember { moodTags.get().meterWords }.collectAsStateWithLifecycle()
+                        androidx.compose.runtime.LaunchedEffect(Unit) { moodTags.get().ensureLoaded() }
                         androidx.compose.runtime.CompositionLocalProvider(
                             cloud.wafflecommons.pixelbrainreader.ui.utils.LocalVaultAttachments provides attachments,
-                            cloud.wafflecommons.pixelbrainreader.ui.utils.LocalNoteNames provides noteNames
+                            cloud.wafflecommons.pixelbrainreader.ui.utils.LocalNoteNames provides noteNames,
+                            cloud.wafflecommons.pixelbrainreader.ui.mood.LocalMeterWords provides meterWords
                         ) {
                             MainScreen(
                                 viewModel = viewModel,

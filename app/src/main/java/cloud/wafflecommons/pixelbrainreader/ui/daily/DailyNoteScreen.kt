@@ -577,8 +577,9 @@ fun DailyNoteScreen(
                                     val book by moodLook.book.collectAsStateWithLifecycle()
                                     val topTags = remember(moodData, book) { book.topOf(moodData?.entries.orEmpty()) }
                                     // The day's quadrant and its top words (v14, MM5, the owner's Q19).
-                                    val dayLook = remember(moodData) {
-                                        cloud.wafflecommons.pixelbrainreader.ui.mood.MoodMeterLook.day(moodData?.entries.orEmpty())
+                                    val meterWords = cloud.wafflecommons.pixelbrainreader.ui.mood.LocalMeterWords.current
+                                    val dayLook = remember(moodData, meterWords) {
+                                        cloud.wafflecommons.pixelbrainreader.ui.mood.MoodMeterLook.day(moodData?.entries.orEmpty(), meterWords)
                                     }
                                     DailyNoteHeader(
                                         emoji = if (hideHealth) null else moodData?.summary?.mainEmoji,

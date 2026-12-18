@@ -4,6 +4,9 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import cloud.wafflecommons.pixelbrainreader.data.mood.MeterWordEdit
+import cloud.wafflecommons.pixelbrainreader.data.mood.MeterWordEdits
+import cloud.wafflecommons.pixelbrainreader.data.mood.MeterWords
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodQuadrant
 import cloud.wafflecommons.pixelbrainreader.data.repository.MoodEntry
 import org.junit.Assert.assertEquals
@@ -92,18 +95,21 @@ class MoodMeterLookTest {
     }
 
     @Test
-    fun `a day's look is the quadrant most check-ins fall in and the words named most, in English`() {
-        val day = MoodMeterLook.day(
-            listOf(
-                entry(5, time = "08:00", energy = "high", feelings = listOf("excited")), // charged
-                entry(4, time = "12:00", energy = "low", feelings = listOf("relaxed", "grateful")), // calm
-                entry(4, time = "18:00", energy = "low", feelings = listOf("relaxed", "serene")) // calm
-            )
+    fun `a day's look is the quadrant most check-ins fall in and the words named most, by their labels`() {
+        val entries = listOf(
+            entry(5, time = "08:00", energy = "high", feelings = listOf("excited")), // charged
+            entry(4, time = "12:00", energy = "low", feelings = listOf("relaxed", "grateful")), // calm
+            entry(4, time = "18:00", energy = "low", feelings = listOf("relaxed", "serene")) // calm
         )
+        val day = MoodMeterLook.day(entries)
 
         assertEquals(MoodQuadrant.CALM, day.quadrant)
-        // Relaxed twice; Grateful and Excited once each, the one named later first; an unknown word never.
-        assertEquals(listOf("Relaxed", "Grateful", "Excited"), day.topWords)
+        // Relaxed twice; the others once each, the one named later first. A word no word answers counts
+        // and shows as written (15.0's MW: a typed word is a key like any other).
+        assertEquals(listOf("Relaxed", "serene", "Grateful"), day.topWords)
+        // The owner's typed word shows by its label.
+        val serene = (MeterWordEdits.replace(MeterWords.BUILT_IN, "content", "Serene") as MeterWordEdit.Done).words
+        assertEquals(listOf("Relaxed", "Serene", "Grateful"), MoodMeterLook.day(entries, serene).topWords)
     }
 
     @Test

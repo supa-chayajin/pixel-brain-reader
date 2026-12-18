@@ -7,7 +7,8 @@ import kotlin.math.abs
 
 /**
  * One check-in as the patterns read it: minute of the day, score, tags through the mapping; v14
- * (MM6): its energy (null when skipped or unknown) and its words (the keys this version knows).
+ * (MM6): its energy (null when skipped or unknown) and its words (every key named, a typed word's
+ * included: 15.0's MW).
  */
 data class CheckInPoint(
     val minute: Int,
@@ -52,7 +53,7 @@ object MoodDays {
                         row.score,
                         MoodRows.tagsOf(row).mapTo(LinkedHashSet(), book::resolve),
                         energy = MoodEnergy.fromKey(entry.energy),
-                        words = entry.feelings.mapNotNullTo(LinkedHashSet()) { MoodFeelings.byKey(it)?.key },
+                        words = entry.feelings.mapNotNullTo(LinkedHashSet()) { MeterWords.key(it).takeIf(String::isNotEmpty) },
                         quadrant = MoodMeter.quadrantOf(entry)
                     )
                 },
