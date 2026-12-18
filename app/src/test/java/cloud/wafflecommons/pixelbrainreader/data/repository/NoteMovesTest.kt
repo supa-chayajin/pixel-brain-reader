@@ -348,6 +348,23 @@ class NoteMovesTest {
     }
 
     @Test
+    fun `a refused filing whose edit was saved has the index follow the note back`() = runBlocking {
+        val original = "---\nstatus: inbox\n---\n# Idea"
+        disk["00_Inbox/Idea.md"] = original
+        disk["30_Areas/Hub.md"] = "See [[00_Inbox/Idea]]."
+        coEvery { noteRepository.saveNote("30_Areas/Hub.md", any()) } throws java.io.IOException("No space left")
+
+        val outcome = noteMoves.relocate("00_Inbox/Idea.md", "30_Areas/Idea.md") { it.replace("status: inbox", "status: filed") }
+
+        assertTrue(outcome is MoveOutcome.Refused)
+        assertEquals(original, disk["00_Inbox/Idea.md"])
+        assertNull(disk["30_Areas/Idea.md"])
+        // The edit's save indexed the note at its new path: a scan takes that row away.
+        coVerify(exactly = 1) { discovery.reindexAll(any()) }
+        coVerify(exactly = 0) { git.commit(any()) }
+    }
+
+    @Test
     fun `a link rewrite whose save wrote the file before the index failed counts as written, in a move and its Undo`() = runBlocking {
         disk["00_Inbox/Plan.md"] = "# Plan"
         disk["30_Areas/A.md"] = "See [[00_Inbox/Plan]]."

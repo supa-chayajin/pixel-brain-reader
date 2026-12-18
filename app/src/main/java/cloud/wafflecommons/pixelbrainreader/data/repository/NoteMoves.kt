@@ -197,6 +197,8 @@ class NoteMoves @Inject constructor(
             saving?.let { if (landed(it.path, it.after)) { rewritten += it; linked++ } }
             // Nothing written but the move and its own edit: put both back, as if refused.
             if (rewritten.isEmpty() && board != true && !boardStarted && putBack(to, from, original.takeIf { edited })) {
+                // The edit's save indexed the note at its new path: the index follows it back.
+                if (edited) reindex()
                 return MoveOutcome.Refused("Couldn't move it: ${e.message ?: e.javaClass.simpleName}")
             }
             // Other notes already name the new path: the move stays, and what it wrote is recorded for Undo.
