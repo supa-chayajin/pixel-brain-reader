@@ -55,7 +55,8 @@ object NotificationHelper {
     private const val NOTIF_CHECKIN = 2005
     private const val NOTIF_MONTHLY_REPORTS = 2007
     private const val NOTIF_SECURITY_WATCH = 2008
-    private const val NOTIF_VAULT_PINGS = 2009
+    // 2009 stays the retired watch mood card's: WatchCardRetirement cancels it at each start (14.1).
+    private const val NOTIF_VAULT_PINGS = 2012
     /** One per meeting: this base plus a hash of the entry, so two meetings never replace each other. */
     private const val NOTIF_MEETING_BASE = 2100
     private const val NOTIF_ONE_ON_ONE_BASE = 4200
