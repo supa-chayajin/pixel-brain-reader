@@ -5,6 +5,8 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
 import org.eclipse.jgit.api.Git
+import org.eclipse.jgit.api.RebaseCommand
+import org.eclipse.jgit.api.RebaseResult
 import org.eclipse.jgit.api.ResetCommand
 import org.eclipse.jgit.lib.ObjectId
 import org.eclipse.jgit.lib.PersonIdent
@@ -218,6 +220,34 @@ class GitFileAgesTest {
         assertEquals(3_000_000L, history.lastChanged["a.md"])
         assertEquals(2, history.changes["b.md"])
         assertEquals(3_500_000L, history.lastChanged["b.md"])
+    }
+
+    @Test
+    fun `a history read in the middle of a pull's rebase leaves the cache where the pull found it`() = runBlocking {
+        commitAt(1_000, "a1") { File(it, "a.md").writeText("a1") }
+        val pushed = headName()
+        // GitHub gains the desktop's a2; the phone has b1 and its own a2 on top of a1.
+        commitAt(2_000, "a2 from the desktop") { File(it, "a.md").writeText("desktop") }
+        setGitHubBranch(headName())
+        Git.open(vault).use { it.reset().setMode(ResetCommand.ResetType.HARD).setRef(pushed).call() }
+        commitAt(3_000, "b1 on the phone") { File(it, "b.md").writeText("b1") }
+        commitAt(4_000, "a2 on the phone") { File(it, "a.md").writeText("phone") }
+        ages().history()
+        plantMarkerInCache()
+
+        // The pull's rebase puts b1 on the desktop's a2, then stops on the phone's a2, HEAD detached.
+        val rebase = Git.open(vault).use { it.rebase().setUpstream("refs/remotes/origin/main").call() }
+        assertEquals(RebaseResult.Status.STOPPED, rebase.status)
+        val ages = ages()
+        ages.history()
+        assertTrue(File(filesDir, "git_file_ages.json").readText().contains("\"head\":\"$pushed\""))
+
+        // The app aborts a stopped rebase: the same instance goes on from its cache, never walking it all again.
+        Git.open(vault).use { it.rebase().setOperation(RebaseCommand.Operation.ABORT).call() }
+        val history = ages.history()
+        assertEquals(42L, history.lastChanged["marker.md"])
+        assertEquals(2, history.changes["a.md"])
+        assertEquals(4_000_000L, history.lastChanged["a.md"])
     }
 
     @Test

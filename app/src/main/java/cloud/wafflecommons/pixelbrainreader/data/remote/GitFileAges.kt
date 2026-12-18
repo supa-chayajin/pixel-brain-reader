@@ -13,6 +13,7 @@ import kotlinx.serialization.json.Json
 import org.eclipse.jgit.api.Git
 import org.eclipse.jgit.diff.DiffEntry
 import org.eclipse.jgit.diff.DiffFormatter
+import org.eclipse.jgit.lib.Constants
 import org.eclipse.jgit.lib.ObjectId
 import org.eclipse.jgit.lib.Repository
 import org.eclipse.jgit.revwalk.RevSort
@@ -150,7 +151,8 @@ class GitFileAges @Inject constructor(
 
     /**
      * The history at [commit]: the cached one when it was walked there, extended when it was walked at an
-     * ancestor, else walked whole (GitHub's branch rewritten, a reset, a deeper shallow clone). Kept on disk.
+     * ancestor, else walked whole (GitHub's branch rewritten, a reset, a deeper shallow clone). Kept on disk,
+     * except while HEAD is detached.
      */
     private fun snapshotAt(repo: Repository, commit: ObjectId, shallowKey: String, boundary: Set<ObjectId>): Snapshot {
         val cached = (memory ?: readCache())?.takeIf { it.version >= SNAPSHOT_VERSION && it.shallow == shallowKey }
@@ -166,10 +168,16 @@ class GitFileAges @Inject constructor(
             commit.name, built.lastChanged, built.firstSeen, built.changes, SNAPSHOT_VERSION, shallowKey,
             built.moved, built.formerPaths, built.deleted
         )
-        memory = snapshot
-        writeCache(snapshot)
+        // A pull's rebase detaches HEAD until it ends or is aborted: a snapshot taken there is never kept.
+        if (onBranch(repo)) {
+            memory = snapshot
+            writeCache(snapshot)
+        }
         return snapshot
     }
+
+    private fun onBranch(repo: Repository): Boolean =
+        runCatching { repo.fullBranch }.getOrNull()?.startsWith(Constants.R_HEADS) == true
 
     /**
      * The last commit [head] shares with GitHub's copy of its branch as last fetched (their merge base): a
