@@ -41,4 +41,13 @@ class GoneLinksTest {
         // A written .md asks for a note: a folder named Plan isn't one.
         assertNull(GoneLinks.resolve("00_Inbox/Plan.md", listOf("30_Areas/Plan"), noMoves))
     }
+
+    @Test
+    fun `a note beside a folder of its name is the one a gone link means`() {
+        val paths = listOf("30_Games/Ring", "30_Games/Ring/Ring.md", "30_Games/Ring/Bosses")
+
+        assertEquals("30_Games/Ring/Ring.md", GoneLinks.resolve("20_Old/Ring", paths, noMoves))
+        // Two notes of that name still lead nowhere.
+        assertNull(GoneLinks.resolve("20_Old/Ring", paths + "40_Archives/Ring.md", noMoves))
+    }
 }
