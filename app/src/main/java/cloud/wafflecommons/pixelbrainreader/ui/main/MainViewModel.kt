@@ -1163,19 +1163,29 @@ class MainViewModel @Inject constructor(
     fun onWikiLinkClick(linkText: String) {
         val whole = linkText.replace(WIKI_LINK_BRACKETS, "").split("|")[0].trim().removeSuffix("/")
         // `[[Note#Heading]]` and `[[Note#^block]]` open the note: what follows `#` is a place in it.
-        // A name holding `#` itself ("Sprint #12 review") is tried whole first.
+        // A name holding `#` itself ("Sprint #12 review") is tried whole, then before each `#` from the last.
         val beforeHeading = whole.substringBefore('#').trim().removeSuffix("/")
         // `[[#Heading]]` names a place in the note already open.
         if (beforeHeading.isEmpty()) return
 
         viewModelScope.launch {
-            val targets = listOf(whole, beforeHeading).distinct()
+            val targets = linkTargets(whole)
             for (target in targets) {
                 if (openLinkTarget(target)) return@launch
             }
-            _userMessage.value = "Target '$beforeHeading' not found"
+            _userMessage.value = "Target '${targets.getOrElse(1) { whole }}' not found"
         }
     }
+
+    /** What a link's text may name: all of it, then what comes before each `#`, the last one first. */
+    private fun linkTargets(whole: String): List<String> = buildList {
+        add(whole)
+        var cut = whole.lastIndexOf('#')
+        while (cut > 0) {
+            add(whole.substring(0, cut).trim().removeSuffix("/"))
+            cut = whole.lastIndexOf('#', cut - 1)
+        }
+    }.filter { it.isNotEmpty() }.distinct()
 
     /** Opens the folder or the file [target] names; false when nothing answers to it. */
     private suspend fun openLinkTarget(target: String): Boolean {

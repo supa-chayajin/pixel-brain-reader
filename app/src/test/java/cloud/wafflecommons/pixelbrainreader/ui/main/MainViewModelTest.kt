@@ -345,4 +345,20 @@ class MainViewModelTest {
         assertEquals("21_Work/Réunions/2026-12-18 Sprint #12 review.md", state.selectedFilePath)
         coVerify(exactly = 0) { fileRepository.resolveLink("2026-12-18 Sprint") }
     }
+
+    @Test
+    fun onWikiLinkClick_OpensANoteWhoseNameHoldsAHashAtOneOfItsHeadings() = runTest {
+        coEvery { fileRepository.resolveLink("2026-12-18 Sprint #12 review#Goals") } returns null
+        coEvery { fileRepository.resolveLink("2026-12-18 Sprint #12 review") } returns
+            FileEntity(path = "21_Work/Réunions/2026-12-18 Sprint #12 review.md", name = "2026-12-18 Sprint #12 review.md", type = "file", downloadUrl = null)
+
+        viewModel.onWikiLinkClick("[[2026-12-18 Sprint #12 review#Goals]]")
+
+        val state = withContext(Dispatchers.Default) {
+            withTimeout(5_000) { viewModel.uiState.first { it.selectedFilePath != null } }
+        }
+        assertEquals("21_Work/Réunions/2026-12-18 Sprint #12 review.md", state.selectedFilePath)
+        // Before the last `#` first: the text before the first one is never asked.
+        coVerify(exactly = 0) { fileRepository.resolveLink("2026-12-18 Sprint") }
+    }
 }

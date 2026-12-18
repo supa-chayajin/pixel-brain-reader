@@ -75,7 +75,8 @@ The int8 encoder waits, without a date.
   name typed (a photo renamed "sunset.png" became "sunset.png.md").
 - **Links to a heading** (15.0's MV): `[[Note#Heading]]` opens the note instead of saying it wasn't
   found, and a link to a heading of the note already open (`[[#Heading]]`) no longer reports one. A
-  note whose name holds a `#` ("Sprint #12 review") still opens by its whole name.
+  note whose name holds a `#` ("Sprint #12 review") still opens by its whole name, and a link to one
+  of its headings opens it too.
 - **One Timeline line per game session** (the owner's report of 2026-12-18): two sessions of a game
   on one day made one line, at the first start, with every session's time added up. Each session now
   has its own line with its own timer; sessions less than 15 minutes apart make one line, the break
