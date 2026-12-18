@@ -329,6 +329,8 @@ dependencies {
     implementation(libs.mlkit.genai.prompt)
     // Capture anything (13.0, X2): a photo's text read on the phone, the model in the APK.
     implementation(libs.mlkit.text.recognition)
+    // A second device reads its phone's confidentiality list from a QR code (15.0, SD4).
+    implementation(libs.zxing.core)
 
     // Home Screen Widget (Jetpack Glance)
     implementation(libs.androidx.glance.appwidget)
