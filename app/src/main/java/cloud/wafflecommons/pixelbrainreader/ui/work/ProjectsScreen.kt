@@ -786,8 +786,9 @@ fun ProjectScreen(
         }
         HandoffCard(
             handoffs = handoffs,
-            // Hand-offs and answers are written into the project: not from a read-only device (12.15, S2).
-            editable = !VaultWriteGate.readOnly,
+            // Hand-offs and answers are written into the project: not from a read-only device (12.15, S2);
+            // a second device writes them (15.0's SD6).
+            editable = !VaultWriteGate.readOnlyDevice,
             onSend = { text -> viewModel.addHandoff(p.root, p.title, text) },
             onDone = { viewModel.completeHandoff(p.root, it) }
         )
@@ -819,7 +820,7 @@ fun ProjectScreen(
             ClaudeQueueCard(
                 queue = p.claudeQueue,
                 onOpenTodo = { onOpenNote(p.claudeQueue.first().path) },
-                onAnswer = if (VaultWriteGate.readOnly) {
+                onAnswer = if (VaultWriteGate.readOnlyDevice) {
                     null
                 } else {
                     { question, text -> viewModel.answer(p.root, question, text) }

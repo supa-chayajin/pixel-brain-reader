@@ -1,5 +1,6 @@
 package cloud.wafflecommons.pixelbrainreader.data.work
 
+import cloud.wafflecommons.pixelbrainreader.data.device.SecondDeviceWrites
 import cloud.wafflecommons.pixelbrainreader.data.repository.NoteRepository
 import cloud.wafflecommons.pixelbrainreader.data.sync.VaultPushScheduler
 import cloud.wafflecommons.pixelbrainreader.data.vault.FrontmatterLines
@@ -57,13 +58,16 @@ class ProjectTodoRepository @Inject constructor(
     suspend fun answer(question: ProjectAction, answer: String, today: LocalDate = LocalDate.now()): Boolean {
         val line = question.sourceLine ?: return false
         if (answer.isBlank()) return false
-        val written = withContext(Dispatchers.IO) {
-            mutex.withLock {
-                val current = noteRepository.getNoteContent(question.path) ?: return@withLock false
-                if (MirrorNotes.isMirror(current)) return@withLock false
-                val updated = TodoAnswers.answer(current, line, answer, today) ?: return@withLock false
-                noteRepository.saveNote(question.path, updated)
-                true
+        // A second device answers too (15.0's SD6), inside its permit.
+        val written = SecondDeviceWrites.permitted {
+            withContext(Dispatchers.IO) {
+                mutex.withLock {
+                    val current = noteRepository.getNoteContent(question.path) ?: return@withLock false
+                    if (MirrorNotes.isMirror(current)) return@withLock false
+                    val updated = TodoAnswers.answer(current, line, answer, today) ?: return@withLock false
+                    noteRepository.saveNote(question.path, updated)
+                    true
+                }
             }
         }
         if (written) pushScheduler.requestPush()

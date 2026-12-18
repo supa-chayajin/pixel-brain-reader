@@ -137,8 +137,9 @@ fun HandoffScreen(
     } ?: list?.firstOrNull()
 
     FormScaffold(title = "Hand off to desktop", icon = Icons.Rounded.Computer, onBack = onBack, snackbarHostState = snackbarHostState) {
-        // A hand-off writes the project's Handoff.md: never from a read-only device (12.15, S2).
-        val readOnly = VaultWriteGate.readOnly
+        // A hand-off writes the project's Handoff.md: never from a read-only device (12.15, S2); a
+        // second device writes it like the desktop (15.0's SD6).
+        val readOnly = VaultWriteGate.readOnlyDevice
         if (readOnly) ReadOnlyNotice()
         when {
             list == null -> EmptyHint("Reading your projects…")

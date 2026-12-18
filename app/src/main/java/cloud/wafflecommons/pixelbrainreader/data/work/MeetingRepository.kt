@@ -1,5 +1,6 @@
 package cloud.wafflecommons.pixelbrainreader.data.work
 
+import cloud.wafflecommons.pixelbrainreader.data.device.SecondDeviceWrites
 import cloud.wafflecommons.pixelbrainreader.data.local.dao.FileContentDao
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.FileRepository
@@ -80,7 +81,11 @@ class MeetingRepository @Inject constructor(
             .sortedWith(compareBy<ActionItem> { it.due ?: LocalDate.MAX }.thenBy { it.path })
     }
 
-    suspend fun create(title: String, date: LocalDate, start: LocalTime?, durationMinutes: Int?, participants: String?): String = withContext(Dispatchers.IO) {
+    /** A new meeting note, named for its day and title; a second device writes it too (15.0's SD6), inside its permit. */
+    suspend fun create(title: String, date: LocalDate, start: LocalTime?, durationMinutes: Int?, participants: String?): String =
+        SecondDeviceWrites.permitted { createNow(title, date, start, durationMinutes, participants) }
+
+    private suspend fun createNow(title: String, date: LocalDate, start: LocalTime?, durationMinutes: Int?, participants: String?): String = withContext(Dispatchers.IO) {
         val base = MeetingFormat.path(folder(), date, title)
         var path = base
         var n = 2
@@ -111,7 +116,9 @@ class MeetingRepository @Inject constructor(
     }
 
     /** Ticks [action] in its note (line read from disk) and touches `date_updated`. */
-    suspend fun complete(action: ActionItem) = withContext(Dispatchers.IO) {
+    suspend fun complete(action: ActionItem) = SecondDeviceWrites.permitted { completeNow(action) }
+
+    private suspend fun completeNow(action: ActionItem) = withContext(Dispatchers.IO) {
         writeMutex.withLock {
             val content = fileRepository.readFile(action.path) ?: throw IllegalStateException("The note is no longer there.")
             val toggled = ObjectiveFormat.toggle(content, action.asMilestone()) ?: throw IllegalStateException("The action changed meanwhile; reload.")

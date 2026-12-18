@@ -374,7 +374,8 @@ fun MeetingPrepScreen(onBack: () -> Unit, onOpenNote: (String) -> Unit, viewMode
                 }
 
                 // A meeting with a linked person writes its 1:1 note in their encrypted note (D7).
-                if (!VaultWriteGate.readOnly && person !is MeetingPrepViewModel.PersonState.Linked) {
+                // A second device writes the meeting's note too (15.0's SD6).
+                if (!VaultWriteGate.readOnlyDevice && person !is MeetingPrepViewModel.PersonState.Linked) {
                     Button(onClick = { viewModel.writeMinutes(onOpenNote) }, shapes = ButtonDefaults.shapes()) { Text("Write the meeting note") }
                 }
             }

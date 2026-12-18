@@ -118,7 +118,8 @@ class WorkshopViewModel @Inject constructor(
 
     fun start() {
         val prepared = _prepared.value ?: return
-        if (VaultWriteGate.refuses()) return
+        // A second device runs a workshop beside a meeting it may write (15.0's SD6).
+        if (VaultWriteGate.refusesNote(notePath)) return
         viewModelScope.launch {
             repository.update { current -> current ?: Workshop.start(prepared, System.currentTimeMillis()) }
         }
@@ -137,7 +138,7 @@ class WorkshopViewModel @Inject constructor(
     /** Writes the synthesis, in the app's scope: leaving the screen while Nano writes doesn't lose it. */
     fun finish(withSummary: Boolean) {
         val draft = draft.value?.takeIf { it.notePath == notePath } ?: return
-        if (VaultWriteGate.refuses() || _writing.value) return
+        if (VaultWriteGate.refusesNote(notePath) || _writing.value) return
         _writing.value = true
         _failed.value = false
         appScope.launch {
@@ -173,7 +174,7 @@ fun WorkshopScreen(onBack: () -> Unit, onOpenNote: (String) -> Unit, viewModel: 
     val noAgenda by viewModel.noAgenda.collectAsStateWithLifecycle()
     val writing by viewModel.writing.collectAsStateWithLifecycle()
     val failed by viewModel.failed.collectAsStateWithLifecycle()
-    val readOnly = VaultWriteGate.readOnly
+    val readOnly = !VaultWriteGate.allowsNote(viewModel.notePath)
     val mine = draft?.takeIf { it.notePath == viewModel.notePath }
     var confirmFinish by rememberSaveable { mutableStateOf(false) }
     var confirmDiscard by rememberSaveable { mutableStateOf(false) }

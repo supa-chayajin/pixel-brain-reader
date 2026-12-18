@@ -2,6 +2,7 @@ package cloud.wafflecommons.pixelbrainreader.data.work
 
 import android.util.Log
 import cloud.wafflecommons.pixelbrainreader.data.ai.LocalAiManager
+import cloud.wafflecommons.pixelbrainreader.data.device.SecondDeviceWrites
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.repository.FileRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.UserPreferencesRepository
@@ -72,8 +73,12 @@ class WorkshopRepository @Inject constructor(
      * summary when [withSummary] and the model answers, links it from the meeting note read from
      * disk, and drops the draft. The synthesis note's path.
      */
-    suspend fun finish(draft: Workshop.Draft, today: LocalDate, withSummary: Boolean): String = withContext(Dispatchers.IO) {
-        VaultWriteGate.check()
+    suspend fun finish(draft: Workshop.Draft, today: LocalDate, withSummary: Boolean): String =
+        SecondDeviceWrites.permitted { finishNow(draft, today, withSummary) }
+
+    private suspend fun finishNow(draft: Workshop.Draft, today: LocalDate, withSummary: Boolean): String = withContext(Dispatchers.IO) {
+        // A second device writes it too (15.0's SD6), where it may: beside its meeting.
+        VaultWriteGate.check(Workshop.synthesisPath(draft.notePath))
         val summary = if (withSummary && draft.cards.isNotEmpty()) {
             localAiManager.generateResponse(Workshop.summaryPrompt(draft)).getOrNull()
         } else {

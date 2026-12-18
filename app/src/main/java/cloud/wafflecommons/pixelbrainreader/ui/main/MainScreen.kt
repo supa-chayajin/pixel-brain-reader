@@ -974,7 +974,7 @@ fun MainScreen(
                                             // Hand off this note (C13): a link to it, on its own project when it has one.
                                             // Never a private note: its name would land in a plain file.
                                             onHandOff = uiState.selectedFilePath
-                                                ?.takeIf { it.endsWith(".md") && !it.startsWith("99_Private/") && !VaultWriteGate.readOnly }
+                                                ?.takeIf { it.endsWith(".md") && !it.startsWith("99_Private/") && !VaultWriteGate.readOnlyDevice }
                                                 ?.let { path ->
                                                     {
                                                         val link = "[[" + path.substringAfterLast('/').removeSuffix(".md") + "]] "

@@ -1,5 +1,6 @@
 package cloud.wafflecommons.pixelbrainreader.data.work
 
+import cloud.wafflecommons.pixelbrainreader.data.device.SecondDeviceWrites
 import cloud.wafflecommons.pixelbrainreader.data.local.dao.FileContentDao
 import cloud.wafflecommons.pixelbrainreader.data.repository.FileRepository
 import cloud.wafflecommons.pixelbrainreader.data.sync.VaultPushScheduler
@@ -76,16 +77,21 @@ class BoardRepository @Inject constructor(
     }
 
     /** Writes the board's French synthesis to the inbox; returns its path. */
-    suspend fun exportSynthesis(folder: String): String = withContext(Dispatchers.IO) {
+    suspend fun exportSynthesis(folder: String): String = SecondDeviceWrites.permitted { exportSynthesisNow(folder) }
+
+    private suspend fun exportSynthesisNow(folder: String): String = withContext(Dispatchers.IO) {
         val today = LocalDate.now()
         draftWriter.write(BoardFormat.synthesisPath(folder, today), BoardFormat.synthesis(folder, cards(folder), today))
     }
 
     /**
      * Reads the note from disk (never the mirror, which may lag), applies [change], writes it back.
-     * A desktop mirror is refused: its script would overwrite the move.
+     * A desktop mirror is refused: its script would overwrite the move. A second device moves its cards
+     * too (15.0's SD6), inside its permit.
      */
-    private suspend fun edit(path: String, change: (String, LocalDate) -> String) = withContext(Dispatchers.IO) {
+    private suspend fun edit(path: String, change: (String, LocalDate) -> String) = SecondDeviceWrites.permitted { editNow(path, change) }
+
+    private suspend fun editNow(path: String, change: (String, LocalDate) -> String) = withContext(Dispatchers.IO) {
         writeMutex.withLock {
             val content = fileRepository.readFile(path) ?: throw IllegalStateException("The note is no longer there.")
             if (MirrorNotes.isMirror(content)) throw IllegalStateException("it's generated on the desktop, edit the source there")

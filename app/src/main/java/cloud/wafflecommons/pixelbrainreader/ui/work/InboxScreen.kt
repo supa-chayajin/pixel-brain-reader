@@ -51,6 +51,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import cloud.wafflecommons.pixelbrainreader.data.device.SecondDeviceWrites
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.repository.FileRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.MoveOutcome
@@ -169,7 +170,7 @@ class InboxViewModel @Inject constructor(
 
     /** A swipe to the right (E7): files the note in its first suggested folder, or shows the choices when none stands out. */
     fun fileSuggested(note: WorkNote) {
-        if (VaultWriteGate.refuses()) return
+        if (VaultWriteGate.refusesNote(note.path)) return
         viewModelScope.launch {
             val suggestion = suggestions[note.path] ?: suggestionFor(note).also { suggestions[note.path] = it }
             val folder = suggestion.folders.firstOrNull()
@@ -196,10 +197,11 @@ class InboxViewModel @Inject constructor(
 
     /** Deletes the note (E7); Undo writes it back as it was read just before. */
     fun delete(note: WorkNote) {
-        if (VaultWriteGate.refuses()) return
+        if (VaultWriteGate.refusesNote(note.path)) return
         viewModelScope.launch {
             val content = fileRepository.readFile(note.path) ?: note.content
-            if (fileRepository.deleteFile(note.path).isSuccess) {
+            // A second device deletes and writes back its inbox notes inside its permit (15.0's SD6).
+            if (SecondDeviceWrites.permitted { fileRepository.deleteFile(note.path) }.isSuccess) {
                 pushScheduler.requestPush()
                 load()
                 _messages.send(InboxMessage("Deleted", undo = { restore(note.path, content) }))
@@ -211,7 +213,7 @@ class InboxViewModel @Inject constructor(
 
     private fun restore(path: String, content: String) {
         viewModelScope.launch {
-            fileRepository.saveFileLocally(path, content)
+            SecondDeviceWrites.permitted { fileRepository.saveFileLocally(path, content) }
             pushScheduler.requestPush()
             load()
         }
@@ -255,8 +257,9 @@ fun InboxScreen(onBack: () -> Unit, onOpenNote: (String) -> Unit, viewModel: Inb
     }
 
     FormScaffold(title = "Inbox", icon = Icons.Rounded.Inbox, onBack = onBack, snackbarHostState = snackbarHostState) {
-        // Filing moves the note: a read-only device lists and opens the inbox only (12.15, S2).
-        val readOnly = VaultWriteGate.readOnly
+        // Filing moves the note: a read-only device lists and opens the inbox only (12.15, S2); a second
+        // device files and deletes its notes (15.0's SD6).
+        val readOnly = VaultWriteGate.readOnlyDevice
         if (readOnly) ReadOnlyNotice()
         val list = notes
         when {

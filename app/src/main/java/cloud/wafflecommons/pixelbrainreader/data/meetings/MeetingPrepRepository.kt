@@ -2,6 +2,7 @@ package cloud.wafflecommons.pixelbrainreader.data.meetings
 
 import cloud.wafflecommons.pixelbrainreader.data.ai.VectorSearchEngine
 import cloud.wafflecommons.pixelbrainreader.data.device.ReadOnlyDeviceException
+import cloud.wafflecommons.pixelbrainreader.data.device.SecondDeviceWrites
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.local.dao.DailyDashboardDao
 import cloud.wafflecommons.pixelbrainreader.data.local.entity.TimelineEntryEntity
@@ -108,10 +109,13 @@ class MeetingPrepRepository @Inject constructor(
     /**
      * The meeting's note, the toolkit's own (`MeetingRepository`: its folder setting and format, so
      * it counts in Meetings & requests and its `@moi` actions reach Next actions), with the prep
-     * added; then one line on the meeting's day linking to it. Returns the note's path.
+     * added; then one line on the meeting's day linking to it, on the phone only (a second device writes
+     * the note, inside its permit; the day's board is the phone's, 15.0's SD6). Returns the note's path.
      */
-    suspend fun writeMinutes(prep: MeetingPrepResult): String = withContext(Dispatchers.IO) {
-        if (VaultWriteGate.refuses()) throw ReadOnlyDeviceException()
+    suspend fun writeMinutes(prep: MeetingPrepResult): String = SecondDeviceWrites.permitted { writeMinutesNow(prep) }
+
+    private suspend fun writeMinutesNow(prep: MeetingPrepResult): String = withContext(Dispatchers.IO) {
+        if (VaultWriteGate.refusesNote(null)) throw ReadOnlyDeviceException()
         val date = prep.entry.date
         val path = meetingRepository.create(prep.topic, date, prep.entry.time, durationMinutes = null, participants = null)
         val note = fileRepository.readFile(path)
@@ -120,7 +124,7 @@ class MeetingPrepRepository @Inject constructor(
         // On the meeting's own day, never before the meeting itself.
         val now = LocalDateTime.now()
         val at = now.toLocalTime().withSecond(0).withNano(0).let { if (date == now.toLocalDate() && it.isAfter(prep.entry.time)) it else prep.entry.time }
-        dashboardRepository.addTimelineEntry(date, "📝 Compte rendu → [[$noteTitle]]", at)
+        if (!VaultWriteGate.readOnly) dashboardRepository.addTimelineEntry(date, "📝 Compte rendu → [[$noteTitle]]", at)
         path
     }
 

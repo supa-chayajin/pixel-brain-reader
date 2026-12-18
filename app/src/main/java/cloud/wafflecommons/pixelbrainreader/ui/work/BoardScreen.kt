@@ -217,7 +217,10 @@ fun BoardScreen(folder: String, onBack: (() -> Unit)?, onOpenNote: (String) -> U
     var showArchived by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<BoardCard?>(null) }
     val today = LocalDate.now()
-    val editable = !VaultWriteGate.readOnly
+    // A card is its note: a second device moves it and edits it (15.0's SD6); the limits live in the
+    // phone's boards.json.
+    val editable = !VaultWriteGate.readOnlyDevice
+    val limitsEditable = !VaultWriteGate.readOnly
 
     val config by viewModel.config.collectAsStateWithLifecycle()
     var limitFor by remember { mutableStateOf<StatusColumn?>(null) }
@@ -264,7 +267,7 @@ fun BoardScreen(folder: String, onBack: (() -> Unit)?, onOpenNote: (String) -> U
                             modifier = Modifier.width(280.dp).fillMaxHeight().padding(bottom = NavBarClearance),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
                         ) {
-                            ColumnHeader(column, config, folder, editable, onSetLimit = { limitFor = it })
+                            ColumnHeader(column, config, folder, limitsEditable, onSetLimit = { limitFor = it })
                             CardList(column.cards, today, editable, onClick = { selected = it }, onMove = onMove, modifier = Modifier.weight(1f))
                         }
                     }
@@ -283,7 +286,7 @@ fun BoardScreen(folder: String, onBack: (() -> Unit)?, onOpenNote: (String) -> U
                             )
                         }
                     }
-                    columns.getOrNull(current)?.let { column -> ColumnHeader(column, config, folder, editable, onSetLimit = { limitFor = it }) }
+                    columns.getOrNull(current)?.let { column -> ColumnHeader(column, config, folder, limitsEditable, onSetLimit = { limitFor = it }) }
                     CardList(columns.getOrNull(current)?.cards.orEmpty(), today, editable, onClick = { selected = it }, onMove = onMove, modifier = Modifier.weight(1f))
                 }
             }

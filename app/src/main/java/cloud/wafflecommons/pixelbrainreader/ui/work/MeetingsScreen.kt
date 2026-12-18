@@ -144,8 +144,10 @@ fun MeetingsScreen(
     LaunchedEffect(Unit) { viewModel.messages.collect { snackbarHostState.showSnackbar(it) } }
     var creating by remember { mutableStateOf(false) }
     var editingFolder by remember { mutableStateOf(false) }
-    // Meeting notes, logged decisions and the folder setting are vault writes (12.15, S2).
-    val editable = !VaultWriteGate.readOnly
+    // Meeting notes, logged decisions and the folder setting are vault writes (12.15, S2). A second
+    // device writes the notes (15.0's SD6); the mission log and the folder setting stay the phone's.
+    val editable = !VaultWriteGate.readOnlyDevice
+    val phoneEditable = !VaultWriteGate.readOnly
 
     FormScaffold(
         title = "Meetings",
@@ -186,7 +188,7 @@ fun MeetingsScreen(
                 ).joinToString(" · "),
                 modifier = Modifier.clickable { onOpenNote(meeting.note.path) }
             ) {
-                if (meeting.decisions.isNotEmpty() && editable) {
+                if (meeting.decisions.isNotEmpty() && phoneEditable) {
                     TextButton(onClick = { viewModel.logDecisions(meeting) }, shapes = ButtonDefaults.shapes()) { Text("Log the decisions") }
                 }
                 // A meeting with an agenda can run as a workshop (W2, 12.21).
@@ -195,7 +197,7 @@ fun MeetingsScreen(
                 }
             }
         }
-        TextButton(onClick = { editingFolder = true }, shapes = ButtonDefaults.shapes(), enabled = editable) { Text("New meetings go to ${s.folder}") }
+        TextButton(onClick = { editingFolder = true }, shapes = ButtonDefaults.shapes(), enabled = phoneEditable) { Text("New meetings go to ${s.folder}") }
     }
 
     if (creating) {
@@ -298,8 +300,9 @@ fun NextActionsScreen(onBack: () -> Unit, onOpenNote: (String) -> Unit, viewMode
     LaunchedEffect(Unit) { viewModel.messages.collect { snackbarHostState.showSnackbar(it) } }
     val today = LocalDate.now()
     FormScaffold(title = "Next actions", icon = Icons.Rounded.Checklist, onBack = onBack, snackbarHostState = snackbarHostState) {
-        // Ticking an action rewrites its note's line: not from a read-only device (12.15, S2).
-        val editable = !VaultWriteGate.readOnly
+        // Ticking an action rewrites its note's line: not from a read-only device (12.15, S2); a second
+        // device ticks it in the note (15.0's SD6).
+        val editable = !VaultWriteGate.readOnlyDevice
         if (!editable) ReadOnlyNotice()
         val actions = state?.actions
         when {
