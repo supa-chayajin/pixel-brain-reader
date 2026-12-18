@@ -43,12 +43,14 @@ import java.time.format.DateTimeFormatter
 /**
  * The single Daily input: type one line (or tap the mic), see where it will go, tap the chip to
  * send it somewhere else, then send. The text lives in local state (never a combined StateFlow).
+ * [onInbox]: on a second device (15.0's SD6) every line goes to the inbox as it was typed, no chip.
  */
 @Composable
 fun QuickAddBar(
     onCapture: (CaptureGuess) -> Unit,
     onVoice: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onInbox: ((String) -> Unit)? = null
 ) {
     var text by rememberSaveable { mutableStateOf("") }
     // The user's correction of the guess, cleared whenever the text is cleared.
@@ -57,8 +59,13 @@ fun QuickAddBar(
     val target = override?.let { CaptureRouter.retarget(guess, it) } ?: guess
 
     fun send() {
-        if (target.text.isBlank()) return
-        onCapture(target)
+        if (onInbox != null) {
+            if (text.isBlank()) return
+            onInbox(text.trim())
+        } else {
+            if (target.text.isBlank()) return
+            onCapture(target)
+        }
         text = ""
         override = null
     }
@@ -73,7 +80,7 @@ fun QuickAddBar(
                 text = new
             },
             modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("Add a task, moment, idea, thanks…") },
+            placeholder = { Text(if (onInbox != null) "Add a note to your inbox…" else "Add a task, moment, idea, thanks…") },
             singleLine = true,
             shape = RoundedCornerShape(28.dp),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
@@ -94,7 +101,7 @@ fun QuickAddBar(
                 }
             }
         )
-        AnimatedVisibility(visible = text.isNotBlank()) {
+        AnimatedVisibility(visible = onInbox == null && text.isNotBlank()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AssistChip(
                     onClick = { override = target.kind.next() },

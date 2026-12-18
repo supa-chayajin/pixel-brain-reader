@@ -503,8 +503,9 @@ class DailyNoteViewModel @Inject constructor(
      * off at its first line the next time the daily note was parsed.
      */
     fun compileAndSaveVoiceNote(transcript: String) {
-        if (VaultWriteGate.refuses()) return // a read-only device changes nothing
+        if (VaultWriteGate.refusesNote(null)) return // a read-only device changes nothing
         if (transcript.isBlank()) return
+        if (VaultWriteGate.secondDevice) return saveVoiceNoteToInbox(transcript)
         val date = _selectedDate.value
         viewModelScope.launch {
             try {
@@ -529,6 +530,43 @@ class DailyNoteViewModel @Inject constructor(
             } catch (e: Exception) {
                 Log.e("DailyNoteViewModel", "Failed to save the voice note", e)
                 _userMessage.value = "Couldn't save the voice note"
+            }
+        }
+    }
+
+    /**
+     * The Add box on a second device (15.0's SD6): today's board is the phone's, so each line becomes
+     * a note of its own in the inbox, as a capture from the tile does. In the app's scope: leaving the
+     * screen never stops a capture half written.
+     */
+    fun captureToInbox(text: String) {
+        if (VaultWriteGate.refusesNote(null)) return
+        val line = text.trim()
+        if (line.isEmpty()) return
+        appScope.launch {
+            _userMessage.value = try {
+                captureRepository.saveQuickNote(java.time.LocalDateTime.now(), line, "daily")
+                "Saved to your inbox"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("DailyNoteViewModel", "Failed to save to the inbox: ${e.javaClass.simpleName}")
+                "Couldn't save to your inbox"
+            }
+        }
+    }
+
+    /** A second device's voice note (15.0's SD6): all of it, its to-dos too, goes to the inbox, the timeline untouched. */
+    private fun saveVoiceNoteToInbox(transcript: String) {
+        appScope.launch {
+            _userMessage.value = try {
+                captureRepository.saveVoiceNote(java.time.LocalDateTime.now(), voiceCompiler.compile(transcript), tasksOnBoard = false)
+                "Voice note saved to your inbox"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("DailyNoteViewModel", "Failed to save the voice note: ${e.javaClass.simpleName}")
+                "Couldn't save the voice note"
             }
         }
     }

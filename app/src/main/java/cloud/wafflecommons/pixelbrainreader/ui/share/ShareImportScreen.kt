@@ -175,6 +175,8 @@ class ShareImportViewModel @Inject constructor(
         viewModelScope.launch {
             _folders.value = vaultDiscoveryRepository.getAllFolderPaths()
                 .filter { path -> !path.startsWith(".") && !path.startsWith("99_") && !path.startsWith("10_Journal") && path.count { it == '/' } <= 2 }
+                // A second device (15.0's SD6) is offered the folders it may write.
+                .filter { VaultWriteGate.allowsNoteIn(it) }
                 .sorted()
         }
     }

@@ -168,6 +168,9 @@ object VaultWriteGate {
      */
     fun allowsNote(path: String?): Boolean = !readOnly || (secondDevice && (path == null || places.offers(path)))
 
+    /** [allowsNote] for a new note in [folder] (the vault's root when blank), for the folders a screen offers. */
+    fun allowsNoteIn(folder: String): Boolean = allowsNote(folder.trim('/').let { if (it.isEmpty()) NEW_NOTE else "$it/$NEW_NOTE" })
+
     /** [allowsNote] for a user action: true when refused, and then the screens say so. */
     fun refusesNote(path: String?): Boolean {
         val refused = !allowsNote(path)
@@ -180,4 +183,7 @@ object VaultWriteGate {
         generateSequence(throwable) { it.cause }.take(MAX_CAUSES).any { it is ReadOnlyDeviceException }
 
     private const val MAX_CAUSES = 16
+
+    /** A name none of the phone's places takes: only its folder decides ([allowsNoteIn]). */
+    private const val NEW_NOTE = "New note.md"
 }

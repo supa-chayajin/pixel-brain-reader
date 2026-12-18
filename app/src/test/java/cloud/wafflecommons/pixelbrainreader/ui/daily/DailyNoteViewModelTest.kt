@@ -1,12 +1,18 @@
 package cloud.wafflecommons.pixelbrainreader.ui.daily
 
+import cloud.wafflecommons.pixelbrainreader.data.ai.CompiledVoiceResult
+import cloud.wafflecommons.pixelbrainreader.data.ai.VoiceCompiler
+import cloud.wafflecommons.pixelbrainreader.data.device.DeviceKind
+import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.local.entity.DailyDashboardEntity
 import cloud.wafflecommons.pixelbrainreader.data.local.entity.TimelineEntryEntity
+import cloud.wafflecommons.pixelbrainreader.data.repository.CaptureRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.DailyDashboardRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.DailyNoteRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.HealthMetricsRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.MoodRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.ScratchRepository
+import cloud.wafflecommons.pixelbrainreader.data.repository.TaskRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.WeatherData
 import cloud.wafflecommons.pixelbrainreader.data.repository.WeatherRepository
 import cloud.wafflecommons.pixelbrainreader.data.sync.SyncOrchestrator
@@ -89,7 +95,54 @@ class DailyNoteViewModelTest {
 
     @After
     fun tearDown() {
+        VaultWriteGate.follow(DeviceKind.PHONE)
         Dispatchers.resetMain()
+    }
+
+    @Test
+    fun `on a second device the Add box files the line into the inbox and leaves the board alone`() = runTest(testDispatcher) {
+        VaultWriteGate.follow(DeviceKind.SECOND)
+        val captures = mockk<CaptureRepository> { coEvery { saveQuickNote(any(), any(), any()) } returns "00_Inbox/Capture 2026-09-10 0930.md" }
+        val tasks = mockk<TaskRepository>(relaxed = true)
+        val viewModel = createViewModel(captureRepository = captures, taskRepository = tasks)
+
+        viewModel.captureToInbox("  rappeler le garage  ")
+        runCurrent()
+
+        coVerify(exactly = 1) { captures.saveQuickNote(any(), "rappeler le garage", "daily") }
+        coVerify(exactly = 0) { tasks.addTask(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { dashboardRepository.addTimelineEntry(any(), any(), any()) }
+    }
+
+    @Test
+    fun `on a second device a voice note goes whole to the inbox with its to-dos`() = runTest(testDispatcher) {
+        VaultWriteGate.follow(DeviceKind.SECOND)
+        val compiled = CompiledVoiceResult("acheter du pain", "", listOf("Acheter du pain"))
+        val voice = mockk<VoiceCompiler> { coEvery { compile("acheter du pain") } returns compiled }
+        val captures = mockk<CaptureRepository> { coEvery { saveVoiceNote(any(), any(), any()) } returns "00_Inbox/Voice note 2026-09-10 0930.md" }
+        val tasks = mockk<TaskRepository>(relaxed = true)
+        val viewModel = createViewModel(captureRepository = captures, taskRepository = tasks, voiceCompiler = voice)
+
+        viewModel.compileAndSaveVoiceNote("acheter du pain")
+        runCurrent()
+
+        coVerify(exactly = 1) { captures.saveVoiceNote(any(), compiled, false) }
+        coVerify(exactly = 0) { tasks.addTask(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { dashboardRepository.addTimelineEntry(any(), any(), any()) }
+    }
+
+    @Test
+    fun `a read-only device files nothing from the Add box`() = runTest(testDispatcher) {
+        VaultWriteGate.follow(DeviceKind.READ_ONLY)
+        val captures = mockk<CaptureRepository>(relaxed = true)
+        val viewModel = createViewModel(captureRepository = captures)
+
+        viewModel.captureToInbox("rappeler le garage")
+        viewModel.compileAndSaveVoiceNote("acheter du pain")
+        runCurrent()
+
+        coVerify(exactly = 0) { captures.saveQuickNote(any(), any(), any()) }
+        coVerify(exactly = 0) { captures.saveVoiceNote(any(), any(), any()) }
     }
 
     @Test
@@ -253,7 +306,11 @@ class DailyNoteViewModelTest {
     private fun dashboardFlow(date: LocalDate): MutableStateFlow<DailyDashboardEntity?> =
         dashboards.getOrPut(date) { MutableStateFlow(null) }
 
-    private fun createViewModel(): DailyNoteViewModel {
+    private fun createViewModel(
+        captureRepository: CaptureRepository = mockk(relaxed = true),
+        taskRepository: TaskRepository = mockk(relaxed = true),
+        voiceCompiler: VoiceCompiler = mockk(relaxed = true)
+    ): DailyNoteViewModel {
         val moodRepository = mockk<MoodRepository>(relaxed = true)
         every { moodRepository.getDailyMood(any()) } returns flowOf(null)
         every { moodRepository.getMoodsBetween(any(), any()) } returns flowOf(emptyList())
@@ -280,12 +337,12 @@ class DailyNoteViewModelTest {
             dashboardRepository = dashboardRepository,
             scratchRepository = scratchRepository,
             dailyNoteRepository = dailyNoteRepository,
-            taskRepository = mockk(relaxed = true),
+            taskRepository = taskRepository,
             syncOrchestrator = syncOrchestrator,
             healthMetricsRepository = healthMetricsRepository,
             memoryEchoRepository = mockk(relaxed = true),
-            voiceCompiler = mockk(relaxed = true),
-            captureRepository = mockk(relaxed = true),
+            voiceCompiler = voiceCompiler,
+            captureRepository = captureRepository,
             gamificationPreferences = mockk {
                 every { moodEmojiSetFlow } returns flowOf(cloud.wafflecommons.pixelbrainreader.data.mood.MoodEmojiSets.DEFAULT)
             },

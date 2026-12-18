@@ -2,8 +2,10 @@ package cloud.wafflecommons.pixelbrainreader.data.repository
 
 import android.content.Context
 import cloud.wafflecommons.pixelbrainreader.data.ai.CompiledVoiceResult
+import cloud.wafflecommons.pixelbrainreader.data.device.SecondDeviceWrites
 import cloud.wafflecommons.pixelbrainreader.data.sync.VaultPushScheduler
 import cloud.wafflecommons.pixelbrainreader.data.utils.SafeFileProvider
+import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
@@ -64,5 +66,42 @@ class CaptureRepositoryTest {
         // A second checkbox would be a second place to tick the task (and earn XP twice).
         assertFalse(md.contains("- [ ]"))
         assertTrue(md.contains("> acheter du pain\n> et penser au projet\n"))
+    }
+
+    @Test
+    fun `a second device's voice note keeps its to-dos open in the note`() {
+        val md = CaptureRepository.renderVoiceNote(capturedAt, compiled, tasksOnBoard = false)
+
+        // The board is the phone's: the note is the to-dos' one place.
+        assertTrue(md.contains("## To do\n\n- [ ] Acheter du pain\n"))
+        assertFalse(md.contains("Added to the day's tasks"))
+        assertTrue(md.contains("- Penser au projet"))
+        assertTrue(md.contains("> acheter du pain\n> et penser au projet\n"))
+    }
+
+    @Test
+    fun `every capture writes inside a second device's permit`() = runBlocking {
+        val filesDir = temp.newFolder("filesDir")
+        File(filesDir, "vault/.git").mkdirs()
+        val context = mockk<Context> { every { this@mockk.filesDir } returns filesDir }
+        val permitted = mutableListOf<Boolean>()
+        val noteRepository = mockk<NoteRepository> {
+            coEvery { saveNote(any(), any()) } answers { permitted += SecondDeviceWrites.active }
+        }
+        val assets = mockk<AssetRepository> {
+            coEvery { saveDropped(any(), any(), any(), any()) } answers {
+                permitted += SecondDeviceWrites.active
+                "00_Inbox/attachments/photo.jpg"
+            }
+        }
+        val repository = CaptureRepository(noteRepository, SafeFileProvider(context), mockk(relaxed = true), assets)
+
+        repository.saveQuickNote(capturedAt, "une idée", "daily")
+        repository.savePhotoNote(capturedAt, "", byteArrayOf(1), "share")
+        repository.saveVoiceNote(capturedAt, compiled, tasksOnBoard = false)
+
+        // The quick note; the photo, then its note; the voice note. The permit ends with each.
+        assertEquals(listOf(true, true, true, true), permitted)
+        assertFalse(SecondDeviceWrites.active)
     }
 }

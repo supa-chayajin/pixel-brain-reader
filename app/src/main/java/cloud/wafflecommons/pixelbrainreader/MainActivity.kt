@@ -357,7 +357,8 @@ class MainActivity : FragmentActivity() {
         pendingSharedImage = uri
         sharedImageGames = null
         lifecycleScope.launch {
-            val games = sharedImageGamesOrNull()
+            // A second device's image is a photo note: the games are the phone's (15.0's SD6).
+            val games = if (VaultWriteGate.readOnly) null else sharedImageGamesOrNull()
             // Another share replaced this one meanwhile, or the choice was already made.
             if (pendingSharedImage != uri) return@launch
             if (games == null) {
@@ -437,8 +438,9 @@ class MainActivity : FragmentActivity() {
 
         // Shared from another app: a page (its link), a highlight with its link, or text.
         if (intent.action == Intent.ACTION_SEND) {
-            // A read-only device saves nothing: back to the app that shared, with the notice.
-            if (VaultWriteGate.refuses()) {
+            // A read-only device saves nothing: back to the app that shared, with the notice. A second
+            // device keeps a share in its inbox (15.0's SD6).
+            if (VaultWriteGate.refusesNote(null)) {
                 finish()
                 return
             }
@@ -488,7 +490,7 @@ class MainActivity : FragmentActivity() {
                     if (route != null) pendingDestination = route
                     if (route != null && WidgetNav.syncsOnOpen(screen, intent.component?.className)) pendingSync = true
                 }
-                WidgetNav.HOST_CAPTURE -> if (!VaultWriteGate.refuses()) pendingCapture = true
+                WidgetNav.HOST_CAPTURE -> if (!VaultWriteGate.refusesNote(null)) pendingCapture = true
                 "import" -> if (!VaultWriteGate.refuses()) {
                     val url = try { intent.data?.getQueryParameter("url") } catch (e: Exception) { null }
                     if (url != null && isSafeImportUrl(url)) pendingImportUrl = url

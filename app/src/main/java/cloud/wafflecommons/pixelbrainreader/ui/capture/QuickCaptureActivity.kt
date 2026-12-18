@@ -103,7 +103,8 @@ class QuickCaptureActivity : ComponentActivity() {
         setContent {
             PixelBrainReaderTheme {
                 QuickCaptureScreen(
-                    readOnly = VaultWriteGate.readOnly,
+                    // A second device keeps its captures in its inbox (15.0's SD6).
+                    readOnly = VaultWriteGate.readOnlyDevice,
                     isLocked = { keyguard?.isKeyguardLocked ?: true },
                     reader = photoReader,
                     onSave = { text, photo ->

@@ -1,5 +1,6 @@
 package cloud.wafflecommons.pixelbrainreader.data.web
 
+import cloud.wafflecommons.pixelbrainreader.data.device.SecondDeviceWrites
 import cloud.wafflecommons.pixelbrainreader.data.vault.VaultSchema
 import cloud.wafflecommons.pixelbrainreader.data.work.DraftWriter
 import cloud.wafflecommons.pixelbrainreader.di.ApplicationScope
@@ -179,7 +180,8 @@ class ShareImportRepository @Inject constructor(
             is ShareImport.Text -> WebClipNote.text(cleanTitle, target, editedMarkdown ?: current.markdown, today)
             is ShareImport.Loading -> throw IllegalStateException("The page is still loading")
         }
-        val path = draftWriter.write("$target/${WebClipNote.fileName(cleanTitle)}.md", content)
+        // A second device keeps its shares (15.0's SD6) where it may write: the write checks the folder.
+        val path = SecondDeviceWrites.permitted { draftWriter.write("$target/${WebClipNote.fileName(cleanTitle)}.md", content) }
         if (_state.value === current) {
             lastShare = null
             lastPassage = null

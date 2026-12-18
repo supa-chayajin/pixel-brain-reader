@@ -1,6 +1,7 @@
 package cloud.wafflecommons.pixelbrainreader.data.repository
 
 import cloud.wafflecommons.pixelbrainreader.data.ai.CompiledVoiceResult
+import cloud.wafflecommons.pixelbrainreader.data.device.SecondDeviceWrites
 import cloud.wafflecommons.pixelbrainreader.data.sync.VaultPushScheduler
 import cloud.wafflecommons.pixelbrainreader.data.utils.SafeFileProvider
 import cloud.wafflecommons.pixelbrainreader.data.vault.VaultSchema
@@ -15,7 +16,8 @@ import javax.inject.Singleton
  * Quick captures land in the vault's `00_Inbox/` as ordinary markdown notes: they sync, get
  * indexed for search and RAG, and can be filed later (from the app or Obsidian). The daily note
  * only gets a one-line timeline entry linking to the capture — a multi-line body can't live in
- * the timeline (see MarkdownBurner.singleLine).
+ * the timeline (see MarkdownBurner.singleLine). A second device (15.0's SD6) captures too: each
+ * capture writes inside its permit, the inbox and the attachments being places it may write.
  */
 @Singleton
 class CaptureRepository @Inject constructor(
@@ -25,13 +27,18 @@ class CaptureRepository @Inject constructor(
     private val assetRepository: AssetRepository
 ) {
 
-    /** Writes a dictated note to the inbox and returns its vault-relative path. */
-    suspend fun saveVoiceNote(capturedAt: LocalDateTime, compiled: CompiledVoiceResult): String =
-        withContext(Dispatchers.IO) {
-            val path = uniquePath("Voice note ${capturedAt.format(NAME_TIME)}")
-            noteRepository.saveNote(path, renderVoiceNote(capturedAt, compiled))
-            pushScheduler.requestPush()
-            path
+    /**
+     * Writes a dictated note to the inbox and returns its vault-relative path. [tasksOnBoard]: its
+     * to-dos went to the day's tasks; a second device's stay in the note, open (the board is the phone's).
+     */
+    suspend fun saveVoiceNote(capturedAt: LocalDateTime, compiled: CompiledVoiceResult, tasksOnBoard: Boolean = true): String =
+        SecondDeviceWrites.permitted {
+            withContext(Dispatchers.IO) {
+                val path = uniquePath("Voice note ${capturedAt.format(NAME_TIME)}")
+                noteRepository.saveNote(path, renderVoiceNote(capturedAt, compiled, tasksOnBoard))
+                pushScheduler.requestPush()
+                path
+            }
         }
 
     /**
@@ -39,12 +46,14 @@ class CaptureRepository @Inject constructor(
      * ([source]: `tile` or `notes`); its vault-relative path.
      */
     suspend fun saveQuickNote(capturedAt: LocalDateTime, text: String, source: String): String =
-        withContext(Dispatchers.IO) {
-            requireVault()
-            val path = uniquePath("Capture ${capturedAt.format(NAME_TIME)}")
-            noteRepository.saveNote(path, renderQuickNote(capturedAt, text, source))
-            pushScheduler.requestPush()
-            path
+        SecondDeviceWrites.permitted {
+            withContext(Dispatchers.IO) {
+                requireVault()
+                val path = uniquePath("Capture ${capturedAt.format(NAME_TIME)}")
+                noteRepository.saveNote(path, renderQuickNote(capturedAt, text, source))
+                pushScheduler.requestPush()
+                path
+            }
         }
 
     /**
@@ -52,15 +61,17 @@ class CaptureRepository @Inject constructor(
      * inbox note that shows it first, then [text] (what was typed and what the photo said).
      */
     suspend fun savePhotoNote(capturedAt: LocalDateTime, text: String, jpeg: ByteArray, source: String): String =
-        withContext(Dispatchers.IO) {
-            requireVault()
-            val path = uniquePath("Capture ${capturedAt.format(NAME_TIME)}")
-            val image = assetRepository.saveDropped(path, "image/jpeg", null) { jpeg.inputStream() }
-                ?: throw java.io.IOException("The photo couldn't be kept")
-            val body = cloud.wafflecommons.pixelbrainreader.data.capture.PhotoCapture.body(image.substringAfterLast('/'), text)
-            noteRepository.saveNote(path, renderQuickNote(capturedAt, body, source, PHOTO_TAGS))
-            pushScheduler.requestPush()
-            path
+        SecondDeviceWrites.permitted {
+            withContext(Dispatchers.IO) {
+                requireVault()
+                val path = uniquePath("Capture ${capturedAt.format(NAME_TIME)}")
+                val image = assetRepository.saveDropped(path, "image/jpeg", null) { jpeg.inputStream() }
+                    ?: throw java.io.IOException("The photo couldn't be kept")
+                val body = cloud.wafflecommons.pixelbrainreader.data.capture.PhotoCapture.body(image.substringAfterLast('/'), text)
+                noteRepository.saveNote(path, renderQuickNote(capturedAt, body, source, PHOTO_TAGS))
+                pushScheduler.requestPush()
+                path
+            }
         }
 
     /**
@@ -111,7 +122,7 @@ class CaptureRepository @Inject constructor(
             append(text.trim()).append('\n')
         }
 
-        internal fun renderVoiceNote(capturedAt: LocalDateTime, compiled: CompiledVoiceResult): String = buildString {
+        internal fun renderVoiceNote(capturedAt: LocalDateTime, compiled: CompiledVoiceResult, tasksOnBoard: Boolean = true): String = buildString {
             val title = "Voice note ${capturedAt.format(HEADING_TIME)}"
             append(
                 VaultSchema.frontmatter(
@@ -130,11 +141,16 @@ class CaptureRepository @Inject constructor(
             if (compiled.structuredMarkdown.isNotBlank()) {
                 append(compiled.structuredMarkdown.trim()).append("\n\n")
             }
-            if (compiled.detectedTasks.isNotEmpty()) {
+            if (compiled.detectedTasks.isNotEmpty() && tasksOnBoard) {
                 // Plain bullets, not checkboxes: the tasks live on the daily board, and a second
                 // checkbox here would be a second place to tick them (and earn XP twice).
                 append("## Added to the day's tasks\n\n")
                 compiled.detectedTasks.forEach { append("- ").append(it).append('\n') }
+                append('\n')
+            } else if (compiled.detectedTasks.isNotEmpty()) {
+                // A second device's (15.0's SD6): the board is the phone's, so the note is their one place.
+                append("## To do\n\n")
+                compiled.detectedTasks.forEach { append("- [ ] ").append(it).append('\n') }
                 append('\n')
             }
             append("## Transcript\n\n")

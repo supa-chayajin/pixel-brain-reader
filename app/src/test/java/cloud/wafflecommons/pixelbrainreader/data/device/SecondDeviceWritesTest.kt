@@ -171,6 +171,21 @@ class SecondDeviceWritesTest {
     }
 
     @Test
+    fun `a screen offers a second device only the folders where it may write a note`() {
+        VaultWriteGate.places = inboxOnly
+        assertTrue("the phone writes anywhere", VaultWriteGate.allowsNoteIn("30_Areas"))
+
+        VaultWriteGate.follow(DeviceKind.SECOND)
+        assertTrue(VaultWriteGate.allowsNoteIn("00_Inbox"))
+        assertTrue(VaultWriteGate.allowsNoteIn("/00_Inbox/"))
+        assertFalse(VaultWriteGate.allowsNoteIn("30_Areas"))
+        assertFalse("the vault's root", VaultWriteGate.allowsNoteIn(""))
+
+        VaultWriteGate.follow(DeviceKind.READ_ONLY)
+        assertFalse(VaultWriteGate.allowsNoteIn("00_Inbox"))
+    }
+
+    @Test
     fun `a screen's offer reads the mission log's folder as the last write read it`() {
         val files = temp.newFolder("files")
         File(files, "vault/${MissionLogRepository.SETTINGS_PATH}").apply { parentFile?.mkdirs() }

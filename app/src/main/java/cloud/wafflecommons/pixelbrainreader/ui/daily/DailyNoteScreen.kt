@@ -282,7 +282,7 @@ fun DailyNoteScreen(
                 title = "Cortex",
                 icon = Icons.Rounded.AutoAwesome,
                 subtitle = state.date.format(DateTimeFormatter.ofPattern("MMM dd, yyyy")) +
-                    if (VaultWriteGate.readOnly) " · Read-only" else "",
+                    if (VaultWriteGate.readOnlyDevice) " · Read-only" else "",
                 navigationIcon = {
                     // A read-only device burns nothing.
                     if (!VaultWriteGate.readOnly) FilledTonalIconButton(
@@ -445,16 +445,18 @@ fun DailyNoteScreen(
                     // chips share its line, leaving more of the height to the day. (The input keeps its
                     // place in this item either way, so a line half typed survives a rotation.)
                     // A read-only device files nothing: no Add box (on a wide window the line keeps the chips).
-                    if (twoColumns || !VaultWriteGate.readOnly) item(key = "quick-add", span = StaggeredGridItemSpan.FullLine) {
+                    // A second device files each line into its inbox (15.0's SD6).
+                    if (twoColumns || !VaultWriteGate.readOnlyDevice) item(key = "quick-add", span = StaggeredGridItemSpan.FullLine) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (twoColumns) {
                                 modeChips()
                                 Spacer(Modifier.width(16.dp))
                             }
-                            if (!VaultWriteGate.readOnly) QuickAddBar(
+                            if (!VaultWriteGate.readOnlyDevice) QuickAddBar(
                                 onCapture = viewModel::capture,
                                 onVoice = { dictation.start() },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f),
+                                onInbox = if (VaultWriteGate.secondDevice) viewModel::captureToInbox else null
                             )
                         }
                     }
