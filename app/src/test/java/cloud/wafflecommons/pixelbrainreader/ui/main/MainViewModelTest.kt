@@ -128,15 +128,29 @@ class MainViewModelTest {
 
         viewModel.renameFile("sunset.png", GithubFileDto("photo.png", "assets/photo.png", "file", null))
         coVerify(timeout = 5_000) { noteMoves.relocate("assets/photo.png", "assets/sunset.png", any()) }
-        viewModel.moveUndoShown()
+        val first = withTimeout(5_000) { viewModel.moveUndo.first { it != null } }!!
         viewModel.renameFile("Roadmap", GithubFileDto("Plan.md", "00_Inbox/Plan.md", "file", null))
         coVerify(timeout = 5_000) { noteMoves.relocate("00_Inbox/Plan.md", "00_Inbox/Roadmap.md", any()) }
-        assertEquals("Renamed · links updated in 2 notes", withTimeout(5_000) { viewModel.moveUndo.first { it != null } })
+        val offer = withTimeout(5_000) { viewModel.moveUndo.first { it != null && it.id != first.id } }!!
+        assertEquals("Renamed · links updated in 2 notes", offer.message)
 
-        viewModel.undoMove()
+        // The first rename's snackbar answers late: the second move's offer stays.
+        viewModel.moveUndoShown(first.id)
+        viewModel.undoMove(first.id)
+        assertEquals(offer, viewModel.moveUndo.value)
+
+        viewModel.undoMove(offer.id)
 
         coVerify(timeout = 5_000) { noteMoves.undo(record) }
         assertEquals(null, viewModel.moveUndo.value)
+    }
+
+    @Test
+    fun `a rename never takes a slash or a dot name, which would move the note`() = runTest {
+        for (name in listOf("../99_Private/Plan", "Sub/Plan", "..", ".", " ")) {
+            viewModel.renameFile(name, GithubFileDto("Plan.md", "00_Inbox/Plan.md", "file", null))
+        }
+        coVerify(exactly = 0) { noteMoves.relocate(any(), any(), any()) }
     }
 
     @Test

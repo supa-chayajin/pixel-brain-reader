@@ -31,7 +31,12 @@ The int8 encoder waits, without a date.
   snackbar says how many notes changed and offers Undo, which moves it back and puts the links back
   (a note edited since keeps its edit). A link that still finds the note stays as written; a bare
   `[[Name]]` follows a rename only when no other note had the old name. Private notes, today's note,
-  the desktop's mirrors, worklogs and Claude's memory don't move, and a name already taken is refused.
+  the desktop's mirrors, worklogs and Claude's memory don't move, and a name already taken is refused,
+  as is a typed path that would climb out of a folder ("../"); a rename takes a name, never a slash. A
+  move that fails before any other note was written is put back as it was; one that fails later keeps
+  what it wrote, and Undo still puts it back. The Undo lasts while its snackbar shows: back on the
+  file list later, a move's Undo no longer comes up, and an Undo after midnight puts the links back in
+  the day's note without rebuilding it.
 - **Links to a moved note still open it** (15.0's MV, the owner's R32 and R36): a link naming a path
   that's gone, written before the note moved or by a desktop, opens the note where git's history says
   it went, else the only note of that name; a Chat answer's sources saved before a move open the note

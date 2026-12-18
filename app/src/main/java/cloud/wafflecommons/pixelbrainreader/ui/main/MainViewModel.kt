@@ -1,5 +1,6 @@
 package cloud.wafflecommons.pixelbrainreader.ui.main
 
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -826,6 +827,11 @@ class MainViewModel @Inject constructor(
     fun renameFile(newName: String, targetFile: GithubFileDto? = null) {
         if (VaultWriteGate.refuses()) return
         val path = targetFile?.path ?: _selectedFilePath.value ?: return
+        // A rename stays in its folder: a slash or a dot name would move it somewhere else (Move does that).
+        if (newName.isBlank() || newName == "." || newName == ".." || newName.contains('/') || newName.contains('\\')) {
+            _error.value = "Rename failed: a name can't be empty, hold a slash, or be \".\" or \"..\""
+            return
+        }
         val isDirectory = uiState.value.files.find { it.path == path }?.type == "dir"
         val parentPath = if (path.contains("/")) path.substringBeforeLast("/") else ""
         // A note keeps its .md; any other file is named in full (a picture renamed got ".png.md").
@@ -861,10 +867,11 @@ class MainViewModel @Inject constructor(
 
     /** The last move, while its snackbar can still undo it (15.0's MV, the owner's R30). */
     private var lastMove: MoveRecord? = null
+    private var moveOffers = 0L
 
-    private val _moveUndo = MutableStateFlow<String?>(null)
-    /** Non-null while the last move can be undone: the snackbar message offering "Undo". */
-    val moveUndo: StateFlow<String?> = _moveUndo.asStateFlow()
+    private val _moveUndo = MutableStateFlow<MoveUndoOffer?>(null)
+    /** Non-null while the last move can be undone: the snackbar's offer of "Undo" ([MoveUndoWindow]). */
+    val moveUndo: StateFlow<MoveUndoOffer?> = _moveUndo.asStateFlow()
 
     /**
      * A rename or a move through [NoteMoves]: the links to it are rewritten and one commit records it all;
@@ -898,14 +905,19 @@ class MainViewModel @Inject constructor(
         followRelocation(record.from, record.to)
         onVaultContentChanged()
         lastMove = record
-        _moveUndo.value = message
+        _moveUndo.value = MoveUndoOffer(++moveOffers, message, SystemClock.elapsedRealtime())
     }
 
-    /** Moves the last move back, and the links it rewrote. */
-    fun undoMove() {
-        val record = lastMove ?: return
+    /**
+     * Moves the last move back, and the links it rewrote, when [offerId] is still the last move's offer and
+     * its window is open; an older snackbar's answer, or one long after, does nothing.
+     */
+    fun undoMove(offerId: Long) {
+        val offer = _moveUndo.value?.takeIf { it.id == offerId } ?: return
+        val record = lastMove
         lastMove = null
         _moveUndo.value = null
+        if (record == null || !MoveUndoWindow.canAct(offer, SystemClock.elapsedRealtime())) return
         viewModelScope.launch {
             _isSyncing.value = true
             val outcome = try {
@@ -930,8 +942,9 @@ class MainViewModel @Inject constructor(
         }
     }
 
-    /** The move's snackbar went away without being used. */
-    fun moveUndoShown() {
+    /** The snackbar of offer [offerId] went away without being used; a newer move's offer stays. */
+    fun moveUndoShown(offerId: Long) {
+        if (_moveUndo.value?.id != offerId) return
         _moveUndo.value = null
         lastMove = null
     }

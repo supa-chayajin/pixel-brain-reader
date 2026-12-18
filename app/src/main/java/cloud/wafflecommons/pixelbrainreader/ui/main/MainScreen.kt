@@ -615,22 +615,26 @@ fun MainScreen(
                     }
                 }
 
-                // A rename or a move stays undoable while its snackbar is up (15.0's MV, R30).
+                // A rename or a move stays undoable while its snackbar is up (15.0's MV, R30), each move its own.
                 val moveUndo by viewModel.moveUndo.collectAsStateWithLifecycle()
-                LaunchedEffect(moveUndo) {
-                    moveUndo?.let { message ->
-                        // The "Moving to…" line has said its part.
-                        snackbarHostState.currentSnackbarData?.dismiss()
-                        val result = snackbarHostState.showSnackbar(
-                            message = message,
-                            actionLabel = "Undo",
-                            duration = androidx.compose.material3.SnackbarDuration.Long
-                        )
-                        if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) {
-                            viewModel.undoMove()
-                        } else {
-                            viewModel.moveUndoShown()
-                        }
+                LaunchedEffect(moveUndo?.id) {
+                    val offer = moveUndo ?: return@LaunchedEffect
+                    // Back on this screen long after the move: its Undo went with the moment.
+                    if (!MoveUndoWindow.canShow(offer, android.os.SystemClock.elapsedRealtime())) {
+                        viewModel.moveUndoShown(offer.id)
+                        return@LaunchedEffect
+                    }
+                    // The "Moving to…" line has said its part.
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    val result = snackbarHostState.showSnackbar(
+                        message = offer.message,
+                        actionLabel = "Undo",
+                        duration = androidx.compose.material3.SnackbarDuration.Long
+                    )
+                    if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) {
+                        viewModel.undoMove(offer.id)
+                    } else {
+                        viewModel.moveUndoShown(offer.id)
                     }
                 }
 

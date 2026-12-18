@@ -271,4 +271,76 @@ class NoteMovesTest {
         assertTrue(noteMoves.relocate("00_Inbox/Plan.md", "20_Projects/Plan.md") is MoveOutcome.Held)
         coVerify(exactly = 1) { followers.follow("00_Inbox/Plan.md", "20_Projects/Plan.md", today) }
     }
+
+    @Test
+    fun `a typed path is read as a vault path first, so no spelling steps around a refusal`() = runBlocking {
+        disk["00_Inbox/Plan.md"] = "# Plan"
+
+        val private = noteMoves.relocate("00_Inbox/Plan.md", "00_Inbox/../99_Private/Plan.md")
+        val outside = noteMoves.relocate("00_Inbox/Plan.md", "../../Plan.md")
+
+        assertEquals("Private notes stay in the private journal: nothing moved.", (private as MoveOutcome.Refused).reason)
+        assertEquals("That isn't a place in the vault: nothing moved.", (outside as MoveOutcome.Refused).reason)
+        coVerify(exactly = 0) { fileRepository.moveOnDisk(any(), any()) }
+
+        val moved = noteMoves.relocate("00_Inbox/./Plan.md", "30_Areas//Notes/../Plan.md")
+        assertEquals("30_Areas/Plan.md", (moved as MoveOutcome.Done).record.to)
+        assertEquals("# Plan", disk["30_Areas/Plan.md"])
+    }
+
+    @Test
+    fun `a move that fails before any other note is written is put back and refused`() = runBlocking {
+        val original = "---\nstatus: inbox\n---\n# Idea"
+        disk["00_Inbox/Idea.md"] = original
+        disk["30_Areas/Hub.md"] = "See [[00_Inbox/Idea]]."
+        coEvery { noteRepository.saveNote("30_Areas/Idea.md", any()) } throws java.io.IOException("No space left")
+
+        val outcome = noteMoves.relocate("00_Inbox/Idea.md", "30_Areas/Idea.md") { it.replace("status: inbox", "status: filed") }
+
+        assertTrue(outcome is MoveOutcome.Refused)
+        assertEquals(original, disk["00_Inbox/Idea.md"])
+        assertNull(disk["30_Areas/Idea.md"])
+        assertEquals("See [[00_Inbox/Idea]].", disk["30_Areas/Hub.md"])
+        coVerify(exactly = 0) { git.commit(any()) }
+        verify(exactly = 0) { push.requestPush() }
+        coVerify(exactly = 0) { followers.follow(any(), any(), any()) }
+    }
+
+    @Test
+    fun `a move that fails after a note was rewritten keeps it, recorded for Undo`() = runBlocking {
+        disk["00_Inbox/Plan.md"] = "# Plan"
+        disk["30_Areas/A.md"] = "See [[00_Inbox/Plan]]."
+        disk["30_Areas/B.md"] = "Also [[00_Inbox/Plan]]."
+        coEvery { noteRepository.saveNote("30_Areas/B.md", any()) } throws java.io.IOException("No space left")
+
+        val outcome = noteMoves.relocate("00_Inbox/Plan.md", "20_Projects/Plan.md")
+
+        val record = (outcome as MoveOutcome.Done).record
+        assertEquals("# Plan", disk["20_Projects/Plan.md"])
+        assertEquals("See [[20_Projects/Plan]].", disk["30_Areas/A.md"])
+        assertEquals(listOf("30_Areas/A.md"), record.rewritten.map { it.path })
+        coVerify(exactly = 1) { git.commit("Move 00_Inbox/Plan.md to 20_Projects/Plan.md (links updated in 1 note)") }
+
+        noteMoves.undo(record)
+        assertEquals("See [[00_Inbox/Plan]].", disk["30_Areas/A.md"])
+        assertEquals("# Plan", disk["00_Inbox/Plan.md"])
+    }
+
+    @Test
+    fun `an Undo once the move's day has ended puts the links back in its note, never re-burning the board`() = runBlocking {
+        disk["00_Inbox/Plan.md"] = "# Plan"
+        coEvery { board.rewriteText(today, any()) } returns true // the day's board linked to it
+        val record = (noteMoves.relocate("00_Inbox/Plan.md", "20_Projects/Plan.md") as MoveOutcome.Done).record
+        assertTrue(record.todayRewritten)
+        // That night the burn wrote the day's note with the new link; Undo comes the next day.
+        disk["10_Journal/2026-12-18.md"] = "- 09:00 Read [[20_Projects/Plan]]"
+        every { clock.today } returns MutableStateFlow(today.plusDays(1))
+
+        val undone = noteMoves.undo(record)
+
+        assertTrue(undone is MoveOutcome.Done)
+        assertEquals("# Plan", disk["00_Inbox/Plan.md"])
+        assertEquals("- 09:00 Read [[00_Inbox/Plan]]", disk["10_Journal/2026-12-18.md"])
+        coVerify(exactly = 1) { board.rewriteText(any(), any()) } // the move's own; the Undo never re-burns
+    }
 }

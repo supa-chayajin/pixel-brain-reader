@@ -152,7 +152,14 @@ class InboxViewModel @Inject constructor(
     /** Undo (15.0's MV, R30): the note goes back to the inbox as it was, and the links that followed it. */
     private fun unfile(record: MoveRecord) {
         viewModelScope.launch {
-            when (val outcome = noteMoves.undo(record)) {
+            val outcome = try {
+                noteMoves.undo(record)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                MoveOutcome.Refused(e.message ?: "unknown error")
+            }
+            when (outcome) {
                 is MoveOutcome.Done, is MoveOutcome.Held -> load()
                 is MoveOutcome.Refused -> _messages.send(InboxMessage("Couldn't move it back: ${outcome.reason}"))
                 MoveOutcome.ReadOnly -> Unit

@@ -14,6 +14,7 @@ import cloud.wafflecommons.pixelbrainreader.data.vault.LinkExtractor
 import cloud.wafflecommons.pixelbrainreader.data.vault.LinkRewrite
 import cloud.wafflecommons.pixelbrainreader.data.vault.MirrorNotes
 import cloud.wafflecommons.pixelbrainreader.data.vault.PathMove
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.withLock
@@ -64,8 +65,12 @@ sealed interface MoveOutcome {
  * it all; the push is requested once the lock is released. Refused: a desktop mirror, a worklog or the
  * mirrored Claude memory, which the desktop writes back at its old path, any move into or out of the
  * private folder, and today's daily note (or a folder holding it), which the burn writes in the journal.
- * A mirror, a worklog or a private note that links to a moved file is left as it is. [undo] (R30) moves
- * the files back and puts each note's text back, or reverses the rewrite on a note changed since.
+ * A mirror, a worklog or a private note that links to a moved file is left as it is. A typed path is read
+ * as a vault path first (`.` and `..` resolved), so no spelling steps around a refusal. A move that fails
+ * before any other note was written is put back and refused; one that fails later keeps what it wrote,
+ * recorded for Undo. [undo] (R30) moves the files back and puts each note's text back, or reverses the
+ * rewrite on a note changed since; a day that has ended since gets its links back in its note on disk,
+ * never from the board in Room.
  * Once the lock is released, [MoveFollowers] carries what names the old path (R36), the way back too:
  * it reaches writers of the games, the modes and the widgets, and the git lock isn't reentrant.
  */
@@ -92,9 +97,10 @@ class NoteMoves @Inject constructor(
     suspend fun relocate(oldPath: String, newPath: String, edit: ((String) -> String)? = null): MoveOutcome =
         withContext(Dispatchers.IO + NonCancellable) {
             if (VaultWriteGate.refuses()) return@withContext MoveOutcome.ReadOnly
-            val from = oldPath.trim('/')
-            val to = newPath.trim('/')
-            if (from.isEmpty() || to.isEmpty() || from == to) return@withContext MoveOutcome.Refused("It's already there.")
+            val from = vaultPath(oldPath)
+            val to = vaultPath(newPath)
+            if (from == null || to == null) return@withContext MoveOutcome.Refused("That isn't a place in the vault: nothing moved.")
+            if (from == to) return@withContext MoveOutcome.Refused("It's already there.")
             if (to.startsWith("$from/")) return@withContext MoveOutcome.Refused("A folder can't move into itself.")
             val outcome = gitSyncCoordinator.mutex.withLock {
                 refusal(from, to)?.let { MoveOutcome.Refused(it) } ?: relocateLocked(from, to, edit)
@@ -143,34 +149,80 @@ class NoteMoves @Inject constructor(
         val moved = fileRepository.moveOnDisk(from, to)
         if (moved.isFailure) return MoveOutcome.Refused("Couldn't move it: ${moved.exceptionOrNull()?.message}")
 
-        if (edit != null && original != null) {
-            val edited = edit(original)
-            if (edited != original) noteRepository.saveNote(to, edited)
-        }
         fun rewrite(text: String) = LinkRewrite.rewrite(text, moves, pathsBefore, pathsAfter)?.content
-        // Today's note is rebuilt from the board in Room; without a board it is a note like any other.
-        val board = dailyDashboardRepository.rewriteText(today, ::rewrite)
         val todayNote = dailyNotePath(today)
         val newPathOf = moves.associate { it.from to it.to }
         val rewritten = mutableListOf<RewrittenNote>()
-        var linked = if (board == true) 1 else 0
-        for (candidate in candidates.map { newPathOf[it] ?: it }.distinct()) {
-            if (candidate == todayNote && board != null) continue
-            val text = fileRepository.readFile(candidate) ?: continue
-            if (MirrorNotes.isGenerated(candidate, text)) continue
-            val result = rewrite(text) ?: continue
-            noteRepository.saveNote(candidate, result)
-            rewritten += RewrittenNote(candidate, if (candidate == to && original != null) original else text, result)
-            linked++
+        var edited = false
+        var board: Boolean? = null
+        // Room's board is rewritten row by row: a failure inside it may have changed some rows already.
+        var boardStarted = false
+        var linked = 0
+        try {
+            if (edit != null && original != null) {
+                val text = edit(original)
+                if (text != original) {
+                    noteRepository.saveNote(to, text)
+                    edited = true
+                }
+            }
+            // Today's note is rebuilt from the board in Room; without a board it is a note like any other.
+            boardStarted = true
+            board = dailyDashboardRepository.rewriteText(today, ::rewrite)
+            boardStarted = false
+            if (board == true) linked++
+            for (candidate in candidates.map { newPathOf[it] ?: it }.distinct()) {
+                if (candidate == todayNote && board != null) continue
+                val text = fileRepository.readFile(candidate) ?: continue
+                if (MirrorNotes.isGenerated(candidate, text)) continue
+                val result = rewrite(text) ?: continue
+                noteRepository.saveNote(candidate, result)
+                rewritten += RewrittenNote(candidate, if (candidate == to && original != null) original else text, result)
+                linked++
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "A move stopped halfway: ${e.javaClass.simpleName}")
+            // Nothing written but the move and its own edit: put both back, as if refused.
+            if (rewritten.isEmpty() && board != true && !boardStarted && putBack(to, from, original.takeIf { edited })) {
+                return MoveOutcome.Refused("Couldn't move it: ${e.message ?: e.javaClass.simpleName}")
+            }
+            // Other notes already name the new path: the move stays, and what it wrote is recorded for Undo.
         }
         if (original != null && rewritten.none { it.path == to }) {
             val now = fileRepository.readFile(to)
             if (now != null && now != original) rewritten += RewrittenNote(to, original, now)
         }
-        vaultDiscoveryRepository.reindexAll()
+        reindex()
 
-        val record = MoveRecord(from, to, moves, rewritten, linked, today, board == true, pathsBefore, pathsAfter)
+        val record = MoveRecord(from, to, moves, rewritten, linked, today, board == true || boardStarted, pathsBefore, pathsAfter)
         return commit(record, message(from, to, linked))
+    }
+
+    /**
+     * Puts back a move that stopped before writing anything else: [text], the moved note's own text before
+     * its edit, first; then the file at [at] goes back to [backTo]. False when it couldn't.
+     */
+    private suspend fun putBack(at: String, backTo: String, text: String?): Boolean = try {
+        if (text != null) noteRepository.saveNote(at, text)
+        fileRepository.moveOnDisk(at, backTo).isSuccess
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "A stopped move couldn't be put back: ${e.javaClass.simpleName}")
+        false
+    }
+
+    /** The index follows the move; when it can't, the next vault scan does. */
+    private suspend fun reindex() {
+        try {
+            vaultDiscoveryRepository.reindexAll()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Index not updated after a move: ${e.javaClass.simpleName}")
+        }
     }
 
     private suspend fun undoLocked(record: MoveRecord): MoveOutcome {
@@ -183,22 +235,43 @@ class NoteMoves @Inject constructor(
         fun rewrite(text: String) = LinkRewrite.rewrite(text, reverse, record.pathsAfter, record.pathsBefore)?.content
         val backTo = record.files.associate { it.to to it.from }
         val undone = mutableListOf<RewrittenNote>()
-        for (note in record.rewritten) {
-            val path = backTo[note.path] ?: note.path
-            val text = fileRepository.readFile(path) ?: continue
-            // Untouched since the move: its text before, whole; changed since: only the links go back.
-            val restored = if (text == note.after) note.before else rewrite(text)
-            if (restored != null && restored != text) {
-                noteRepository.saveNote(path, restored)
-                undone += RewrittenNote(path, text, restored)
+        // The move's day has ended: the burn wrote its note with the new links, and Room's board may be older
+        // than a desktop edit since. The note on disk gets its links back like any note; the board is left.
+        val dayEnded = record.todayRewritten && record.today != appClock.today.value
+        val notes = record.rewritten.map { it.path to it } +
+            if (dayEnded) listOf(dailyNotePath(record.today) to null) else emptyList()
+        var board = false
+        var boardStarted = false
+        try {
+            for ((written, note) in notes) {
+                val path = backTo[written] ?: written
+                val text = fileRepository.readFile(path) ?: continue
+                // Untouched since the move: its text before, whole; changed since: only the links go back.
+                val restored = if (note != null && text == note.after) note.before else rewrite(text)
+                if (restored != null && restored != text) {
+                    noteRepository.saveNote(path, restored)
+                    undone += RewrittenNote(path, text, restored)
+                }
+            }
+            if (record.todayRewritten && !dayEnded) {
+                boardStarted = true
+                board = dailyDashboardRepository.rewriteText(record.today, ::rewrite) == true
+                boardStarted = false
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "An undo stopped halfway: ${e.javaClass.simpleName}")
+            if (undone.isEmpty() && !boardStarted && putBack(record.from, record.to, null)) {
+                return MoveOutcome.Refused("Couldn't move it back: ${e.message ?: e.javaClass.simpleName}")
             }
         }
-        val board = record.todayRewritten && dailyDashboardRepository.rewriteText(record.today, ::rewrite) == true
-        vaultDiscoveryRepository.reindexAll()
+        reindex()
 
+        val boardBack = board || boardStarted
         val back = MoveRecord(
-            record.to, record.from, reverse, undone, undone.size + if (board) 1 else 0,
-            record.today, board, record.pathsAfter, record.pathsBefore
+            record.to, record.from, reverse, undone, undone.size + if (boardBack) 1 else 0,
+            record.today, boardBack, record.pathsAfter, record.pathsBefore
         )
         return commit(back, "Undo the move of ${record.from}")
     }
@@ -250,6 +323,23 @@ class NoteMoves @Inject constructor(
             path == PRIVATE_FOLDER || path.startsWith("$PRIVATE_FOLDER/") || path.endsWith(".md.enc")
 
         fun dailyNotePath(day: LocalDate): String = "10_Journal/$day.md"
+
+        /**
+         * [path] as a vault path: slashes trimmed, empty and `.` segments dropped, `..` taking the segment
+         * before it; null when it climbs out of the vault or names nothing ("00_Inbox/../99_Private/x" is
+         * "99_Private/x", refused as private).
+         */
+        fun vaultPath(path: String): String? {
+            val parts = ArrayDeque<String>()
+            for (part in path.split('/')) {
+                when (part) {
+                    "", "." -> Unit
+                    ".." -> parts.removeLastOrNull() ?: return null
+                    else -> parts.addLast(part)
+                }
+            }
+            return parts.joinToString("/").ifEmpty { null }
+        }
     }
 }
 
