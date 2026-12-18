@@ -116,9 +116,9 @@ import io.noties.markwon.linkify.LinkifyPlugin
 import java.time.LocalDate
 
 /**
- * The reader's mood header (13.5, MD15, MD18): only above a daily note (`10_Journal/yyyy-MM-dd.md`,
- * never a worklog or another dated name), only with that day's own mood, never under screen-share
- * safe. Pure.
+ * The reader's mood header (13.5, MD15, MD18): only above a daily note, live (`10_Journal/yyyy-MM-dd.md`)
+ * or archived under `90_Archives/91_Journal/` (15.0's DA, R22: [DailyNotePaths]), never a worklog or another
+ * dated name; only with that day's own mood, never under screen-share safe. Pure.
  */
 internal object ReaderMoodHeader {
 

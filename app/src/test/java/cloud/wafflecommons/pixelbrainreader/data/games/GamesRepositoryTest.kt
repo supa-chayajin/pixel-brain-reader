@@ -14,6 +14,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.flow.flowOf
+import cloud.wafflecommons.pixelbrainreader.data.local.dao.PathContent
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -924,5 +925,23 @@ class GamesRepositoryTest {
 
         assertEquals(listOf("$shared | hidden=false"), deletes)
     }
-}
 
+    @Test
+    fun `a game's history reads the archived daily notes too, each day once`() = runTest {
+        val page = GamePage("30_Areas/Games/Ring/Ring.md", "Ring of Ash", emptyList(), GameTemplate.OTHER, GameState.PLAYING, null, null)
+        fun note(time: String) = "## ⏳ Timeline\n- $time Played Ring of Ash\n"
+        coEvery { dao.contentsUnder("10_Journal/") } returns listOf(PathContent("10_Journal/2026-12-10.md", note("20:00")))
+        coEvery { dao.contentsUnder("90_Archives/91_Journal/") } returns listOf(
+            PathContent("90_Archives/91_Journal/2026/10/2026-10-18.md", note("21:00")),
+            // An archived copy of a live day: the live note wins, the day counts once.
+            PathContent("90_Archives/91_Journal/2026/12/2026-12-10.md", note("19:00"))
+        )
+
+        val history = repository.history(listOf(page))
+
+        assertEquals(
+            listOf(LocalDate.of(2026, 12, 10) to LocalTime.of(20, 0), LocalDate.of(2026, 10, 18) to LocalTime.of(21, 0)),
+            history.map { it.date to it.time }
+        )
+    }
+}

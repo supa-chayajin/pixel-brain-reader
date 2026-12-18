@@ -42,17 +42,20 @@ class DayFactsReaderTest {
         safeFileProvider = mockk(relaxed = true)
     )
 
+    /** A daily note whose Journal section holds one open task, as the app burns it. */
+    private fun journal(task: String) = "## 📓 Journal\n- [ ] $task\n"
+
     @Test
     fun `the past days come from both folders, one note per day, the live one first`() = runTest {
         coEvery { dao.contentsUnder("10_Journal/") } returns listOf(
-            PathContent("10_Journal/$live.md", "- [ ] live"),
+            PathContent("10_Journal/$live.md", journal("live")),
             PathContent("10_Journal/Weekly/2026-W50.md", "# week"),
             // Today is never a past day.
-            PathContent("10_Journal/$today.md", "- [ ] today")
+            PathContent("10_Journal/$today.md", journal("today"))
         )
         coEvery { dao.contentsUnder("90_Archives/91_Journal/") } returns listOf(
-            PathContent(archivedPath, "- [ ] archived"),
-            PathContent("90_Archives/91_Journal/2026/12/$live.md", "- [ ] an older copy"),
+            PathContent(archivedPath, journal("archived")),
+            PathContent("90_Archives/91_Journal/2026/12/$live.md", journal("an older copy")),
             PathContent("90_Archives/91_Journal/2025/10/Notes.md", "# notes")
         )
 
@@ -60,24 +63,29 @@ class DayFactsReaderTest {
 
         assertEquals(listOf(live, archived), days.map { it.day })
         assertEquals(listOf("10_Journal/$live.md", archivedPath), days.map { it.path })
+        // Each day's writing is its own note's: the live note's, never the archive's older copy.
+        assertEquals(listOf(listOf("live"), listOf("archived")), days.map { it.note.tasks })
     }
 
     @Test
     fun `an archived day's facts carry its archived note, a day without a note the live path`() = runTest {
-        coEvery { dao.getContent("10_Journal/$live.md") } returns "- [ ] live"
+        coEvery { dao.getContent("10_Journal/$live.md") } returns journal("live")
         coEvery { dao.pathsUnder("90_Archives/91_Journal/") } returns listOf(archivedPath, "90_Archives/91_Journal/2025/10/Notes.md")
-        coEvery { dao.getContent(archivedPath) } returns "- [ ] archived"
+        coEvery { dao.getContent(archivedPath) } returns journal("archived")
 
         val facts = reader.factsFor(listOf(live, archived, nowhere))
 
         assertEquals("10_Journal/$live.md", facts.getValue(live).path)
         assertEquals(archivedPath, facts.getValue(archived).path)
         assertEquals("10_Journal/$nowhere.md", facts.getValue(nowhere).path)
+        assertEquals(listOf("live"), facts.getValue(live).note.tasks)
+        assertEquals(listOf("archived"), facts.getValue(archived).note.tasks)
+        assertEquals(emptyList<String>(), facts.getValue(nowhere).note.tasks)
     }
 
     @Test
     fun `the archive is listed only when a day isn't live`() = runTest {
-        coEvery { dao.getContent("10_Journal/$live.md") } returns "- [ ] live"
+        coEvery { dao.getContent("10_Journal/$live.md") } returns journal("live")
 
         reader.factsFor(listOf(live))
 
