@@ -60,19 +60,64 @@ class FollowMoveWritersTest {
     @Test
     fun `the mission log's folder follows a move when its settings name one`() = runBlocking {
         val path = MissionLogRepository.SETTINGS_PATH
-        missionLog.followMove("30_Areas", "40_Archives/Areas")
-        assertNull(disk[path])
-
         disk[path] = json.encodeToString(MissionLogSettings.serializer(), MissionLogSettings(folder = "30_Areas/Mission log"))
+
+        missionLog.followMove("00_Inbox", "40_Archives/Inbox")
+        coVerify(exactly = 0) { files.saveFileLocally(any(), any()) }
+
         missionLog.followMove("30_Areas", "40_Archives/Areas")
         assertEquals("40_Archives/Areas/Mission log", json.decodeFromString(MissionLogSettings.serializer(), disk.getValue(path)).folder)
     }
 
     @Test
-    fun `the meetings' folder follows a move when one is set`() = runBlocking {
-        val path = MeetingRepository.SETTINGS_PATH
-        meetings.followMove("21_Work", "25_Work")
+    fun `the mission log's default folder follows a move too, written into its settings`() = runBlocking {
+        val path = MissionLogRepository.SETTINGS_PATH
+
+        missionLog.followMove("00_Inbox", "40_Archives/Inbox")
         assertNull(disk[path])
+
+        // No settings file and no work folders: the log is in 30_Areas/Mission log, and an entry after the move goes along.
+        missionLog.followMove("30_Areas", "40_Archives/Areas")
+        assertEquals("40_Archives/Areas/Mission log", json.decodeFromString(MissionLogSettings.serializer(), disk.getValue(path)).folder)
+        assertEquals("40_Archives/Areas/Mission log", missionLog.reloadSettings().folder)
+    }
+
+    @Test
+    fun `a work folder's move moves the log's default with it, and nothing is written`() = runBlocking {
+        val workFolders = MutableStateFlow(ModesConfig(workFolders = listOf("21_Work")))
+        every { modes.config } returns workFolders
+        assertEquals("21_Work/Mission log", missionLog.reloadSettings().folder)
+
+        // The modes follow first: the default is already the new work folder's.
+        workFolders.value = ModesConfig(workFolders = listOf("25_Work"))
+        missionLog.followMove("21_Work", "25_Work")
+
+        assertNull(disk[MissionLogRepository.SETTINGS_PATH])
+        assertEquals("25_Work/Mission log", missionLog.settings.value.folder)
+    }
+
+    @Test
+    fun `an unreadable mission log or meetings settings file is left as it is`() = runBlocking {
+        disk[MissionLogRepository.SETTINGS_PATH] = "{ not json"
+        disk[MeetingRepository.SETTINGS_PATH] = "{ not json"
+
+        missionLog.followMove("30_Areas", "40_Archives/Areas")
+        meetings.followMove("30_Areas", "40_Archives/Areas")
+
+        coVerify(exactly = 0) { files.saveFileLocally(any(), any()) }
+    }
+
+    @Test
+    fun `the meetings' folder follows a move, set or by default`() = runBlocking {
+        val path = MeetingRepository.SETTINGS_PATH
+        val byDefault = MeetingFormat.defaultFolder(emptyList())
+        meetings.followMove("00_Inbox", "40_Archives/Inbox")
+        assertNull(disk[path])
+
+        // No setting: the default folder moved, so the setting now names where it went.
+        val area = byDefault.substringBefore('/')
+        meetings.followMove(area, "40_Archives/$area")
+        assertEquals("40_Archives/$byDefault", json.decodeFromString(MeetingSettings.serializer(), disk.getValue(path)).folder)
 
         disk[path] = """{"folder":"21_Work/Meetings"}"""
         meetings.followMove("21_Work", "25_Work")

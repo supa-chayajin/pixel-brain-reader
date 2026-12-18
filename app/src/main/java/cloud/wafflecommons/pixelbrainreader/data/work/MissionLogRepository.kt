@@ -81,13 +81,28 @@ class MissionLogRepository @Inject constructor(
     }
 
     /**
-     * The log's folder when a move took it (15.0's MV, R36), written only then; without a settings
-     * file the folder comes from the work folders, which follow on their own.
+     * The log's folder when a move took it (15.0's MV, R36): the folder in use, its settings' or its
+     * default, written into the settings only when the move took it somewhere the default doesn't
+     * follow on its own (the inbox's area without work folders, or the log's own folder renamed). The
+     * modes follow first, so a work folder's move already moved the default: the settings are only
+     * read again then. An unreadable settings file is left as it is.
      */
     suspend fun followMove(from: String, to: String) {
-        val onDisk = withContext(Dispatchers.IO) { readSettings() } ?: return
-        if (MovedPaths.follow(onDisk.folder, from, to) == onDisk.folder) return
-        updateSettings { it.copy(folder = MovedPaths.follow(it.folder, from, to)) }
+        val onDisk = withContext(Dispatchers.IO) { readSettings() }
+        if (onDisk != null) {
+            if (MovedPaths.follow(onDisk.folder, from, to) == onDisk.folder) return
+            updateSettings { it.copy(folder = MovedPaths.follow(it.folder, from, to)) }
+            return
+        }
+        if (withContext(Dispatchers.IO) { fileRepository.fileExists(SETTINGS_PATH) }) return
+        // No settings file: the folder used before the move (this process's, else the default now).
+        val before = if (settingsLoaded) _settings.value.folder else defaultSettings().folder
+        val followed = MovedPaths.follow(before, from, to)
+        if (followed != before && followed != defaultSettings().folder) {
+            updateSettings { it.copy(folder = followed) }
+        } else {
+            reloadSettings()
+        }
     }
 
     suspend fun entries(month: YearMonth): List<LogEntry> = withContext(Dispatchers.IO) {

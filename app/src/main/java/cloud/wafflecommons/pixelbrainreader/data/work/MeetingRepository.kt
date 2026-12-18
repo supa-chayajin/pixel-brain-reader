@@ -43,11 +43,18 @@ class MeetingRepository @Inject constructor(
         readSettings()?.folder?.takeIf { it.isNotBlank() } ?: MeetingFormat.defaultFolder(modesRepository.config.value.workFolders)
     }
 
-    /** The meeting notes' folder when a move took it (15.0's MV, R36); the default follows the work folders. */
+    /**
+     * The meeting notes' folder when a move took it (15.0's MV, R36): the folder in use, the setting
+     * or the default, written as the setting when it moved. The modes follow first, so a work folder's
+     * move already moved the default, and nothing is written then. An unreadable settings file is left
+     * as it is.
+     */
     suspend fun followMove(from: String, to: String) {
-        val stored = withContext(Dispatchers.IO) { readSettings() }?.folder?.takeIf { it.isNotBlank() } ?: return
-        val moved = MovedPaths.follow(stored, from, to)
-        if (moved != stored) setFolder(moved)
+        val settings = withContext(Dispatchers.IO) { readSettings() }
+        if (settings == null && withContext(Dispatchers.IO) { fileRepository.fileExists(SETTINGS_PATH) }) return
+        val inUse = settings?.folder?.takeIf { it.isNotBlank() } ?: MeetingFormat.defaultFolder(modesRepository.config.value.workFolders)
+        val moved = MovedPaths.follow(inUse, from, to)
+        if (moved != inUse) setFolder(moved)
     }
 
     suspend fun setFolder(folder: String) = withContext(Dispatchers.IO) {
