@@ -1204,7 +1204,7 @@ class JGitProvider @Inject constructor(
                                     org.eclipse.jgit.diff.DiffEntry.ChangeType.DELETE -> ChangedPath(entry.oldPath, "delete")
                                     org.eclipse.jgit.diff.DiffEntry.ChangeType.MODIFY -> ChangedPath(entry.newPath, "modify")
                                     org.eclipse.jgit.diff.DiffEntry.ChangeType.RENAME -> ChangedPath(entry.newPath, "rename", entry.oldPath)
-                                    // A copy leaves its source in place: the new path is a new file.
+                                    // JGit reports a copy when one deleted file matched several new ones; its rename entry carries the source, so the copy is a new file.
                                     org.eclipse.jgit.diff.DiffEntry.ChangeType.COPY -> ChangedPath(entry.newPath, "add")
                                 }
                             }

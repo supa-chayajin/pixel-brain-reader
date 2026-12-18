@@ -18,9 +18,9 @@ The int8 encoder waits, without a date.
   release build never offers it. A login turns it off and stops a run in progress; Settings search
   finds Index the vault and Measure retrieval while it is on.
 - **Moved notes in the sync digest** (15.0's MV, the owner's R35): a note moved or renamed on another
-  device shows once, in a Moved group ("Plan, was 00_Inbox/Plan"), where it showed as a removed note
-  and a new one; its Time Machine compares it with its text before the move, and the digest's counts
-  name the moves.
+  device shows once, in a Moved group ("Plan, was 00_Inbox/Plan"), where it showed as a new note, with
+  the path it left unlisted and nothing before it in its Time Machine; its Time Machine now compares it
+  with its text before the move, and the digest's counts name the moves.
 - **Connections say when a note moved** (R35): the history line reads "Since 14 Jan 2026 · moved
   1 Dec 2026 · last changed 3 Nov 2026 · 27 commits".
 - **Moves in the leave briefing** (R35): "what happened" lists the work notes moved during the
