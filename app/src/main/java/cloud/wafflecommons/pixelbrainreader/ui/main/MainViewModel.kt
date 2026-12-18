@@ -459,7 +459,8 @@ class MainViewModel @Inject constructor(
      * Open a vault file by relative path from a non-browser surface (e.g. an AI
      * source-citation chip). Content flows reactively from the selected path;
      * the "home" navigation trigger routes back to the file browser, whose
-     * selectedFileName effect opens the detail pane.
+     * selectedFileName effect opens the detail pane. A path that is gone opens where its note
+     * went (15.0's MV, R36: a Chat source saved before a move), through [FileRepository.resolveLink].
      */
     fun openVaultFile(path: String) {
         if (path.startsWith("[[") || (!path.contains("/") && !path.endsWith(".md", ignoreCase = true))) {
@@ -467,16 +468,24 @@ class MainViewModel @Inject constructor(
             _navigationTrigger.value = "home"
             return
         }
-        val dto = GithubFileDto(
-            name = path.substringAfterLast('/'),
-            path = path,
-            type = "file",
-            downloadUrl = null,
-            sha = null,
-            lastModified = System.currentTimeMillis()
-        )
-        loadFile(dto)
-        _navigationTrigger.value = "home"
+        viewModelScope.launch {
+            // The disk first: a note just written may not be indexed yet.
+            val target = if (repository.fileExists(path)) {
+                path
+            } else {
+                repository.resolveLink(path)?.takeIf { it.type == "file" }?.path ?: path
+            }
+            val dto = GithubFileDto(
+                name = target.substringAfterLast('/'),
+                path = target,
+                type = "file",
+                downloadUrl = null,
+                sha = null,
+                lastModified = System.currentTimeMillis()
+            )
+            loadFile(dto)
+            _navigationTrigger.value = "home"
+        }
     }
 
     fun closeFile() {
@@ -1139,7 +1148,10 @@ class MainViewModel @Inject constructor(
     }
 
     fun onWikiLinkClick(linkText: String) {
-        val cleanTarget = linkText.replace(WIKI_LINK_BRACKETS, "").split("|")[0].trim().removeSuffix("/")
+        // `[[Note#Heading]]` and `[[Note#^block]]` open the note: what follows `#` is a place in it.
+        val cleanTarget = linkText.replace(WIKI_LINK_BRACKETS, "").split("|")[0].substringBefore('#').trim().removeSuffix("/")
+        // `[[#Heading]]` names a place in the note already open.
+        if (cleanTarget.isEmpty()) return
 
         viewModelScope.launch {
             val allFolders = repository.getAllFolders()

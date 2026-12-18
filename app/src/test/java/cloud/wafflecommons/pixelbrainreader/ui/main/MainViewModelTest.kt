@@ -2,6 +2,7 @@ package cloud.wafflecommons.pixelbrainreader.ui.main
 
 import cloud.wafflecommons.pixelbrainreader.data.ai.GeminiRagManager
 import cloud.wafflecommons.pixelbrainreader.data.gamification.GamificationRepository
+import cloud.wafflecommons.pixelbrainreader.data.local.entity.FileEntity
 import cloud.wafflecommons.pixelbrainreader.data.local.security.SecretManager
 import cloud.wafflecommons.pixelbrainreader.data.repository.DailyNoteRepository
 import cloud.wafflecommons.pixelbrainreader.data.remote.model.GithubFileDto
@@ -270,5 +271,48 @@ class MainViewModelTest {
         }
         assertEquals("home", state.navigationTrigger)
         coVerify { fileRepository.resolveLink("My Note") }
+    }
+
+    @Test
+    fun openVaultFile_OpensAGonePathWhereItsNoteWent() = runTest {
+        // 15.0 (MV, R36): a Chat source saved before the note moved.
+        coEvery { fileRepository.fileExists("00_Inbox/Plan.md") } returns false
+        coEvery { fileRepository.resolveLink("00_Inbox/Plan.md") } returns
+            FileEntity(path = "30_Areas/Plan.md", name = "Plan.md", type = "file", downloadUrl = null)
+
+        viewModel.openVaultFile("00_Inbox/Plan.md")
+
+        val state = withContext(Dispatchers.Default) {
+            withTimeout(5_000) { viewModel.uiState.first { it.navigationTrigger == "home" } }
+        }
+        assertEquals("30_Areas/Plan.md", state.selectedFilePath)
+    }
+
+    @Test
+    fun openVaultFile_OpensAPathOnDiskAsIs() = runTest {
+        coEvery { fileRepository.fileExists("00_Inbox/Plan.md") } returns true
+
+        viewModel.openVaultFile("00_Inbox/Plan.md")
+
+        val state = withContext(Dispatchers.Default) {
+            withTimeout(5_000) { viewModel.uiState.first { it.navigationTrigger == "home" } }
+        }
+        assertEquals("00_Inbox/Plan.md", state.selectedFilePath)
+        coVerify(exactly = 0) { fileRepository.resolveLink(any()) }
+    }
+
+    @Test
+    fun onWikiLinkClick_OpensTheNoteOfALinkToAHeading() = runTest {
+        coEvery { fileRepository.resolveLink("Plan") } returns
+            FileEntity(path = "30_Areas/Plan.md", name = "Plan.md", type = "file", downloadUrl = null)
+
+        viewModel.onWikiLinkClick("Plan#Goals")
+        viewModel.onWikiLinkClick("#Goals")
+
+        val state = withContext(Dispatchers.Default) {
+            withTimeout(5_000) { viewModel.uiState.first { it.selectedFilePath == "30_Areas/Plan.md" } }
+        }
+        assertEquals("30_Areas/Plan.md", state.selectedFilePath)
+        coVerify(exactly = 1) { fileRepository.resolveLink(any()) }
     }
 }

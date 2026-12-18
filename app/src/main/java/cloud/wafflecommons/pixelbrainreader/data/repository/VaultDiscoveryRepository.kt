@@ -9,11 +9,14 @@ import cloud.wafflecommons.pixelbrainreader.data.local.dao.FileSearchDao
 import cloud.wafflecommons.pixelbrainreader.data.local.dao.absorbMtimeDrift
 import cloud.wafflecommons.pixelbrainreader.data.local.entity.FileEntity
 import cloud.wafflecommons.pixelbrainreader.data.local.entity.LinkEntity
+import cloud.wafflecommons.pixelbrainreader.data.remote.FileHistory
+import cloud.wafflecommons.pixelbrainreader.data.remote.GitFileAges
 import cloud.wafflecommons.pixelbrainreader.data.search.Bm25
 import cloud.wafflecommons.pixelbrainreader.data.search.FtsQuery
 import cloud.wafflecommons.pixelbrainreader.data.search.FullTextHit
 import cloud.wafflecommons.pixelbrainreader.data.utils.FrontmatterManager
 import cloud.wafflecommons.pixelbrainreader.data.utils.VaultFileIndex
+import cloud.wafflecommons.pixelbrainreader.data.vault.GoneLinks
 import cloud.wafflecommons.pixelbrainreader.data.vault.LinkExtractor
 import com.google.gson.Gson
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -41,7 +44,9 @@ class VaultDiscoveryRepository @Inject constructor(
     private val fileDao: FileDao,
     private val fileSearchDao: FileSearchDao,
     private val database: AppDatabase,
-    private val gson: Gson // For JSON serialization of simplified metadata
+    private val gson: Gson, // For JSON serialization of simplified metadata
+    /** Where a gone path's file went (15.0's MV); lazy, so a start never builds it. */
+    private val gitFileAges: dagger.Lazy<GitFileAges>
 ) {
 
     private val rootDir: File
@@ -147,7 +152,9 @@ class VaultDiscoveryRepository @Inject constructor(
      * Resolve an Obsidian link target (`[[Note]]`, `[[folder/Note]]`, `[[Folder]]`, or a
      * relative markdown path) to a real vault entity. Mirrors Obsidian's resolution order:
      * exact path first, then `.md` extension, then a case-insensitive match on the basename
-     * or path suffix anywhere in the vault. Returns null if nothing matches.
+     * or path suffix anywhere in the vault. A path that is gone then leads where its file went,
+     * else to the only entry of the same name (15.0's MV, [GoneLinks]). Returns null if nothing
+     * matches.
      */
     suspend fun resolveLink(target: String): FileEntity? = withContext(Dispatchers.IO) {
         val clean = target.trim().removePrefix("/").removeSuffix("/")
@@ -160,15 +167,32 @@ class VaultDiscoveryRepository @Inject constructor(
         }
 
         // 2. Basename / path-suffix match across the whole vault.
+        val paths = fileDao.getAllPaths()
         val candidates = if (clean.endsWith(".md")) listOf(clean) else listOf(clean, "$clean.md")
-        val matchPath = fileDao.getAllPaths().firstOrNull { path ->
+        val matchPath = paths.firstOrNull { path ->
             candidates.any { c ->
                 path.equals(c, ignoreCase = true) ||
                     path.endsWith("/$c", ignoreCase = true) ||
                     path.substringAfterLast('/').equals(c, ignoreCase = true)
             }
         }
-        matchPath?.let { fileDao.getFile(it) }
+        if (matchPath != null) return@withContext fileDao.getFile(matchPath)
+
+        // 3. A path that is gone (15.0's MV, R32): the file moved since the link was written.
+        if ('/' !in clean) return@withContext null
+        val history = movesHistory()
+        GoneLinks.resolve(clean, paths) { old -> history?.movedTo(old) }?.let { fileDao.getFile(it) }
+    }
+
+    /** Git's history of the vault's files; null when it can't be read (no clone yet, a failed walk). */
+    private suspend fun movesHistory(): FileHistory? = try {
+        gitFileAges.get().history()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        // The class only: the message can hold a note's path.
+        Log.w("VaultDiscovery", "No history for a gone link: ${e.javaClass.simpleName}")
+        null
     }
 
     /**

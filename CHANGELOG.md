@@ -32,6 +32,10 @@ The int8 encoder waits, without a date.
   (a note edited since keeps its edit). A link that still finds the note stays as written; a bare
   `[[Name]]` follows a rename only when no other note had the old name. Private notes, today's note,
   the desktop's mirrors, worklogs and Claude's memory don't move, and a name already taken is refused.
+- **Links to a moved note still open it** (15.0's MV, the owner's R32 and R36): a link naming a path
+  that's gone, written before the note moved or by a desktop, opens the note where git's history says
+  it went, else the only note of that name; a Chat answer's sources saved before a move open the note
+  where it is now.
 
 ### Changed
 
@@ -57,6 +61,8 @@ The int8 encoder waits, without a date.
   did.
 - **Renaming a picture** (15.0's MV): renaming a file that isn't a note no longer adds ".md" to the
   name typed (a photo renamed "sunset.png" became "sunset.png.md").
+- **Links to a heading** (15.0's MV): `[[Note#Heading]]` opens the note instead of saying it wasn't
+  found, and a link to a heading of the note already open (`[[#Heading]]`) no longer reports one.
 
 ## [14.1.0] — 2026-12-17
 
