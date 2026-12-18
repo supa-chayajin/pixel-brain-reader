@@ -54,6 +54,12 @@ object WidgetNav {
     /** The vault pings' notice (15.0's VP): Daily, then a sync ([syncsOnOpen]), no parameter. */
     const val SCREEN_VAULT_PING = "vault_ping"
 
+    /**
+     * The component the vault pings' notice starts (15.0's VP): a non-exported alias of MainActivity,
+     * so only the app itself can ask its sync. The same address sent to MainActivity only opens Daily.
+     */
+    const val VAULT_PING_ALIAS = "cloud.wafflecommons.pixelbrainreader.VaultPingOpen"
+
     /** A meeting's prep (12.12): the only key that takes a parameter, [QUERY_ENTRY], a timeline entry's UUID. */
     const val SCREEN_MEETING_PREP = "meeting_prep"
     const val QUERY_ENTRY = "entry"
@@ -104,8 +110,13 @@ object WidgetNav {
         else -> null
     }
 
-    /** True when opening [screen] also asks a sync: the vault pings' notice (the owner's answer of 2026-12-18). */
-    fun syncsOnOpen(screen: String?): Boolean = screen == SCREEN_VAULT_PING
+    /**
+     * True when opening [screen] also asks a sync: the vault pings' notice (the owner's answer of
+     * 2026-12-18), and only when it came through [VAULT_PING_ALIAS] ([componentClass]), which no other
+     * app can start.
+     */
+    fun syncsOnOpen(screen: String?, componentClass: String?): Boolean =
+        screen == SCREEN_VAULT_PING && componentClass == VAULT_PING_ALIAS
 
     /**
      * An EXPLICIT (component-targeted, therefore non-browsable) intent that opens [screen] in the
@@ -119,6 +130,9 @@ object WidgetNav {
             data = "$SCHEME://$HOST_OPEN?$QUERY_SCREEN=$screen$extra".toUri()
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
+
+    /** The vault pings' notice's tap: Daily through [VAULT_PING_ALIAS], which asks the sync. */
+    fun vaultPingIntent(context: Context): Intent = openIntent(context, SCREEN_VAULT_PING).setClassName(context, VAULT_PING_ALIAS)
 
     /**
      * An explicit intent that only opens the app, where it was (13.6, WM2: a widget hidden in the

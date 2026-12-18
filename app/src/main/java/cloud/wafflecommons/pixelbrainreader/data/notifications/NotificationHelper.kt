@@ -205,7 +205,7 @@ object NotificationHelper {
             .setOnlyAlertOnce(true)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(public.build())
-            .setContentIntent(activityPending(context, 8, WidgetNav.openIntent(context, WidgetNav.SCREEN_VAULT_PING)))
+            .setContentIntent(activityPending(context, 8, WidgetNav.vaultPingIntent(context)))
         notify(context, NOTIF_VAULT_PINGS, builder)
     }
 

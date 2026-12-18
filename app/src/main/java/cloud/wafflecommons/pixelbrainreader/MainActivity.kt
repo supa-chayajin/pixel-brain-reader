@@ -486,7 +486,7 @@ class MainActivity : FragmentActivity() {
                         try { intent.data?.getQueryParameter(WidgetNav.QUERY_ENTRY) } catch (e: Exception) { null }
                     )
                     if (route != null) pendingDestination = route
-                    if (route != null && WidgetNav.syncsOnOpen(screen)) pendingSync = true
+                    if (route != null && WidgetNav.syncsOnOpen(screen, intent.component?.className)) pendingSync = true
                 }
                 WidgetNav.HOST_CAPTURE -> if (!VaultWriteGate.refuses()) pendingCapture = true
                 "import" -> if (!VaultWriteGate.refuses()) {

@@ -45,13 +45,19 @@ class WidgetNavTest {
     }
 
     @Test
-    fun `the vault pings' notice opens Daily and asks a sync, no other key does (15_0, VP)`() {
+    fun `the vault pings' notice opens Daily and asks a sync through the app's own alias only (15_0, VP)`() {
+        val alias = WidgetNav.VAULT_PING_ALIAS
         assertEquals("daily_note", WidgetNav.screenToRoute(WidgetNav.SCREEN_VAULT_PING))
         assertEquals("daily_note", WidgetNav.screenToRoute(WidgetNav.SCREEN_VAULT_PING, "20_Projects/x.md"))
-        assertTrue(WidgetNav.syncsOnOpen(WidgetNav.SCREEN_VAULT_PING))
-        assertFalse(WidgetNav.syncsOnOpen(WidgetNav.SCREEN_DAILY))
-        assertFalse(WidgetNav.syncsOnOpen(null))
-        assertFalse(WidgetNav.syncsOnOpen("vault_ping/../settings"))
+        assertTrue(WidgetNav.syncsOnOpen(WidgetNav.SCREEN_VAULT_PING, alias))
+        // Another app can reach MainActivity (it is exported), never the alias: Daily opens, no sync.
+        assertFalse(WidgetNav.syncsOnOpen(WidgetNav.SCREEN_VAULT_PING, "cloud.wafflecommons.pixelbrainreader.MainActivity"))
+        assertFalse(WidgetNav.syncsOnOpen(WidgetNav.SCREEN_VAULT_PING, null))
+        assertFalse(WidgetNav.syncsOnOpen(WidgetNav.SCREEN_DAILY, alias))
+        assertFalse(WidgetNav.syncsOnOpen(null, alias))
+        assertFalse(WidgetNav.syncsOnOpen("vault_ping/../settings", alias))
+        // The alias the manifest declares, under the activities' package.
+        assertEquals(cloud.wafflecommons.pixelbrainreader.MainActivity::class.java.name.substringBeforeLast('.') + ".VaultPingOpen", alias)
     }
 
     @Test

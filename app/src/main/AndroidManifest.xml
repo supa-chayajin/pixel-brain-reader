@@ -90,6 +90,14 @@
                 android:resource="@xml/shortcuts" />
         </activity>
 
+        <!-- The vault pings' notice (15.0's VP): its tap asks a sync, so it comes through this alias,
+             which only the app can start. The same pixelbrain://open address sent to MainActivity
+             only opens Daily. -->
+        <activity-alias
+            android:name=".VaultPingOpen"
+            android:exported="false"
+            android:targetActivity=".MainActivity" />
+
         <activity-alias
             android:name="ViewPermissionUsageActivity"
             android:exported="true"
