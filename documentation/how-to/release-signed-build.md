@@ -76,7 +76,11 @@ them off every other device, and the property keeps the app installed after the 
 install over itself needs about 1.6 GB free on the emulator: the measure's traces, once Gradle has
 copied them, can go from `/sdcard/Android/media/cloud.wafflecommons.pixelbrainreader.baselineprofile/`,
 and the test app with `adb uninstall cloud.wafflecommons.pixelbrainreader.baselineprofile`. Put the
-debug build back afterwards: `ANDROID_SERIAL=$PHONE ./gradlew :app:installDebug`.
+debug build back afterwards: `ANDROID_SERIAL=$PHONE ./gradlew :app:assembleDebug`, then
+`adb -s $PHONE install -r app/build/outputs/apk/debug/app-debug.apk`. Gradle's own `installDebug`
+first copies the APK (about 650 MB for a debug build) to `/data/local/tmp/` and installs from there,
+so it needs room for two copies, and a failed attempt leaves its copy behind
+(`adb -s $PHONE shell rm /data/local/tmp/app-debug.apk`); `adb install` streams one.
 
 ## 2. Produce the signed APKs
 
