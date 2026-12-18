@@ -210,7 +210,9 @@ chores' definitions and the app's other files in the vault (project pins, feeds,
 custody, mood tags, games, experiments, the mission log's settings) stay the phone's, shown
 read-only there. Its XP is counted from its logs, never written as a total; its commits pass the
 confidentiality guard (decision 14); and when the phone pulls a move made elsewhere, it carries
-what its own files name, as after its own moves. A read-only device still never writes.
+what its own files name, as after its own moves. The private journal, People and the mission log
+stay the phone's and don't show there, and it posts only the vault pings' notice (the owner's third
+round, the same day). A read-only device still never writes.
 
 ## 19. Every tag has a GitHub release
 
