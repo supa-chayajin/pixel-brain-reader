@@ -102,6 +102,15 @@ The int8 encoder waits, without a date.
   `[`, `]`, `|`, `:` and the like), so "Sprint #12 review" makes "2026-12-18 Sprint 12 review" and
   the links to it work in Obsidian and follow a move. A note already named with a `#` still opens on a
   tap.
+- **The app's own start-up profile** (15.0's CS; the owner's answers of 18 December): the app carries
+  the code a cold start to Daily and its first screens (Mood, Habits) run, beside its libraries' own
+  profiles: Android compiles it ahead of time (at install with the install script, else after the
+  first start, in the phone's idle maintenance), and R8 lays the start's classes out first in the
+  APK. A test module, `baselineprofile`, writes it by walking the logged-in app on the phone emulator
+  and measures a cold start with and without it (the release how-to's step 1a); it brings the
+  Baseline Profile Gradle plugin and Macrobenchmark 1.5.0 and UiAutomator 2.4.1, approved by the
+  owner, none of them inside the app. On the emulator a cold start barely moves (an x86 image on a
+  desktop processor); the Fold is measured before the release.
 - **The install script installs each build's profile** (15.0's CS; the owner's answer of 18 December):
   `scripts/install-release.sh` installs the phone's and the watch's builds with the profile Android
   Studio writes beside each APK (the `.dm` in `<module>/release/baselineProfiles/`), so Android

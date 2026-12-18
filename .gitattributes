@@ -1,2 +1,4 @@
 app/src/main/assets/sentences_encoder.tflite filter=lfs diff=lfs merge=lfs -text
 app/src/main/assets/mermaid/mermaid.min.js -diff
+# The start-up profile (15.0's CS): written by :app:generateBaselineProfile, never by hand; a refresh rewrites it whole.
+app/src/main/generated/baselineProfiles/*.txt -diff linguist-generated=true
