@@ -53,11 +53,14 @@ The int8 encoder waits, without a date.
   never pulls, rebases or touches the vault's files, Room or today's board: it only reads, from git,
   what the desktop left you, in the sync digest's words (a new `@moi` line, a Claude report, a
   hand-off picked up, each with its project). One quiet notification lists everything still waiting,
-  updated in place and in every mode; under screen-share safe a work project's lines are only counted.
-  Its tap opens Daily and syncs, and any pull clears it. On by default, in Settings › Reminders, whose
-  line says when the last look was and how long the pings took after the desktop's commit. The
-  read-only device looks too: a fetch never changes its copy (settled decisions 6 and 18, amended on
-  2026-12-18). The privacy ledger lists these looks as "Vault pings".
+  updated in place and in every mode; under screen-share safe a work project's lines are only counted,
+  and turning it on takes them out of a notification already showing. Its tap opens Daily and syncs
+  (only the app's own tap: the same address sent by another app opens Daily without a sync), and any
+  pull clears it. On by default, in Settings › Reminders, whose line says when the last look was and
+  how long the pings took after the desktop's newest commit. When git can't read what waits, nothing
+  changes until the next look. The read-only device looks too, its notification named "New on GitHub"
+  (the phone's pushes wait there as well): a fetch never changes its copy (settled decisions 6 and 18,
+  amended on 2026-12-18). The privacy ledger lists these looks as "Vault pings".
 
 ### Changed
 

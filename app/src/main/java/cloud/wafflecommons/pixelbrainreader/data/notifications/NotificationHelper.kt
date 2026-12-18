@@ -21,7 +21,6 @@ import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEnergy
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodFeelings
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodScoreWords
 import cloud.wafflecommons.pixelbrainreader.data.sync.PingNotice
-import cloud.wafflecommons.pixelbrainreader.data.sync.VaultPings
 import cloud.wafflecommons.pixelbrainreader.data.wear.PhoneCopy
 import cloud.wafflecommons.pixelbrainreader.ui.privatevault.PrivateJournalActivity
 import cloud.wafflecommons.pixelbrainreader.widget.ui.WidgetNav
@@ -188,15 +187,16 @@ object NotificationHelper {
 
     /**
      * The vault pings' one notice (15.0's VP): every item still waiting on GitHub, in the sync digest's
-     * words; updated in place, quietly. Its tap opens Daily and syncs. The lock screen shows the count
-     * only.
+     * words; updated in place, quietly. Its tap opens Daily and syncs, through the app's own alias
+     * ([WidgetNav.vaultPingIntent]). A locked phone that hides sensitive content (the owner's Android
+     * setting) shows its count only. False when Android can't show it.
      */
-    fun postVaultPings(context: Context, notice: PingNotice) {
+    fun postVaultPings(context: Context, notice: PingNotice): Boolean {
         ensureChannels(context)
         val waiting = if (notice.count == 1) "1 new item on GitHub" else "${notice.count} new items on GitHub"
-        val public = baseBuilder(context, CHANNEL_VAULT_PINGS, title = VaultPings.TITLE, text = waiting)
+        val public = baseBuilder(context, CHANNEL_VAULT_PINGS, title = notice.name, text = waiting)
             .setPriority(NotificationCompat.PRIORITY_LOW)
-        val big = (notice.lines + listOfNotNull(notice.more.takeIf { it > 0 }?.let { "+$it more" })).joinToString("\n")
+        val big = notice.bigLines.joinToString("\n")
         val builder = baseBuilder(context, CHANNEL_VAULT_PINGS, title = notice.title, text = notice.text)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
@@ -207,6 +207,15 @@ object NotificationHelper {
             .setPublicVersion(public.build())
             .setContentIntent(activityPending(context, 8, WidgetNav.vaultPingIntent(context)))
         notify(context, NOTIF_VAULT_PINGS, builder)
+        return canShow(context, CHANNEL_VAULT_PINGS)
+    }
+
+    /** Whether a notification on [channelId] can show: the permission, the app's notifications and the channel on. */
+    private fun canShow(context: Context, channelId: String): Boolean {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return false
+        return ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED &&
+            manager.areNotificationsEnabled() &&
+            manager.getNotificationChannel(channelId)?.importance != NotificationManager.IMPORTANCE_NONE
     }
 
     /** True while the vault pings' notice shows (neither tapped, swiped nor cleared). */

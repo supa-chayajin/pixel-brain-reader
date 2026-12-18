@@ -1260,17 +1260,37 @@ class JGitProvider @Inject constructor(
         }
     }
 
-    /** The newest commit [firstId] and [secondId] share (their merge base), or null. */
+    /**
+     * The newest commit [firstId] and [secondId] share (their merge base); null without a clone or when
+     * the two histories share nothing (GitHub's rewritten). A commit that can't be read throws.
+     */
     suspend fun mergeBase(firstId: String, secondId: String): String? = withContext(Dispatchers.IO) {
+        gitMutex.withLock {
+            if (!isReady()) return@withLock null
+            Git.open(rootDir).use { git ->
+                RevWalk(git.repository).use { walk ->
+                    walk.revFilter = RevFilter.MERGE_BASE
+                    walk.markStart(walk.parseCommit(ObjectId.fromString(firstId)))
+                    walk.markStart(walk.parseCommit(ObjectId.fromString(secondId)))
+                    walk.next()?.name
+                }
+            }
+        }
+    }
+
+    /**
+     * The newest commit time, in milliseconds, of the commits [toId] has and [sinceId] hasn't (the closest
+     * to the push that brought them), at most [max] of them looked at; null when there are none.
+     */
+    suspend fun newestCommitTime(sinceId: String, toId: String, max: Int = 500): Long? = withContext(Dispatchers.IO) {
         gitMutex.withLock {
             if (!isReady()) return@withLock null
             try {
                 Git.open(rootDir).use { git ->
                     RevWalk(git.repository).use { walk ->
-                        walk.revFilter = RevFilter.MERGE_BASE
-                        walk.markStart(walk.parseCommit(ObjectId.fromString(firstId)))
-                        walk.markStart(walk.parseCommit(ObjectId.fromString(secondId)))
-                        walk.next()?.name
+                        walk.markStart(walk.parseCommit(ObjectId.fromString(toId)))
+                        walk.markUninteresting(walk.parseCommit(ObjectId.fromString(sinceId)))
+                        walk.asSequence().take(max).maxOfOrNull { it.commitTime * 1000L }
                     }
                 }
             } catch (e: Exception) {
@@ -1281,29 +1301,10 @@ class JGitProvider @Inject constructor(
     }
 
     /**
-     * The earliest commit time, in milliseconds, of the commits [toId] has and [sinceId] hasn't, at most
-     * [max] of them looked at; null when there are none.
+     * What changed between two commits (a pull's before and after), renames paired. A failure reads as no
+     * change, unless [strict] (the vault pings: an unread diff must never clear their notice).
      */
-    suspend fun earliestCommitTime(sinceId: String, toId: String, max: Int = 500): Long? = withContext(Dispatchers.IO) {
-        gitMutex.withLock {
-            if (!isReady()) return@withLock null
-            try {
-                Git.open(rootDir).use { git ->
-                    RevWalk(git.repository).use { walk ->
-                        walk.markStart(walk.parseCommit(ObjectId.fromString(toId)))
-                        walk.markUninteresting(walk.parseCommit(ObjectId.fromString(sinceId)))
-                        walk.asSequence().take(max).minOfOrNull { it.commitTime * 1000L }
-                    }
-                }
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                null
-            }
-        }
-    }
-
-    /** What changed between two commits (a pull's before and after), renames paired. */
-    suspend fun changesBetween(fromId: String, toId: String): List<ChangedPath> = withContext(Dispatchers.IO) {
+    suspend fun changesBetween(fromId: String, toId: String, strict: Boolean = false): List<ChangedPath> = withContext(Dispatchers.IO) {
         if (fromId == toId) return@withContext emptyList()
         gitMutex.withLock {
             try {
@@ -1330,7 +1331,7 @@ class JGitProvider @Inject constructor(
                     }
                 }
             } catch (e: Exception) {
-                if (e is CancellationException) throw e
+                if (e is CancellationException || strict) throw e
                 Log.w("JGitProvider", "Couldn't diff $fromId..$toId: ${e.message}")
                 emptyList()
             }
@@ -1441,9 +1442,10 @@ class JGitProvider @Inject constructor(
     }
 
     /**
-     * Retrieve the file content at a specific Git commit revision.
+     * Retrieve the file content at a specific Git commit revision: null when the path isn't there, and on
+     * a failure unless [strict] (the vault pings: an unread text must never make every line new).
      */
-    suspend fun getFileContentAtCommit(relativePath: String, commitId: String): String? = withContext(Dispatchers.IO) {
+    suspend fun getFileContentAtCommit(relativePath: String, commitId: String, strict: Boolean = false): String? = withContext(Dispatchers.IO) {
         gitMutex.withLock {
             val gitDir = File(rootDir, ".git")
             if (!gitDir.isDirectory) return@withContext null
@@ -1460,7 +1462,7 @@ class JGitProvider @Inject constructor(
                     }
                 }
             } catch (e: Exception) {
-                if (e is CancellationException) throw e
+                if (e is CancellationException || strict) throw e
                 Log.e("JGitProvider", "Failed to retrieve content for $relativePath at $commitId", e)
                 null
             }

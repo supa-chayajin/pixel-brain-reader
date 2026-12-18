@@ -97,6 +97,7 @@ class PixelBrainApplication : Application(), Configuration.Provider {
         scheduleSecurityWatch()
         // 15.0 (VP): the vault pings look on every device, the read-only one too (decisions 6 and 18).
         appScope.launch { safely("Vault pings scheduling") { vaultPingScheduler.get().update() } }
+        appScope.launch { safely("Vault pings' notice") { vaultPingScheduler.get().followVisibility() } }
         cancelLegacyGoogleOutboxWorkers()
         // Hydrate the gamification profile from disk first thing so the level/XP shown across the
         // app (and the mutation baseline) is the real saved state from the first frame.

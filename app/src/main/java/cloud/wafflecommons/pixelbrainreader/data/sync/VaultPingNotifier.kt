@@ -10,13 +10,19 @@ import javax.inject.Singleton
 @Singleton
 class VaultPingNotifier @Inject constructor(@param:ApplicationContext private val context: Context) {
 
-    /** Shows the notice, or updates it in place. */
-    fun post(notice: PingNotice) = NotificationHelper.postVaultPings(context, notice)
+    /**
+     * Shows the notice, or updates it in place; false when Android can't show it (the permission, the
+     * app's notifications or the channel turned off).
+     */
+    fun post(notice: PingNotice): Boolean = NotificationHelper.postVaultPings(context, notice)
 
     /** Updates the notice only while it still shows: one the owner swiped away stays away. */
     fun refresh(notice: PingNotice) {
-        if (NotificationHelper.vaultPingsShowing(context)) NotificationHelper.postVaultPings(context, notice)
+        if (showing()) NotificationHelper.postVaultPings(context, notice)
     }
+
+    /** True while the notice shows (neither tapped, swiped nor cleared). */
+    fun showing(): Boolean = NotificationHelper.vaultPingsShowing(context)
 
     fun cancel() = NotificationHelper.cancelVaultPings(context)
 }

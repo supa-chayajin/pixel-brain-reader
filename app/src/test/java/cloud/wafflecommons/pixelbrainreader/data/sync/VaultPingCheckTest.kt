@@ -13,7 +13,10 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -37,8 +40,14 @@ class VaultPingCheckTest {
         coEvery { read() } answers { saved }
         coEvery { update(any()) } answers { saved = firstArg<(PingState) -> PingState>().invoke(saved) }
     }
+
+    /** What may show, as read from disk ([shown]), and the flow whose changes rebuild the notice. */
     private var shown = Visibility(mode = ContextMode.PERSONAL)
-    private val modes = mockk<ModesRepository> { coEvery { currentVisibility() } answers { shown } }
+    private val visibilities = MutableStateFlow(Visibility(mode = ContextMode.PERSONAL))
+    private val modes = mockk<ModesRepository> {
+        coEvery { currentVisibility() } answers { shown }
+        every { visibility } returns visibilities
+    }
     private val notifier = mockk<VaultPingNotifier>(relaxed = true)
     private val check = VaultPingCheck(jGit, coordinator, preferences, store, modes, notifier)
 
@@ -47,8 +56,18 @@ class VaultPingCheckTest {
     private var tracked = "o1"
     private var remote = "o1"
 
+    /** GitHub's commits on top of o1, the clone's last pull: what each holds since o1. */
     private val app = "20_Projects/21_Garden_Planner"
     private val report = "$app/Claude/Reports/2026-12-18 Audit.md"
+    private val review = "$app/Claude/Reports/2026-12-18 Review.md"
+    private val changes = mutableMapOf(
+        "o2" to listOf(ChangedPath(report, "add")),
+        "o3" to listOf(ChangedPath(report, "add"), ChangedPath(review, "add")),
+        // The desktop took the review back out.
+        "o4" to listOf(ChangedPath(report, "add"))
+    )
+    private var diffFails = false
+    private var unrelated = false
     private val now = 1_800_000_000_000L
 
     @Before
@@ -61,13 +80,14 @@ class VaultPingCheckTest {
             tracked = remote
             Result.success(Unit)
         }
-        // HEAD holds o1; GitHub's o2 adds a Claude report on top of it.
-        coEvery { jGit.mergeBase(any(), any()) } answers { if (tracked == "o2" && head != "o2") "o1" else tracked }
-        coEvery { jGit.changesBetween(any(), any()) } answers {
-            if (firstArg<String>() == "o1" && secondArg<String>() == "o2") listOf(ChangedPath(report, "add")) else emptyList()
+        coEvery { jGit.mergeBase(any(), any()) } answers { if (unrelated) null else if (head == tracked) tracked else "o1" }
+        coEvery { jGit.changesBetween(any(), any(), any()) } answers {
+            if (diffFails) throw java.io.IOException("unreadable pack")
+            if (firstArg<String>() == "o1") changes[secondArg()] ?: emptyList() else emptyList()
         }
-        coEvery { jGit.getFileContentAtCommit(any(), any()) } returns null
-        coEvery { jGit.earliestCommitTime("o1", "o2") } returns now - 7 * 60_000L
+        coEvery { jGit.getFileContentAtCommit(any(), any(), any()) } returns null
+        coEvery { jGit.newestCommitTime(any(), any(), any()) } returns now - 7 * 60_000L
+        every { notifier.post(any()) } returns true
     }
 
     @After
@@ -76,13 +96,27 @@ class VaultPingCheckTest {
     }
 
     @Test
-    fun `switched off, nothing is asked of GitHub and the notice goes`() = runTest {
+    fun `switched off, nothing is asked of GitHub, the notice goes and what it announced is forgotten`() = runTest {
+        saved = PingState(announced = setOf("x"), signature = "h1|o2")
         switch.value = false
 
         assertEquals(VaultPingCheck.Outcome.OFF, check.look(now))
 
         coVerify(exactly = 0) { jGit.remoteHead() }
         verify { notifier.cancel() }
+        assertTrue(saved.announced.isEmpty())
+        assertEquals("", saved.signature)
+    }
+
+    @Test
+    fun `turned off and on again, what still waits is announced again`() = runTest {
+        remote = "o2"
+        check.look(now)
+        check.switchedOff()
+
+        check.look(now + 900_000)
+
+        verify(exactly = 2) { notifier.post(any()) }
     }
 
     @Test
@@ -116,7 +150,7 @@ class VaultPingCheckTest {
     fun `GitHub moved, a fetch only, then one notice of what waits, its delay measured`() = runTest {
         remote = "o2"
         val posted = slot<PingNotice>()
-        every { notifier.post(capture(posted)) } returns Unit
+        every { notifier.post(capture(posted)) } returns true
 
         assertEquals(VaultPingCheck.Outcome.CHECKED, check.look(now))
 
@@ -125,6 +159,8 @@ class VaultPingCheckTest {
         assertEquals("📄 2026-12-18 Audit · Garden Planner", posted.captured.text)
         assertEquals(setOf(PingItem(app, PingItem.Kind.REPORT, report).key), saved.announced)
         assertEquals("h1|o2", saved.signature)
+        // Measured from the newest commit the look fetched.
+        coVerify { jGit.newestCommitTime("o1", "o2", any()) }
         assertEquals(listOf(7L), saved.delays)
         // The fetch released the coordinator's lock.
         assertFalse(coordinator.mutex.isLocked)
@@ -142,6 +178,22 @@ class VaultPingCheckTest {
         verify(exactly = 1) { notifier.post(any()) }
         verify(exactly = 0) { notifier.refresh(any()) }
         assertEquals(listOf(7L), saved.delays)
+    }
+
+    @Test
+    fun `an item that went leaves the notice, updated only, never posted again`() = runTest {
+        remote = "o3"
+        check.look(now)
+        val refreshed = slot<PingNotice>()
+        every { notifier.refresh(capture(refreshed)) } returns Unit
+        remote = "o4"
+
+        assertEquals(VaultPingCheck.Outcome.CHECKED, check.look(now + 900_000))
+
+        verify(exactly = 1) { notifier.post(any()) }
+        assertEquals(1, refreshed.captured.count)
+        assertEquals("📄 2026-12-18 Audit · Garden Planner", refreshed.captured.text)
+        assertEquals(setOf(PingItem(app, PingItem.Kind.REPORT, report).key), saved.announced)
     }
 
     @Test
@@ -174,6 +226,73 @@ class VaultPingCheckTest {
     }
 
     @Test
+    fun `GitHub is asked outside the lock, so a pull's afterPull never waits on the network`() = runTest {
+        val answer = CompletableDeferred<String?>()
+        coEvery { jGit.remoteHead() } coAnswers { answer.await() }
+        val looking = launch { check.look(now) }
+        runCurrent()
+        assertTrue(looking.isActive)
+
+        // Returns at once while the look still waits on GitHub.
+        check.afterPull(now)
+
+        assertEquals("h1|o1", saved.signature)
+        answer.complete("o1")
+        looking.join()
+    }
+
+    @Test
+    fun `a diff git can't read changes nothing and is read again at the next look`() = runTest {
+        remote = "o2"
+        check.look(now)
+        // A local commit moves HEAD, and the diff can't be read this time.
+        head = "h2"
+        diffFails = true
+
+        assertEquals(VaultPingCheck.Outcome.UNCHANGED, check.look(now + 900_000))
+
+        verify(exactly = 0) { notifier.cancel() }
+        assertEquals("h1|o2", saved.signature)
+        assertEquals(1, saved.announced.size)
+
+        diffFails = false
+        assertEquals(VaultPingCheck.Outcome.CHECKED, check.look(now + 1_800_000))
+        assertEquals("h2|o2", saved.signature)
+        verify(exactly = 1) { notifier.post(any()) }
+        verify(exactly = 0) { notifier.cancel() }
+    }
+
+    @Test
+    fun `a notice Android couldn't show isn't counted as announced`() = runTest {
+        remote = "o2"
+        every { notifier.post(any()) } returns false
+
+        check.look(now)
+
+        assertTrue(saved.announced.isEmpty())
+        assertEquals("h1|o2", saved.signature)
+        assertTrue(saved.delays.isEmpty())
+        // Shown at the next change, once notifications are back on.
+        every { notifier.post(any()) } returns true
+        head = "h2"
+        check.look(now + 900_000)
+        verify(exactly = 2) { notifier.post(any()) }
+        assertEquals(1, saved.announced.size)
+    }
+
+    @Test
+    fun `GitHub rewritten, nothing is told new and the histories aren't walked again`() = runTest {
+        remote = "o2"
+        unrelated = true
+
+        assertEquals(VaultPingCheck.Outcome.CHECKED, check.look(now))
+        assertEquals(VaultPingCheck.Outcome.UNCHANGED, check.look(now + 900_000))
+
+        verify(exactly = 0) { notifier.post(any()) }
+        coVerify(exactly = 1) { jGit.mergeBase(any(), any()) }
+    }
+
+    @Test
     fun `GitHub unreachable, the look says so and changes nothing`() = runTest {
         coEvery { jGit.remoteHead() } throws java.io.IOException("offline")
 
@@ -198,14 +317,16 @@ class VaultPingCheckTest {
     }
 
     @Test
-    fun `a read-only device looks the same way (decision 18's exception)`() = runTest {
+    fun `a read-only device looks the same way, its notice named for GitHub (decision 18's exception)`() = runTest {
         VaultWriteGate.readOnly = true
         remote = "o2"
+        val posted = slot<PingNotice>()
+        every { notifier.post(capture(posted)) } returns true
 
         assertEquals(VaultPingCheck.Outcome.CHECKED, check.look(now))
 
         coVerify(exactly = 1) { jGit.fetchOnly() }
-        verify(exactly = 1) { notifier.post(any()) }
+        assertEquals("New on GitHub", posted.captured.title)
     }
 
     @Test
@@ -213,7 +334,7 @@ class VaultPingCheckTest {
         remote = "o2"
         shown = Visibility(mode = ContextMode.OFF, screenShareSafe = true, workFolders = listOf(app))
         val posted = slot<PingNotice>()
-        every { notifier.post(capture(posted)) } returns Unit
+        every { notifier.post(capture(posted)) } returns true
 
         check.look(now)
 
@@ -227,11 +348,51 @@ class VaultPingCheckTest {
     }
 
     @Test
-    fun `no clone, no look`() = runTest {
+    fun `screen-share safe turned on takes a work project's text out of the notice at once`() = runTest {
+        remote = "o2"
+        shown = Visibility(mode = ContextMode.OFF, workFolders = listOf(app))
+        check.look(now)
+        every { notifier.showing() } returns true
+        val refreshed = slot<PingNotice>()
+        every { notifier.refresh(capture(refreshed)) } returns Unit
+        val following = launch { check.followVisibility() }
+        runCurrent()
+
+        // The owner turns screen-share safe on before sharing the screen.
+        shown = Visibility(mode = ContextMode.OFF, screenShareSafe = true, workFolders = listOf(app))
+        visibilities.value = shown
+        runCurrent()
+        following.cancel()
+
+        assertEquals("1 hidden by screen-share safe", refreshed.captured.text)
+        verify(exactly = 1) { notifier.post(any()) }
+    }
+
+    @Test
+    fun `a notice the owner swiped away isn't rebuilt`() = runTest {
+        remote = "o2"
+        check.look(now)
+        every { notifier.showing() } returns false
+        val following = launch { check.followVisibility() }
+        runCurrent()
+
+        visibilities.value = Visibility(mode = ContextMode.OFF, screenShareSafe = true, workFolders = listOf(app))
+        runCurrent()
+        following.cancel()
+
+        verify(exactly = 0) { notifier.refresh(any()) }
+    }
+
+    @Test
+    fun `no clone or no token, the notice goes and the next login starts over`() = runTest {
+        remote = "o2"
+        check.look(now)
         coEvery { jGit.remoteHead() } returns null
 
-        assertEquals(VaultPingCheck.Outcome.NO_CLONE, check.look(now))
+        assertEquals(VaultPingCheck.Outcome.NO_CLONE, check.look(now + 900_000))
 
-        verify(exactly = 0) { notifier.post(any()) }
+        verify { notifier.cancel() }
+        assertTrue(saved.announced.isEmpty())
+        assertEquals("", saved.signature)
     }
 }

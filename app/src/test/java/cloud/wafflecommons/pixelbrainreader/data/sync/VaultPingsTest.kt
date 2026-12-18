@@ -82,6 +82,7 @@ class VaultPingsTest {
         assertEquals(3, notice.more)
         assertEquals(8, notice.count)
         assertEquals("From the desktop · 8 new", notice.title)
+        assertEquals("+3 more", notice.bigLines.last())
     }
 
     @Test
@@ -94,11 +95,38 @@ class VaultPingsTest {
 
         val notice = VaultPings.notice(items) { it == work }!!
 
-        assertEquals(listOf("☐ @moi Send the notes · Garden Planner", "2 hidden by screen-share safe"), notice.lines)
+        assertEquals(listOf("☐ @moi Send the notes · Garden Planner", "2 hidden by screen-share safe"), notice.bigLines)
         assertEquals(3, notice.count)
+        // "+N more" counts the items the first line leaves out, the hidden ones too.
+        assertEquals("☐ @moi Send the notes · Garden Planner · +2 more", notice.text)
         // Everything hidden: the count only.
         val hidden = VaultPings.notice(items.drop(1)) { true }!!
         assertEquals("2 hidden by screen-share safe", hidden.text)
+    }
+
+    @Test
+    fun `the hidden count is never left out and +N more counts items`() {
+        val items = (1..8).map { PingItem(app, PingItem.Kind.LINE, "@moi Task $it") } +
+            (1..2).map { PingItem(work, PingItem.Kind.LINE, "@moi Work $it") }
+
+        val notice = VaultPings.notice(items) { it == work }!!
+
+        // Four items, then the four left out, then the hidden two: five lines listed at most.
+        assertEquals((1..4).map { "☐ @moi Task $it · Garden Planner" } + listOf("+4 more", "2 hidden by screen-share safe"), notice.bigLines)
+        assertEquals(VaultPings.MAX_LINES, notice.lines.size + 1)
+        assertEquals("☐ @moi Task 1 · Garden Planner · +9 more", notice.text)
+        assertEquals("From the desktop · 10 new", notice.title)
+    }
+
+    @Test
+    fun `a read-only device names the notice for GitHub, the phone's pushes waiting there too`() {
+        val items = listOf(PingItem(app, PingItem.Kind.LINE, "@moi Send the notes"), PingItem(work, PingItem.Kind.PICKED_UP, "Check the build"))
+
+        val notice = VaultPings.notice(items, VaultPings.name(readOnly = true)) { false }!!
+
+        assertEquals("New on GitHub", notice.name)
+        assertEquals("New on GitHub · 2 new", notice.title)
+        assertEquals("From the desktop", VaultPings.name(readOnly = false))
     }
 
     @Test
@@ -136,6 +164,10 @@ class VaultPingsTest {
         assertEquals(
             "Last look at 13:52. 1 ping so far, a median of 2 h after the desktop's commit.",
             VaultPings.statusLine(PingState(lastLookAt = at("2026-12-18T13:52"), delays = listOf(120)), now, zone)
+        )
+        assertEquals(
+            "Last look at 13:52. 1 ping so far, a median of less than a minute after the desktop's commit.",
+            VaultPings.statusLine(PingState(lastLookAt = at("2026-12-18T13:52"), delays = listOf(0)), now, zone)
         )
     }
 }

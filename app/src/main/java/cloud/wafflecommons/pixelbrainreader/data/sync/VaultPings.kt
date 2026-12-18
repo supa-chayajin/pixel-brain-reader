@@ -18,8 +18,23 @@ data class PingItem(val root: String, val kind: Kind, val text: String) {
     }
 }
 
-/** The notice a look posts: its [title], one line of [text], the [lines] it lists, the [more] it leaves out, all [count] items. */
-data class PingNotice(val title: String, val text: String, val lines: List<String>, val more: Int, val count: Int)
+/**
+ * The notice a look posts: its [name] (all a hidden lock screen shows), its [title], one line of [text],
+ * the item [lines] it lists, the [more] items it leaves out, the [held] line counting what screen-share
+ * safe hides, all [count] items.
+ */
+data class PingNotice(
+    val name: String,
+    val title: String,
+    val text: String,
+    val lines: List<String>,
+    val more: Int,
+    val held: String?,
+    val count: Int
+) {
+    /** The expanded notice: the items listed, "+N more" of them, then what screen-share safe hides. */
+    val bigLines: List<String> get() = lines + listOfNotNull(more.takeIf { it > 0 }?.let { "+$it more" }, held)
+}
 
 /** What the vault pings keep on the device (15.0's VP), never in the vault. */
 data class PingState(
@@ -29,7 +44,7 @@ data class PingState(
     val signature: String = "",
     val lastLookAt: Long = 0L,
     val lastLookFailed: Boolean = false,
-    /** Minutes from the desktop's first new commit to the notice, the newest last. */
+    /** Minutes from the newest commit a look fetched to its notice, the newest last. */
     val delays: List<Long> = emptyList()
 )
 
@@ -40,9 +55,13 @@ data class PingState(
  */
 object VaultPings {
 
+    /** The notice's name on the phone, where everything waiting came from elsewhere: the desktops. */
     const val TITLE = "From the desktop"
 
-    /** The lines a notice lists before "+N more". */
+    /** Its name on a read-only device, where the phone's own pushes wait too. */
+    const val READ_ONLY_TITLE = "New on GitHub"
+
+    /** The lines a notice lists, the screen-share safe count included, before "+N more". */
     const val MAX_LINES = 5
 
     /** The delays kept, the oldest dropped first. */
@@ -57,21 +76,27 @@ object VaultPings {
             n.pickedUp.map { PingItem(n.root, PingItem.Kind.PICKED_UP, it) }
     }
 
+    fun name(readOnly: Boolean): String = if (readOnly) READ_ONLY_TITLE else TITLE
+
     /** The items no look announced yet. */
     fun fresh(items: List<PingItem>, announced: Set<String>): List<PingItem> = items.filter { it.key !in announced }
 
     /**
-     * The notice for every item still waiting, in the sync digest's words, each with its project. A
-     * project [hidden] says (screen-share safe) keeps its text out: its items count in one line.
+     * The notice, named [name], for every item still waiting, in the sync digest's words, each with its
+     * project. A project [hidden] says (screen-share safe) keeps its text out: its items count in one
+     * line, which is never left out. "+N more" counts items, never lines.
      */
-    fun notice(items: List<PingItem>, hidden: (String) -> Boolean): PingNotice? {
+    fun notice(items: List<PingItem>, name: String = TITLE, hidden: (String) -> Boolean): PingNotice? {
         if (items.isEmpty()) return null
-        val (shown, held) = items.partition { !hidden(it.root) }
-        val lines = shown.map(::line) + listOfNotNull(held.size.takeIf { it > 0 }?.let { "$it hidden by screen-share safe" })
-        val listed = lines.take(MAX_LINES)
-        val title = if (items.size == 1) TITLE else "$TITLE · ${items.size} new"
-        val text = if (lines.size > 1) "${lines.first()} · +${lines.size - 1} more" else lines.first()
-        return PingNotice(title, text, listed, lines.size - listed.size, items.size)
+        val (shown, kept) = items.partition { !hidden(it.root) }
+        val held = kept.size.takeIf { it > 0 }?.let { "$it hidden by screen-share safe" }
+        val listed = shown.take(if (held != null) MAX_LINES - 1 else MAX_LINES).map(::line)
+        val title = if (items.size == 1) name else "$name · ${items.size} new"
+        // The collapsed line: the first item listed, else the hidden count, and the items it leaves out.
+        val first = listed.firstOrNull() ?: held.orEmpty()
+        val rest = items.size - if (listed.isNotEmpty()) 1 else kept.size
+        val text = if (rest > 0) "$first · +$rest more" else first
+        return PingNotice(name, title, text, listed, shown.size - listed.size, held, items.size)
     }
 
     /** "☐ Send the notes · App", "📄 Audit · App", "✓ Picked up: Ship it · App". */
@@ -104,6 +129,7 @@ object VaultPings {
     }
 
     private fun minutes(total: Long): String = when {
+        total < 1 -> "less than a minute"
         total < 60 -> "$total min"
         total % 60 == 0L -> "${total / 60} h"
         else -> "${total / 60} h " + String.format(Locale.ROOT, "%02d", total % 60)

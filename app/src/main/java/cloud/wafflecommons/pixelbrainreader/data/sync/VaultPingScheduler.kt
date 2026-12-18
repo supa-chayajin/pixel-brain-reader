@@ -16,7 +16,8 @@ import javax.inject.Singleton
 
 /**
  * Keeps the vault pings' 15-minute look (15.0's VP) in step with Settings › Reminders' switch: at
- * every start, on every device, and when the switch moves. Off: the job and the notice go.
+ * every start, on every device, and when the switch moves. Off: the job and the notice go, and what
+ * it announced is forgotten.
  */
 @Singleton
 class VaultPingScheduler @Inject constructor(
@@ -33,9 +34,12 @@ class VaultPingScheduler @Inject constructor(
             workManager.enqueueUniquePeriodicWork(VaultPingWorker.UNIQUE_WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, request)
         } else {
             workManager.cancelUniqueWork(VaultPingWorker.UNIQUE_WORK_NAME)
-            check.get().clearNotice()
+            check.get().switchedOff()
         }
     }
+
+    /** From the app's start, for its life: the notice follows the mode and screen-share safe. */
+    suspend fun followVisibility() = check.get().followVisibility()
 
     private companion object {
         /** WorkManager's shortest period. */

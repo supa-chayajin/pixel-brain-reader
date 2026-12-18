@@ -92,13 +92,15 @@ data class SyncChange(
 /**
  * What the digest's "for you" lists between two commits (C4), read from git alone; 15.0's vault pings
  * read it the same way between what was pulled and what GitHub holds. [hasOwnHandoff] tells whether a
- * candidate sub-project folder holds its own hand-off file.
+ * candidate sub-project folder holds its own hand-off file; [strict] makes a text that can't be read
+ * throw instead of reading as absent.
  */
 internal suspend fun readProjectNews(
     jGitProvider: JGitProvider,
     changes: List<ChangedPath>,
     fromId: String,
     toId: String,
+    strict: Boolean = false,
     hasOwnHandoff: suspend (String) -> Boolean
 ): List<ProjectNews> {
     val subRoots = changes.mapNotNull { WhatsNew.subProjectCandidate(it.path) }.distinct().filter { hasOwnHandoff(it) }.toSet()
@@ -107,8 +109,8 @@ internal suspend fun readProjectNews(
     val earlierPath = changes.mapNotNull { change -> change.oldPath?.let { change.path to it } }.toMap()
     return WhatsNew.of(
         changes,
-        before = wanted.associateWith { jGitProvider.getFileContentAtCommit(earlierPath[it] ?: it, fromId) },
-        after = wanted.associateWith { jGitProvider.getFileContentAtCommit(it, toId) },
+        before = wanted.associateWith { jGitProvider.getFileContentAtCommit(earlierPath[it] ?: it, fromId, strict) },
+        after = wanted.associateWith { jGitProvider.getFileContentAtCommit(it, toId, strict) },
         subRoots = subRoots
     )
 }
@@ -142,6 +144,13 @@ class SyncDigestRepository @Inject constructor(
      */
     suspend fun recordPull(beforeHead: String?) {
         recordDigest(beforeHead)
+        pingsAfterPull()
+    }
+
+    /** A read-only device's copy made GitHub's again (no digest): the vault pings' notice follows. */
+    suspend fun afterReset() = pingsAfterPull()
+
+    private suspend fun pingsAfterPull() {
         try {
             vaultPings.get().afterPull()
         } catch (e: CancellationException) {

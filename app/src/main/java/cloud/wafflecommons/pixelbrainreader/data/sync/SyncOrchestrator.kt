@@ -444,6 +444,7 @@ class SyncOrchestrator @Inject constructor(
                 runCatching { dailyDashboardRepository.reloadTodayFromDiskReadOnly() }
                     .onFailure { if (it is CancellationException) throw it }
                 healthMetricsRepository.get().notifyChanged()
+                syncDigestRepository.get().afterReset()
             }
             checkReadOnlyDrift()
             result

@@ -93,21 +93,50 @@ class JGitProviderPingsTest {
         Git.open(vaultDir).use { assertTrue(it.status().call().isClean) }
         // What waits is told from git alone: where the two meet, and when the desktop committed.
         assertEquals(head, provider.mergeBase(head, desktop.name))
-        assertEquals(commitMillis(desktop), provider.earliestCommitTime(seen, desktop.name))
-        assertNull(provider.earliestCommitTime(desktop.name, desktop.name))
+        assertEquals(commitMillis(desktop), provider.newestCommitTime(seen, desktop.name))
+        assertNull(provider.newestCommitTime(desktop.name, desktop.name))
     }
 
     @Test
-    fun `the earliest of several new commits dates the look`() = runBlocking {
+    fun `the newest of several new commits dates the look, the closest to their push`() = runBlocking {
         assertTrue(provider.setupRepository(seed(), "main").isSuccess)
         val seen = provider.trackedHead()!!
-        val first = pushDesktopEdit(STORY, "one\n", whenSeconds = 1_800_000_000)
+        pushDesktopEdit(STORY, "one\n", whenSeconds = 1_800_000_000)
         val second = pushDesktopEdit(OTHER, "two\n", whenSeconds = 1_800_000_600)
 
         assertTrue(provider.fetchOnly().isSuccess)
 
         assertEquals(second.name, provider.trackedHead())
-        assertEquals(commitMillis(first), provider.earliestCommitTime(seen, second.name))
+        assertEquals(commitMillis(second), provider.newestCommitTime(seen, second.name))
+    }
+
+    @Test
+    fun `the pings' strict reads throw where the digest's read nothing, an absent file still reads null`() = runBlocking {
+        assertTrue(provider.setupRepository(seed(), "main").isSuccess)
+        val head = provider.headId()!!
+
+        // A commit this clone doesn't hold.
+        assertTrue(runCatching { provider.changesBetween(MISSING, head, strict = true) }.isFailure)
+        assertEquals(emptyList<ChangedPath>(), provider.changesBetween(MISSING, head))
+        assertTrue(runCatching { provider.getFileContentAtCommit(STORY, MISSING, strict = true) }.isFailure)
+        assertNull(provider.getFileContentAtCommit(STORY, MISSING))
+        assertTrue(runCatching { provider.mergeBase(MISSING, head) }.isFailure)
+        // A file that isn't at that commit is no failure.
+        assertNull(provider.getFileContentAtCommit("notes/absent.md", head, strict = true))
+        assertEquals(BASE, provider.getFileContentAtCommit(STORY, head, strict = true))
+    }
+
+    @Test
+    fun `GitHub's history rewritten shares nothing with the clone's`() = runBlocking {
+        assertTrue(provider.setupRepository(seed(), "main").isSuccess)
+        val head = provider.headId()!!
+        val rewritten = forcePushUnrelatedHistory()
+
+        assertTrue(provider.fetchOnly().isSuccess)
+
+        assertEquals(rewritten.name, provider.trackedHead())
+        assertNull(provider.mergeBase(head, rewritten.name))
+        assertEquals(head, provider.headId())
     }
 
     @Test
@@ -165,6 +194,18 @@ class JGitProviderPingsTest {
         }
     }
 
+    /** GitHub's main replaced by a history of its own (a force push), sharing no commit with the clone. */
+    private fun forcePushUnrelatedHistory(): ObjectId {
+        val dir = temp.newFolder()
+        return Git.init().setInitialBranch("main").setDirectory(dir).call().use { git ->
+            File(dir, OTHER).apply { parentFile?.mkdirs() }.writeText("a new start\n")
+            git.add().addFilepattern(".").call()
+            val id = git.commit().setMessage("new root").setAuthor("Desktop", "desktop@test.local").setSign(false).call().id
+            git.push().setRemote(remoteUri).setRefSpecs(RefSpec("refs/heads/main:refs/heads/main")).setForce(true).call()
+            id
+        }
+    }
+
     private fun commitMillis(id: ObjectId): Long =
         Git.open(remoteDir).use { git -> RevWalk(git.repository).use { it.parseCommit(id).commitTime * 1000L } }
 
@@ -172,5 +213,6 @@ class JGitProviderPingsTest {
         const val STORY = "notes/story.md"
         const val OTHER = "notes/other.md"
         const val BASE = "base line\n"
+        const val MISSING = "0123456789abcdef0123456789abcdef01234567"
     }
 }
