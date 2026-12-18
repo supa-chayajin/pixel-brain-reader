@@ -61,6 +61,22 @@ The int8 encoder waits, without a date.
   changes until the next look. The read-only device looks too, its notification named "New on GitHub"
   (the phone's pushes wait there as well): a fetch never changes its copy (settled decisions 6 and 18,
   amended on 2026-12-18). The privacy ledger lists these looks as "Vault pings".
+- **A second writing device** (15.0's SD; settled decision 18, amended on 2026-12-18): the login
+  offers a third role, Second device, beside This phone and Read-only. A second device (the tablet)
+  works with the vault as a desktop does: it edits, creates, renames, moves and deletes notes and
+  attachments; files what its Add box, the capture tile, the lock screen's notes shortcut and a share
+  bring into the inbox; writes hand-offs, TODO answers, meeting notes, a workshop's synthesis, board
+  moves and inbox filing; then commits and pushes. A clash with the phone goes to the sync conflict
+  screen, its copy named "(second appareil)". It ticks habits and completes chores into logs of its
+  own (`10_Journal/data/devices/<id>/`, a random id), which every device merges when it reads them,
+  and keeps its XP there: shown with the phone's, never written into it. Moods, health, today's
+  board, the habits' and chores' definitions and the app's other vault files stay the phone's, shown
+  there with "Change this on your phone."; the private journal, People and the mission log stay on
+  the phone and don't show. Its commits pass the confidentiality guard with the phone's list, read
+  once from a QR code the phone shows (Settings › Confidentiality guard › A second device,
+  photographed with the camera app, the photo deleted once read); until then they wait. Its
+  notifications are the vault pings' and the guard's, its widgets only show, and the AI stays off,
+  as on a read-only device. A role still changes only by logging out and in, with a fresh copy.
 
 ### Changed
 

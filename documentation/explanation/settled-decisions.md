@@ -212,6 +212,8 @@ read-only there. Its XP is counted from its logs, never written as a total; its 
 confidentiality guard (decision 14); and when the phone pulls a move made elsewhere, it carries
 what its own files name, as after its own moves. The private journal, People and the mission log
 stay the phone's and don't show there, and it posts only the vault pings' notice (the owner's third
+round, the same day) and the confidentiality guard's hold notice, so a held commit doesn't wait
+unseen; its widgets only show, and its AI stays off as on a read-only device (the owner's fourth
 round, the same day). A read-only device still never writes.
 
 ## 19. Every tag has a GitHub release
