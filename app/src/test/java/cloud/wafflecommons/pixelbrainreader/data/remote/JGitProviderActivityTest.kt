@@ -4,6 +4,7 @@ import android.content.Context
 import cloud.wafflecommons.pixelbrainreader.data.guard.CommitGuard
 import cloud.wafflecommons.pixelbrainreader.data.local.security.SecretManager
 import cloud.wafflecommons.pixelbrainreader.data.sync.ConflictResolver
+import cloud.wafflecommons.pixelbrainreader.data.sync.MovedNote
 import cloud.wafflecommons.pixelbrainreader.data.sync.SyncDigest
 import io.mockk.every
 import io.mockk.mockk
@@ -86,5 +87,23 @@ class JGitProviderActivityTest {
         assertEquals(listOf("recent"), commits.map { it.message })
         assertEquals(listOf("new.md", "old.md"), commits.single().paths.sorted())
         assertEquals(5_000_000L, commits.single().timeMillis)
+    }
+
+    @Test
+    fun `a move is one change with the path it had, in the digest and the recent commits`() = runBlocking {
+        val first = commitAt(1_000, "seed") { File(it, "a.md").writeText("A note that moves.") }
+        val second = commitAt(5_000, "move") { root ->
+            File(root, "30_Areas").mkdirs()
+            File(root, "a.md").renameTo(File(root, "30_Areas/a.md"))
+        }
+
+        val changes = provider.changesBetween(first, second)
+        assertEquals(listOf(ChangedPath("30_Areas/a.md", "rename", "a.md")), changes)
+        val digest = SyncDigest.of(changes, 0)
+        assertEquals(listOf(MovedNote("a.md", "30_Areas/a.md")), digest.moved)
+        assertEquals(emptyList<String>(), digest.added + digest.deleted)
+        assertEquals(1, digest.total)
+
+        assertEquals(listOf("30_Areas/a.md"), provider.commitsSince(sinceMillis = 3_000_000).single().paths)
     }
 }

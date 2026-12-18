@@ -18,7 +18,11 @@ import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** What the last pull brought from the remote (E5): notes added, changed and removed. */
+/** A note a pull moved or renamed (15.0's MV): its path before and after. */
+@Serializable
+data class MovedNote(val from: String, val to: String)
+
+/** What the last pull brought from the remote (E5): notes added, changed, moved and removed. */
 @Serializable
 data class SyncDigest(
     val atMillis: Long,
@@ -30,23 +34,28 @@ data class SyncDigest(
     val forYou: List<ProjectNews> = emptyList(),
     /** HEAD before and after that pull (K3, 12.20): a note's "Since your last sync". Null in older digests. */
     val beforeHead: String? = null,
-    val afterHead: String? = null
+    val afterHead: String? = null,
+    /** The notes it moved or renamed (15.0's MV, the owner's R35), never among [added] or [deleted]. */
+    val moved: List<MovedNote> = emptyList()
 ) {
-    val total: Int get() = added.size + modified.size + deleted.size
+    val total: Int get() = added.size + modified.size + deleted.size + moved.size
 
-    /** The notes the pull brought or changed: the file list marks them (K3, the owner's D4). */
-    val brought: Set<String> get() = (added + modified).toSet()
+    /** The notes the pull brought, changed or moved: the file list marks them (K3, the owner's D4). */
+    val brought: Set<String> get() = (added + modified + moved.map { it.to }).toSet()
 
     /** What the pull did to [path], for its history; null when it didn't touch it or the heads aren't known. */
     fun changeFor(path: String): SyncChange? {
-        if (path !in added && path !in modified) return null
+        val move = moved.firstOrNull { it.to == path }
+        if (path !in added && path !in modified && move == null) return null
         val before = beforeHead ?: return null
         val after = afterHead ?: return null
-        return SyncChange(beforeHead = before, afterHead = after, atMillis = atMillis, isNew = path in added)
+        return SyncChange(
+            beforeHead = before, afterHead = after, atMillis = atMillis, isNew = path in added, beforePath = move?.from
+        )
     }
 
     /** The top folders the changes landed in, busiest first. */
-    fun folders(): List<Pair<String, Int>> = (added + modified + deleted)
+    fun folders(): List<Pair<String, Int>> = (added + modified + deleted + moved.map { it.to })
         .groupingBy { it.substringBefore('/', "Vault") }
         .eachCount()
         .entries.sortedByDescending { it.value }
@@ -56,18 +65,29 @@ data class SyncDigest(
         /** Notes only: the app's own JSON (health, habits, moods…) and the git plumbing aren't news. */
         fun of(changes: List<ChangedPath>, atMillis: Long): SyncDigest {
             val notes = changes.filter { it.path.endsWith(".md") && !it.path.startsWith(".") }
+            val (moves, rest) = notes.partition { it.change == "rename" && it.oldPath != null }
             return SyncDigest(
                 atMillis = atMillis,
-                added = notes.filter { it.change == "add" || it.change == "rename" }.map { it.path }.sorted(),
-                modified = notes.filter { it.change == "modify" }.map { it.path }.sorted(),
-                deleted = notes.filter { it.change == "delete" }.map { it.path }.sorted()
+                added = rest.filter { it.change == "add" || it.change == "rename" }.map { it.path }.sorted(),
+                modified = rest.filter { it.change == "modify" }.map { it.path }.sorted(),
+                deleted = rest.filter { it.change == "delete" }.map { it.path }.sorted(),
+                moved = moves.map { MovedNote(from = it.oldPath.orEmpty(), to = it.path) }.sortedBy { it.to }
             )
         }
     }
 }
 
-/** What one pull did to a note: its text at [beforeHead] (none when [isNew]) became its text at [afterHead]. */
-data class SyncChange(val beforeHead: String, val afterHead: String, val atMillis: Long, val isNew: Boolean)
+/**
+ * What one pull did to a note: its text at [beforeHead] (none when [isNew]) became its text at [afterHead].
+ * [beforePath]: the path it had before, when the pull moved it (15.0's MV); null = the same path.
+ */
+data class SyncChange(
+    val beforeHead: String,
+    val afterHead: String,
+    val atMillis: Long,
+    val isNew: Boolean,
+    val beforePath: String? = null
+)
 
 /** Keeps the last pull's digest (in `filesDir`, it is about this device's syncs) until dismissed. */
 @Singleton
@@ -119,9 +139,11 @@ class SyncDigestRepository @Inject constructor(
                 .filter { File(vault, "$it/${DeskHandoffFormat.FILE_NAME}").isFile }.toSet()
         }
         val wanted = changes.filter { it.change != "delete" && WhatsNew.needsContent(it.path, subRoots) }.map { it.path }
+        // A moved file's earlier text is at its earlier path.
+        val earlierPath = changes.mapNotNull { change -> change.oldPath?.let { change.path to it } }.toMap()
         WhatsNew.of(
             changes,
-            before = wanted.associateWith { jGitProvider.getFileContentAtCommit(it, beforeHead) },
+            before = wanted.associateWith { jGitProvider.getFileContentAtCommit(earlierPath[it] ?: it, beforeHead) },
             after = wanted.associateWith { jGitProvider.getFileContentAtCommit(it, afterHead) },
             subRoots = subRoots
         )

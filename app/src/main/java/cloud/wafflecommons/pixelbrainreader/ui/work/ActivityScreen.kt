@@ -43,6 +43,7 @@ import cloud.wafflecommons.pixelbrainreader.data.modes.Visibility
 import cloud.wafflecommons.pixelbrainreader.data.remote.GitFileAges
 import cloud.wafflecommons.pixelbrainreader.data.remote.JGitProvider
 import cloud.wafflecommons.pixelbrainreader.data.sync.ProjectNews
+import cloud.wafflecommons.pixelbrainreader.data.sync.MovedNote
 import cloud.wafflecommons.pixelbrainreader.data.sync.SyncDigest
 import cloud.wafflecommons.pixelbrainreader.data.sync.SyncDigestRepository
 import cloud.wafflecommons.pixelbrainreader.ui.components.EmptyHint
@@ -139,7 +140,7 @@ fun ActivityScreen(onBack: () -> Unit, onOpenNote: (String) -> Unit, viewModel: 
             subtitle = d?.let {
                 val at = Instant.ofEpochMilli(it.atMillis).atZone(ZoneId.systemDefault())
                 "${at.format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT))}: " +
-                    "${it.added.size} new, ${it.modified.size} changed, ${it.deleted.size} removed."
+                    digestCounts(it) + "."
             } ?: "Nothing pulled from the remote yet on this phone."
         ) {
             d?.let {
@@ -207,9 +208,32 @@ private fun DigestLists(digest: SyncDigest, visibility: Visibility, onOpenNote: 
             if (shown.size > 15) Text("and ${shown.size - 15} more", style = MaterialTheme.typography.bodySmall)
         }
     }
+    // R35: a moved note shows once, under its new path, with the path it had (both visible in this mode).
+    val moved = digest.moved.filter { visibility.isVisible(it.to) && visibility.isVisible(it.from) }
+    if (moved.isNotEmpty()) {
+        Text("Moved", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 4.dp))
+        moved.take(15).forEach { move ->
+            Text(
+                movedLine(move),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.clickable { onOpenNote(move.to) }.padding(vertical = 3.dp)
+            )
+        }
+        if (moved.size > 15) Text("and ${moved.size - 15} more", style = MaterialTheme.typography.bodySmall)
+    }
     val removed = digest.deleted.filter { visibility.isVisible(it) }
     if (removed.isNotEmpty()) Text("Removed: " + removed.joinToString(", ") { title(it) }, style = MaterialTheme.typography.bodySmall)
 }
+
+/** "3 new, 1 changed, 2 removed", with the moves named only when there are some (15.0's MV). */
+internal fun digestCounts(digest: SyncDigest): String = buildString {
+    append("${digest.added.size} new, ${digest.modified.size} changed, ")
+    if (digest.moved.isNotEmpty()) append("${digest.moved.size} moved, ")
+    append("${digest.deleted.size} removed")
+}
+
+/** "Plan, was 00_Inbox/Plan": the note's name, then the path it had. */
+internal fun movedLine(move: MovedNote): String = "${title(move.to)}, was ${move.from.removeSuffix(".md")}"
 
 @Composable
 private fun CommitBars(days: List<Pair<LocalDate, Int>>) {
@@ -242,7 +266,7 @@ fun SyncDigestCard(onOpen: () -> Unit, viewModel: ActivityViewModel = hiltViewMo
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("From your last sync", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSecondaryContainer)
             Text(
-                "${d.added.size} new, ${d.modified.size} changed, ${d.deleted.size} removed — mostly in " +
+                digestCounts(d) + " — mostly in " +
                     d.folders().take(2).joinToString(" and ") { it.first },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSecondaryContainer

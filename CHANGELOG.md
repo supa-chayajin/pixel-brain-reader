@@ -17,6 +17,10 @@ The int8 encoder waits, without a date.
   Nano, Chat and Coach stay off, private notes stay out, nothing is written to the vault, and a
   release build never offers it. A login turns it off and stops a run in progress; Settings search
   finds Index the vault and Measure retrieval while it is on.
+- **Moved notes in the sync digest** (15.0's MV, the owner's R35): a note moved or renamed on another
+  device shows once, in a Moved group ("Plan, was 00_Inbox/Plan"), where it showed as a removed note
+  and a new one; its Time Machine compares it with its text before the move, and the digest's counts
+  name the moves.
 
 ### Changed
 

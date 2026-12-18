@@ -114,7 +114,8 @@ fun NoteTimeMachineSheet(
             }
             Pick.LastSync -> {
                 val sync = lastSync ?: return@LaunchedEffect
-                val before = if (sync.isNew) "" else onFetchRevisionContent(sync.beforeHead, null)
+                // A moved note's earlier text is at its earlier path (15.0's MV).
+                val before = if (sync.isNew) "" else onFetchRevisionContent(sync.beforeHead, sync.beforePath)
                 val after = onFetchRevisionContent(sync.afterHead, null)
                 if (before == null || after == null) RevisionState.Unreadable
                 else loaded(old = before, new = after, restorable = before.takeUnless { sync.isNew })
@@ -246,7 +247,11 @@ fun NoteTimeMachineSheet(
                             Text(
                                 text = when (current) {
                                     is Pick.Version -> current.commit.message
-                                    Pick.LastSync -> if (lastSync?.isNew == true) "New in your last sync." else "Changed by your last sync."
+                                    Pick.LastSync -> when {
+                                        lastSync?.isNew == true -> "New in your last sync."
+                                        lastSync?.beforePath != null -> "Moved by your last sync."
+                                        else -> "Changed by your last sync."
+                                    }
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Medium,
@@ -380,7 +385,11 @@ private fun LastSyncItem(sync: SyncChange, onClick: () -> Unit) {
             Column {
                 Text("Since your last sync", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 Text(
-                    text = (if (sync.isNew) "New from GitHub" else "Changed on GitHub") + " · " + dateOf(sync.atMillis),
+                    text = when {
+                        sync.isNew -> "New from GitHub"
+                        sync.beforePath != null -> "Moved on GitHub"
+                        else -> "Changed on GitHub"
+                    } + " · " + dateOf(sync.atMillis),
                     style = MaterialTheme.typography.labelSmall
                 )
             }

@@ -54,8 +54,8 @@ sealed class SyncResult {
 /** A commit for the activity views: when, by whom, its subject and the paths it touched. */
 data class CommitSummary(val id: String, val timeMillis: Long, val author: String, val message: String, val paths: List<String>)
 
-/** A path a pull changed, and how: "add", "modify", "delete" or "rename". */
-data class ChangedPath(val path: String, val change: String)
+/** A path a pull changed, and how: "add", "modify", "delete" or "rename" (then [oldPath] is the path it had, 15.0's MV). */
+data class ChangedPath(val path: String, val change: String, val oldPath: String? = null)
 
 data class GitCommitDto(
     val commitId: String,
@@ -1203,7 +1203,9 @@ class JGitProvider @Inject constructor(
                                     org.eclipse.jgit.diff.DiffEntry.ChangeType.ADD -> ChangedPath(entry.newPath, "add")
                                     org.eclipse.jgit.diff.DiffEntry.ChangeType.DELETE -> ChangedPath(entry.oldPath, "delete")
                                     org.eclipse.jgit.diff.DiffEntry.ChangeType.MODIFY -> ChangedPath(entry.newPath, "modify")
-                                    else -> ChangedPath(entry.newPath, "rename")
+                                    org.eclipse.jgit.diff.DiffEntry.ChangeType.RENAME -> ChangedPath(entry.newPath, "rename", entry.oldPath)
+                                    // A copy leaves its source in place: the new path is a new file.
+                                    org.eclipse.jgit.diff.DiffEntry.ChangeType.COPY -> ChangedPath(entry.newPath, "add")
                                 }
                             }
                         }
@@ -1231,6 +1233,8 @@ class JGitProvider @Inject constructor(
                         walk.markStart(walk.parseCommit(head))
                         org.eclipse.jgit.diff.DiffFormatter(org.eclipse.jgit.util.io.DisabledOutputStream.INSTANCE).use { diff ->
                             diff.setRepository(repo)
+                            // A move is one path, its new one (15.0's MV): never a delete and an add.
+                            diff.isDetectRenames = true
                             val result = mutableListOf<CommitSummary>()
                             for (commit in walk) {
                                 // A shallow clone's oldest commit has no parent here: diffed against
