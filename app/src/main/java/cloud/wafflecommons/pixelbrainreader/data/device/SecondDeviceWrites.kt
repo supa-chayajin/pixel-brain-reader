@@ -39,6 +39,12 @@ interface SecondDevicePlaces {
     fun allows(path: String): Boolean
     fun allowsFolder(folder: String): Boolean
 
+    /**
+     * [allows] for a screen deciding what to offer (15.0's SD6): it reads nothing from the disk, so a
+     * place may be a moment old; the write asks [allows] again.
+     */
+    fun offers(path: String): Boolean = allows(path)
+
     companion object {
         val NONE: SecondDevicePlaces = object : SecondDevicePlaces {
             override fun allows(path: String) = false
@@ -65,8 +71,22 @@ class SecondDevicePolicy @Inject constructor(
     override fun allowsFolder(folder: String): Boolean =
         SecondDevicePaths.allowsFolder(folder, LocalDate.now(), deviceRole.deviceId(), missionLogFolder())
 
+    override fun offers(path: String): Boolean =
+        SecondDevicePaths.allows(path, LocalDate.now(), deviceRole.deviceId(), lastFolder)
+
+    /** The mission log's folder as the last write read it, for [offers]: a screen never reads the disk. */
+    @Volatile
+    private var lastFolder: String? = null
+
+    /** Reads the mission log's folder again for [offers]; off the main thread (`PixelBrainApplication` at start). */
+    fun refresh() {
+        missionLogFolder()
+    }
+
     /** The folder named in the mission log's settings; null (the default folder) when they can't be read. */
-    private fun missionLogFolder(): String? = try {
+    private fun missionLogFolder(): String? = readMissionLogFolder().also { lastFolder = it }
+
+    private fun readMissionLogFolder(): String? = try {
         val file = File(File(context.filesDir, "vault"), MissionLogRepository.SETTINGS_PATH)
         if (!file.isFile) {
             null

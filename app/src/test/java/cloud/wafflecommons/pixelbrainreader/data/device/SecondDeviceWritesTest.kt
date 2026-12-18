@@ -1,20 +1,31 @@
 package cloud.wafflecommons.pixelbrainreader.data.device
 
+import android.content.Context
 import cloud.wafflecommons.pixelbrainreader.data.vault.VaultSchema
+import cloud.wafflecommons.pixelbrainreader.data.work.MissionLogRepository
+import io.mockk.every
+import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
 import java.time.LocalDate
 
 /** 15.0's SD2: where a second device may write, and the permit that opens it. */
 class SecondDeviceWritesTest {
+
+    @get:Rule
+    val temp = TemporaryFolder()
 
     private val today = LocalDate.of(2026, 12, 18)
     private val id = "0a1b2c3d"
@@ -136,6 +147,45 @@ class SecondDeviceWritesTest {
             assertFalse(elsewhere.await())
         }
         assertFalse(SecondDeviceWrites.active)
+    }
+
+    @Test
+    fun `a screen offers a second device its notes, the phone everything and the read-only device nothing`() {
+        VaultWriteGate.places = inboxOnly
+        assertTrue(VaultWriteGate.allowsNote("10_Journal/system/boards.json"))
+        assertFalse(VaultWriteGate.refusesNote(null))
+        assertEquals(VaultWriteGate.REFUSAL_MESSAGE, VaultWriteGate.refusalMessage)
+
+        VaultWriteGate.follow(DeviceKind.SECOND)
+        assertTrue("outside a permit too: a screen only offers", VaultWriteGate.allowsNote("00_Inbox/Idea.md"))
+        assertTrue("a note not named yet", VaultWriteGate.allowsNote(null))
+        assertFalse(VaultWriteGate.allowsNote("30_Areas/Health.md"))
+        assertTrue(VaultWriteGate.refusesNote("30_Areas/Health.md"))
+        assertFalse("a permit is still needed to write", VaultWriteGate.permits("00_Inbox/Idea.md"))
+        assertEquals(VaultWriteGate.SECOND_DEVICE_REFUSAL, VaultWriteGate.refusalMessage)
+
+        VaultWriteGate.follow(DeviceKind.READ_ONLY)
+        assertFalse(VaultWriteGate.allowsNote("00_Inbox/Idea.md"))
+        assertTrue(VaultWriteGate.refusesNote(null))
+        assertEquals(VaultWriteGate.REFUSAL_MESSAGE, VaultWriteGate.refusalMessage)
+    }
+
+    @Test
+    fun `a screen's offer reads the mission log's folder as the last write read it`() {
+        val files = temp.newFolder("files")
+        File(files, "vault/${MissionLogRepository.SETTINGS_PATH}").apply { parentFile?.mkdirs() }
+            .writeText("""{"folder": "20_Projects/21_Work/Log"}""")
+        val policy = SecondDevicePolicy(
+            mockk<Context> { every { filesDir } returns files },
+            mockk<DeviceRole> { every { deviceId() } returns this@SecondDeviceWritesTest.id }
+        )
+        val logNote = "20_Projects/21_Work/Log/2026-12.md"
+
+        assertTrue("nothing read yet: the default folder", policy.offers(logNote))
+        assertFalse(policy.offers("30_Areas/Mission log/2026-12.md"))
+        assertFalse("a write reads the settings", policy.allows(logNote))
+        assertFalse(policy.offers(logNote))
+        assertTrue(policy.offers("30_Areas/Mission log/2026-12.md"))
     }
 
     private val inboxOnly = object : SecondDevicePlaces {

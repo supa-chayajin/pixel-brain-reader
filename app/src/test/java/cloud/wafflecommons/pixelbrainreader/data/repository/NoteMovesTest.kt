@@ -1,5 +1,8 @@
 package cloud.wafflecommons.pixelbrainreader.data.repository
 
+import cloud.wafflecommons.pixelbrainreader.data.device.DeviceKind
+import cloud.wafflecommons.pixelbrainreader.data.device.SecondDevicePaths
+import cloud.wafflecommons.pixelbrainreader.data.device.SecondDevicePlaces
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.guard.CommitHeldException
 import cloud.wafflecommons.pixelbrainreader.data.local.dao.FileContentDao
@@ -79,7 +82,76 @@ class NoteMovesTest {
 
     @After
     fun tearDown() {
-        VaultWriteGate.readOnly = false
+        VaultWriteGate.follow(DeviceKind.PHONE)
+        VaultWriteGate.places = SecondDevicePlaces.NONE
+    }
+
+    /** A second device (15.0's SD6) whose lowest writers check where they write, as the real ones do. */
+    private fun becomeSecondDevice() {
+        VaultWriteGate.follow(DeviceKind.SECOND)
+        VaultWriteGate.places = object : SecondDevicePlaces {
+            override fun allows(path: String) = SecondDevicePaths.allows(path, today, "0a1b2c3d", null)
+            override fun allowsFolder(folder: String) = SecondDevicePaths.allowsFolder(folder, today, "0a1b2c3d", null)
+        }
+        coEvery { noteRepository.saveNote(any(), any()) } answers {
+            VaultWriteGate.check(firstArg<String>())
+            disk[firstArg()] = secondArg()
+        }
+        coEvery { fileRepository.moveOnDisk(any(), any()) } answers {
+            val from = firstArg<String>()
+            val to = secondArg<String>()
+            VaultWriteGate.check(from)
+            VaultWriteGate.check(to)
+            disk.keys.filter { it == from || it.startsWith("$from/") }.forEach { disk[to + it.removePrefix(from)] = disk.remove(it)!! }
+            Result.success(Unit)
+        }
+    }
+
+    @Test
+    fun `a second device moves its note and the links it may write, and leaves the phone's to the phone`() = runBlocking {
+        becomeSecondDevice()
+        disk["00_Inbox/Plan.md"] = "# Plan"
+        disk["30_Areas/Hub.md"] = "See [[00_Inbox/Plan]]."
+        disk["10_Journal/system/Index.md"] = "Plan: [[00_Inbox/Plan]]."
+        disk["10_Journal/2026-12-18.md"] = "- 09:00 Read [[00_Inbox/Plan]]"
+
+        val outcome = noteMoves.relocate("00_Inbox/Plan.md", "20_Projects/Plan.md")
+
+        assertTrue(outcome is MoveOutcome.Done)
+        assertEquals("# Plan", disk["20_Projects/Plan.md"])
+        assertEquals("See [[20_Projects/Plan]].", disk["30_Areas/Hub.md"])
+        assertEquals("Plan: [[00_Inbox/Plan]].", disk["10_Journal/system/Index.md"])
+        assertEquals("- 09:00 Read [[00_Inbox/Plan]]", disk["10_Journal/2026-12-18.md"])
+        coVerify(exactly = 0) { board.rewriteText(any(), any()) }
+        coVerify(exactly = 1) { git.commit("Move 00_Inbox/Plan.md to 20_Projects/Plan.md (links updated in 1 note)") }
+        coVerify(exactly = 1) { followers.follow("00_Inbox/Plan.md", "20_Projects/Plan.md", today) }
+
+        val undone = noteMoves.undo((outcome as MoveOutcome.Done).record)
+
+        assertTrue(undone is MoveOutcome.Done)
+        assertEquals("# Plan", disk["00_Inbox/Plan.md"])
+        assertEquals("See [[00_Inbox/Plan]].", disk["30_Areas/Hub.md"])
+    }
+
+    @Test
+    fun `a second device moves nothing into or out of the phone's places`() = runBlocking {
+        becomeSecondDevice()
+        disk["00_Inbox/Plan.md"] = "# Plan"
+        disk["10_Journal/system/Notes.md"] = "# Notes"
+        disk["30_Areas/Work/a.md"] = "# A"
+
+        val into = noteMoves.relocate("00_Inbox/Plan.md", "10_Journal/system/Plan.md")
+        val outOf = noteMoves.relocate("10_Journal/system/Notes.md", "00_Inbox/Notes.md")
+        val folder = noteMoves.relocate("30_Areas/Work", "10_Journal/data/Work")
+
+        for (outcome in listOf(into, outOf, folder)) {
+            assertEquals("Only your phone writes there: nothing moved.", (outcome as MoveOutcome.Refused).reason)
+        }
+        assertEquals("# Plan", disk["00_Inbox/Plan.md"])
+        assertEquals("# Notes", disk["10_Journal/system/Notes.md"])
+        assertEquals("# A", disk["30_Areas/Work/a.md"])
+        coVerify(exactly = 0) { git.commit(any()) }
+        coVerify(exactly = 0) { followers.follow(any(), any(), any()) }
     }
 
     @Test

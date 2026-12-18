@@ -40,7 +40,7 @@ import cloud.wafflecommons.pixelbrainreader.data.modes.ContextMode
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModeAppearance
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
 import cloud.wafflecommons.pixelbrainreader.data.system.AppClock
-import cloud.wafflecommons.pixelbrainreader.ui.components.READ_ONLY_NOTICE
+import cloud.wafflecommons.pixelbrainreader.ui.components.readOnlyNotice
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -105,7 +105,7 @@ internal const val COVER_NOT_SAVED = "The picture couldn't be saved."
  */
 internal fun coverMessage(result: CoverEditResult, done: String, failed: String = COVER_NOT_SAVED): String = when (result) {
     CoverEditResult.SAVED -> done
-    CoverEditResult.READ_ONLY -> READ_ONLY_NOTICE
+    CoverEditResult.READ_ONLY -> readOnlyNotice()
     CoverEditResult.GONE -> "This game's page is gone."
     CoverEditResult.NOTHING_TO_REMOVE -> "This game has no picture of its own."
     CoverEditResult.FAILED -> failed

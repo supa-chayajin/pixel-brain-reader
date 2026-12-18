@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import cloud.wafflecommons.pixelbrainreader.data.device.SecondDeviceWrites
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.ai.GeminiRagManager
 import cloud.wafflecommons.pixelbrainreader.data.gamification.GamificationRepository
@@ -500,7 +501,8 @@ class MainViewModel @Inject constructor(
     fun toggleEditMode() {
         val next = !_isEditing.value
         if (next) {
-            if (VaultWriteGate.refuses()) return // a read-only device edits nothing
+            // A read-only device edits nothing; a second device its own notes (15.0's SD6).
+            if (VaultWriteGate.refusesNote(_selectedFilePath.value)) return
             if (openNoteIsGenerated()) {
                 _userMessage.value = readOnlyMessageFor(_selectedFilePath.value)
                 return
@@ -526,7 +528,7 @@ class MainViewModel @Inject constructor(
     private fun readOnlyMessageFor(path: String?): String = if (MirrorNotes.isWorklog(path)) WORKLOG_READ_ONLY else MIRROR_READ_ONLY
 
     fun onContentChanged(newContent: String) {
-        if (VaultWriteGate.refuses()) return // a read-only device edits nothing
+        if (VaultWriteGate.refusesNote(_selectedFilePath.value)) return // a read-only device edits nothing
         val oldContent = unsavedContent ?: uiState.value.selectedFileContent ?: ""
         TaskCompletionDetector.newlyCompletedTasks(oldContent, newContent).forEach { task ->
             // Task was just checked off! Process XP.
@@ -547,8 +549,9 @@ class MainViewModel @Inject constructor(
      * git lock) and toast "Saved & Synced".
      */
     fun saveFile() {
-        if (VaultWriteGate.readOnly) return // nothing to save: a read-only device never edits
         val path = _selectedFilePath.value ?: return
+        // Nothing to save where this device never edits: a read-only device, a note the phone keeps.
+        if (!VaultWriteGate.allowsNote(path)) return
         val content = unsavedContent ?: return
         if (savedContents[path] == content) return
 
@@ -593,8 +596,8 @@ class MainViewModel @Inject constructor(
      * not a user edit: tasks that were already checked in the old version must not grant XP again.
      */
     fun restoreRevision(historicalContent: String) {
-        if (VaultWriteGate.refuses()) return // a read-only device restores nothing
         val path = _selectedFilePath.value ?: return
+        if (VaultWriteGate.refusesNote(path)) return // a read-only device restores nothing
         val current = unsavedContent ?: uiState.value.selectedFileContent ?: return
         if (current == historicalContent) return
         if (MirrorNotes.isGenerated(path, current)) {
@@ -651,10 +654,13 @@ class MainViewModel @Inject constructor(
         return repository.getFileContentAtCommit(path, commitId)
     }
 
-    /** Local write + batched background push; a no-op when [content] is already on disk. */
+    /**
+     * Local write + batched background push; a no-op when [content] is already on disk. The permit lets a
+     * second device write its notes (15.0's SD6); its lowest writer still checks where.
+     */
     private suspend fun writeNote(path: String, content: String) {
         if (savedContents[path] == content) return
-        repository.saveFileLocally(path, content)
+        SecondDeviceWrites.permitted { repository.saveFileLocally(path, content) }
         savedContents[path] = content
         pushScheduler.requestPush()
     }
@@ -720,9 +726,10 @@ class MainViewModel @Inject constructor(
         val path = _selectedFilePath.value ?: return
         val content = unsavedContent ?: return
         if (savedContents[path] == content) return
+        if (!VaultWriteGate.allowsNote(path)) return
         appScope.launch {
             try {
-                repository.saveFileLocally(path, content)
+                SecondDeviceWrites.permitted { repository.saveFileLocally(path, content) }
                 pushScheduler.requestPush()
             } catch (e: CancellationException) {
                 throw e
@@ -773,7 +780,7 @@ class MainViewModel @Inject constructor(
     }
 
     fun requestDeleteFile(file: GithubFileDto? = null) {
-        if (VaultWriteGate.refuses()) return
+        if (VaultWriteGate.refusesNote(file?.path ?: _selectedFilePath.value)) return
         // A swipe-delete passes the row's file so we can delete it WITHOUT opening it first
         // (opening caused the doc to flash into the detail pane before the confirm dialog).
         pendingDeleteFile = file
@@ -802,7 +809,7 @@ class MainViewModel @Inject constructor(
             _isSyncing.value = true
             _userMessage.value = "Deleting file..."
 
-            val result = repository.deleteFile(path)
+            val result = SecondDeviceWrites.permitted { repository.deleteFile(path) }
             _isSyncing.value = false
 
             if (result.isSuccess) {
@@ -825,8 +832,8 @@ class MainViewModel @Inject constructor(
     }
 
     fun renameFile(newName: String, targetFile: GithubFileDto? = null) {
-        if (VaultWriteGate.refuses()) return
         val path = targetFile?.path ?: _selectedFilePath.value ?: return
+        if (VaultWriteGate.refusesNote(path)) return
         // A rename stays in its folder: a slash or a dot name would move it somewhere else (Move does that).
         if (newName.isBlank() || newName == "." || newName == ".." || newName.contains('/') || newName.contains('\\')) {
             _error.value = "Rename failed: a name can't be empty, hold a slash, or be \".\" or \"..\""
@@ -849,7 +856,7 @@ class MainViewModel @Inject constructor(
     }
 
     fun moveFile(file: GithubFileDto, targetFolder: String) {
-        if (VaultWriteGate.refuses()) return
+        if (VaultWriteGate.refusesNote(file.path)) return
         val newPath = if (targetFolder.isEmpty()) file.name else "$targetFolder/${file.name}"
         if (file.path == newPath) {
             _userMessage.value = "Item is already in this folder"
@@ -970,7 +977,7 @@ class MainViewModel @Inject constructor(
      * Fetches folders and filters unavailable destinations.
      */
     fun prepareMove(targetFile: GithubFileDto) {
-        if (VaultWriteGate.refuses()) return
+        if (VaultWriteGate.refusesNote(targetFile.path)) return
         viewModelScope.launch {
             val allFolders = repository.getAllFolders()
 
@@ -1023,7 +1030,7 @@ class MainViewModel @Inject constructor(
     }
 
     fun openCreateFileDialog() {
-        if (VaultWriteGate.refuses()) return
+        if (VaultWriteGate.refusesNote(null)) return
         viewModelScope.launch {
             _availableTemplates.value = templateRepository.getAvailableTemplates()
             _showCreateFileDialog.value = true
@@ -1041,10 +1048,10 @@ class MainViewModel @Inject constructor(
     }
 
     fun createNewFile(filename: String? = null, templateName: String? = null, values: Map<String, String> = emptyMap()) {
-        if (VaultWriteGate.refuses()) return
         val parentPath = _currentPath.value
         val finalName = if (filename.isNullOrBlank()) "Untitled_${System.currentTimeMillis()}.md" else (if (filename.endsWith(".md")) filename else "$filename.md")
         val fullPath = if (parentPath.isNotEmpty()) "$parentPath/$finalName" else finalName
+        if (VaultWriteGate.refusesNote(fullPath)) return
 
         viewModelScope.launch {
             val title = finalName.substringBeforeLast(".")
@@ -1060,7 +1067,7 @@ class MainViewModel @Inject constructor(
                 content = TemplateEngine.apply(templateContent, title, values)
             }
 
-            repository.saveFileLocally(fullPath, content)
+            SecondDeviceWrites.permitted { repository.saveFileLocally(fullPath, content) }
             savedContents[fullPath] = content
             pushScheduler.requestPush()
             _showCreateFileDialog.value = false
@@ -1152,7 +1159,7 @@ class MainViewModel @Inject constructor(
     }
 
     fun appendContent(text: String) {
-        if (VaultWriteGate.refuses()) return
+        if (VaultWriteGate.refusesNote(_selectedFilePath.value)) return
         val currentContent = unsavedContent ?: uiState.value.selectedFileContent ?: ""
 
         val newContent = if (currentContent.isBlank()) text else "$currentContent\n\n$text"

@@ -302,9 +302,9 @@ fun FileListPane(
                         SwipeToDismissBox(
                             state = dismissState,
                             modifier = Modifier.animateItem(),
-                            // A read-only device renames and deletes nothing.
-                            enableDismissFromStartToEnd = !VaultWriteGate.readOnly,
-                            enableDismissFromEndToStart = !VaultWriteGate.readOnly,
+                            // A read-only device renames and deletes nothing; a second device only what it may write.
+                            enableDismissFromStartToEnd = VaultWriteGate.allowsNote(file.path),
+                            enableDismissFromEndToStart = VaultWriteGate.allowsNote(file.path),
                             onDismiss = onDismiss,
                             backgroundContent = {
                                 // Key the affordance off the LIVE swipe direction, not targetValue.

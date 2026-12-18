@@ -87,7 +87,7 @@ import cloud.wafflecommons.pixelbrainreader.data.work.LogKind
 import cloud.wafflecommons.pixelbrainreader.data.work.MissionLogSettings
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.ui.components.CortexIconButton
-import cloud.wafflecommons.pixelbrainreader.ui.components.READ_ONLY_NOTICE
+import cloud.wafflecommons.pixelbrainreader.ui.components.readOnlyNotice
 import cloud.wafflecommons.pixelbrainreader.ui.components.ReadOnlyNotice
 import cloud.wafflecommons.pixelbrainreader.ui.components.PickDateDialog
 import cloud.wafflecommons.pixelbrainreader.ui.components.PickTimeDialog
@@ -264,7 +264,7 @@ private fun HiddenWork(workLabel: String, editable: Boolean, modifier: Modifier)
         Spacer(Modifier.size(8.dp))
         Text(
             // A read-only device can't log at all (12.15, S2).
-            if (editable) "You can still log something: it is saved without showing the rest." else READ_ONLY_NOTICE,
+            if (editable) "You can still log something: it is saved without showing the rest." else readOnlyNotice(),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center

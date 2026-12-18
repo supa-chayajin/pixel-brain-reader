@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.ui.theme.NavBarClearance
 import cloud.wafflecommons.pixelbrainreader.ui.utils.centeredMaxWidth
 import cloud.wafflecommons.pixelbrainreader.ui.utils.isWideLayout
@@ -201,7 +202,7 @@ fun SectionCard(
     }
 }
 
-/** [READ_ONLY_NOTICE] with a lock, at the top of a page that changes the vault, on a read-only device. */
+/** [readOnlyNotice] with a lock, at the top of a page that changes the vault, where this device doesn't. */
 @Composable
 fun ReadOnlyNotice(modifier: Modifier = Modifier) {
     Row(
@@ -215,7 +216,7 @@ fun ReadOnlyNotice(modifier: Modifier = Modifier) {
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(18.dp)
         )
-        Text(READ_ONLY_NOTICE, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(readOnlyNotice(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -224,6 +225,12 @@ fun ReadOnlyNotice(modifier: Modifier = Modifier) {
  * #18: a UI that offers no write). The page stays readable; its controls are off or gone.
  */
 const val READ_ONLY_NOTICE = "Read-only device: change this on your phone."
+
+/** [READ_ONLY_NOTICE] on a second writing device (15.0's SD6): it writes, only not what this page changes. */
+const val SECOND_DEVICE_NOTICE = "Change this on your phone."
+
+/** The notice for this device's role. */
+fun readOnlyNotice(): String = if (VaultWriteGate.secondDevice) SECOND_DEVICE_NOTICE else READ_ONLY_NOTICE
 
 /** A short centered message for empty lists. */
 @Composable

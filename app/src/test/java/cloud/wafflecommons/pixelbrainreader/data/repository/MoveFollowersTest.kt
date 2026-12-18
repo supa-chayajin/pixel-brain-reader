@@ -1,6 +1,8 @@
 package cloud.wafflecommons.pixelbrainreader.data.repository
 
 import cloud.wafflecommons.pixelbrainreader.data.ai.ChatScopeRepository
+import cloud.wafflecommons.pixelbrainreader.data.device.DeviceKind
+import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.games.GameSessionController
 import cloud.wafflecommons.pixelbrainreader.data.games.GameSessionRecord
 import cloud.wafflecommons.pixelbrainreader.data.games.GamesRepository
@@ -45,6 +47,28 @@ class MoveFollowersTest {
         dagger.Lazy { workshops }, dagger.Lazy { chatScope }, dagger.Lazy { projects }, dagger.Lazy { modes },
         dagger.Lazy { boards }, dagger.Lazy { missionLog }, dagger.Lazy { meetings }, fileRepository
     )
+
+    @Test
+    fun `a second device follows on itself alone, the phone's files left to the phone`() = runBlocking {
+        VaultWriteGate.follow(DeviceKind.SECOND)
+        try {
+            followers.follow("20_Projects/App", "40_Archives/App", today)
+        } finally {
+            VaultWriteGate.follow(DeviceKind.PHONE)
+        }
+
+        coVerify(exactly = 0) { echoes.followMove(any(), any()) }
+        coVerify(exactly = 0) { games.followMove(any(), any()) }
+        coVerify(exactly = 0) { gameSessions.followMove(any(), any()) }
+        coVerify(exactly = 0) { projects.update(any()) }
+        coVerify(exactly = 0) { modes.followMove(any(), any()) }
+        coVerify(exactly = 0) { boards.followMove(any(), any()) }
+        coVerify(exactly = 0) { missionLog.followMove(any(), any()) }
+        coVerify(exactly = 0) { meetings.followMove(any(), any()) }
+        coVerify { preferences.updateInboxSnoozed(any()) }
+        coVerify { workshops.update(any()) }
+        verify { chatScope.followMove("20_Projects/App", "40_Archives/App") }
+    }
 
     @Test
     fun `every part is asked to follow the move`() = runBlocking {

@@ -58,6 +58,13 @@ object VaultWriteGate {
     /** What the screens say when a write is refused. */
     const val REFUSAL_MESSAGE = "Read-only device: nothing was changed."
 
+    /** What a second device says when a write is refused (15.0's SD6): it writes, only not this. */
+    const val SECOND_DEVICE_REFUSAL = "Change this on your phone: nothing was changed."
+
+    /** What the screens say when a write is refused, for this device's role. */
+    val refusalMessage: String
+        get() = if (secondDevice) SECOND_DEVICE_REFUSAL else REFUSAL_MESSAGE
+
     /**
      * For writers that report failures by exception: throws [ReadOnlyDeviceException] on a
      * read-only device (and tells the screens). The last line, behind [refuses]. Closed on a second
@@ -148,6 +155,25 @@ object VaultWriteGate {
      * quietly: true on the phone, and on a second device inside its permit where it may write.
      */
     fun permits(path: String): Boolean = !readOnly || (secondDevice && SecondDeviceWrites.active && places.allows(path))
+
+    /** [permits] for a folder's own place (an empty folder that moves, 15.0's SD6). */
+    fun permitsFolder(folder: String): Boolean =
+        !readOnly || (secondDevice && SecondDeviceWrites.active && places.allowsFolder(folder))
+
+    /**
+     * Whether this device may change the note or attachment at [path] (15.0's SD6), for a screen
+     * deciding what to offer: true on the phone, never on the read-only device, and on a second device
+     * where its [places] offer it (no disk read); a null [path] is a note not named yet. The write
+     * itself runs inside [SecondDeviceWrites.permitted], where the lowest writers check again.
+     */
+    fun allowsNote(path: String?): Boolean = !readOnly || (secondDevice && (path == null || places.offers(path)))
+
+    /** [allowsNote] for a user action: true when refused, and then the screens say so. */
+    fun refusesNote(path: String?): Boolean {
+        val refused = !allowsNote(path)
+        if (refused) _refusals.tryEmit(Unit)
+        return refused
+    }
 
     /** True when [throwable] (or one of its causes) is a refused write. */
     fun isRefusal(throwable: Throwable): Boolean =

@@ -45,6 +45,7 @@ import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.rememberCoroutineScope
+import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.editor.NoteSegments
 import kotlinx.coroutines.launch
 import androidx.compose.material.icons.automirrored.filled.Article
@@ -884,7 +885,8 @@ fun WelcomeState(onCreateNew: () -> Unit) {
 /**
  * Above a desktop mirror, in place of the editor: the copy is rewritten from its source on the desktop.
  * A worklog ([isWorklog]) is rewritten by the desktop's worktrace on its next run.
- * On a read-only device ([readOnlyDevice]) every note opens this way: it is edited on the phone.
+ * On a read-only device ([readOnlyDevice]) every note opens this way: it is edited on the phone; on a
+ * second device, a note the phone keeps (today's, the journal's own files; 15.0's SD6).
  */
 @Composable
 private fun MirrorNoteBanner(modifier: Modifier = Modifier, readOnlyDevice: Boolean = false, isWorklog: Boolean = false) {
@@ -905,6 +907,7 @@ private fun MirrorNoteBanner(modifier: Modifier = Modifier, readOnlyDevice: Bool
             )
             Text(
                 text = when {
+                    readOnlyDevice && VaultWriteGate.secondDevice -> "Edit this note on your phone"
                     readOnlyDevice -> "Read-only device: edit this note on your phone"
                     isWorklog -> "Worklog, written by the desktop: rewritten on its next run"
                     else -> "Generated, edit the source on the desktop"

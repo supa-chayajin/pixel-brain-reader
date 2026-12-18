@@ -268,6 +268,21 @@ class SecondDeviceLogsTest {
         assertEquals(16.0, DeviceLogs.points(DeviceLogs.json.decodeFromString<Map<String, Double>>(read(DeviceLogs.xp(DEVICE)))), 1e-9)
     }
 
+    @Test
+    fun `a task ticked in a note on a second device earns its XP in the device's own log`() = runBlocking {
+        val profile = Json.encodeToString(GamificationState.serializer(), profileAt(10.0))
+        write(PROFILE, profile)
+        becomeSecondDevice()
+
+        gamification.processTaskCompletion("- [x] Run 5 km #health #outside")
+        gamification.updateState { it.copy(profile = it.profile.copy(currentXp = 99.0)) }
+
+        assertEquals(profile, read(PROFILE))
+        val days = DeviceLogs.json.decodeFromString<Map<String, Double>>(read(DeviceLogs.xp(DEVICE)))
+        assertEquals(mapOf(LocalDate.now().toString() to 40.0), days)
+        assertEquals(50.0, gamification.getStateSnapshot().profile.currentXp, 1e-9)
+    }
+
     private fun profileAt(xp: Double) = GamificationState(profile = PlayerProfile(level = 1, currentXp = xp, xpToNextLevel = 100.0))
 
     private companion object {

@@ -704,8 +704,9 @@ fun MainScreen(
                                     // VIEW MODE ACTIONS
                                     // 1. Existing Actions
                                     if (uiState.selectedFileName != null) {
-                                        // Edit/View Toggle — none on a desktop mirror, a worklog or a read-only device.
-                                        if (!uiState.isGeneratedNote && !VaultWriteGate.readOnly) {
+                                        // Edit/View Toggle — none on a desktop mirror, a worklog, a read-only device or
+                                        // a note a second device leaves to the phone (15.0's SD6).
+                                        if (!uiState.isGeneratedNote && VaultWriteGate.allowsNote(uiState.selectedFilePath)) {
                                             FilledTonalIconButton(
                                                 onClick = { viewModel.toggleEditMode() }, shapes = IconButtonDefaults.shapes(),
                                                 colors = IconButtonDefaults.filledTonalIconButtonColors(
@@ -940,8 +941,8 @@ fun MainScreen(
                                             onRefresh = { viewModel.refreshCurrentFile() },
                                             isExpandedScreen = isLargeScreen,
                                             isEditing = uiState.isEditing,
-                                            isReadOnly = uiState.isGeneratedNote || VaultWriteGate.readOnly,
-                                            readOnlyDevice = !uiState.isGeneratedNote && VaultWriteGate.readOnly,
+                                            isReadOnly = uiState.isGeneratedNote || !VaultWriteGate.allowsNote(uiState.selectedFilePath),
+                                            readOnlyDevice = !uiState.isGeneratedNote && !VaultWriteGate.allowsNote(uiState.selectedFilePath),
                                             isWorklog = uiState.isWorklogNote,
                                             hasUnsavedChanges = viewModel.hasUnsavedChanges,
                                             saveState = uiState.saveState,

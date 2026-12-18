@@ -5,6 +5,7 @@ import cloud.wafflecommons.pixelbrainreader.data.device.DeviceLogs
 import cloud.wafflecommons.pixelbrainreader.data.device.DeviceRole
 import cloud.wafflecommons.pixelbrainreader.data.device.SecondDevicePaths
 import cloud.wafflecommons.pixelbrainreader.data.device.SecondDeviceWrites
+import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.local.preferences.GamificationPreferences
 import cloud.wafflecommons.pixelbrainreader.data.repository.FileRepository
 import cloud.wafflecommons.pixelbrainreader.widget.ui.WidgetUpdateManager
@@ -181,6 +182,9 @@ class GamificationRepository @Inject constructor(
 
     suspend fun updateState(transform: (GamificationState) -> GamificationState) = mutex.withLock {
         withContext<Unit>(Dispatchers.IO) {
+            // The profile is the phone's: elsewhere nothing changes, not even in memory (15.0's SD6). A
+            // second device's XP goes into its own log ([addDevicePoints]).
+            if (VaultWriteGate.readOnly) return@withContext
             // CRITICAL: base the mutation on the freshest ON-DISK state, not a possibly-unhydrated
             // in-memory default. A widget ActionCallback (or any caller) can run before loadState()
             // has hydrated _gamificationState, so it would still hold the default; mutating THAT and
@@ -230,6 +234,11 @@ class GamificationRepository @Inject constructor(
 
     suspend fun processTaskCompletion(taskContent: String) {
         val tags = TAG_REGEX.findAll(taskContent).map { it.value }.toList()
+        // A second device writes the same 20 XP a tag into its own log (15.0's SD6); the attributes stay the phone's.
+        if (VaultWriteGate.secondDevice) {
+            if (tags.isNotEmpty() && addDevicePoints(TASK_XP * tags.size)) notifyLevelUp()
+            return
+        }
         val tagMappings = gamificationPreferences.tagToStatMappingFlow.first()
 
         tags.forEach { tag ->
@@ -241,7 +250,7 @@ class GamificationRepository @Inject constructor(
                 newAttributes[attribute] = currentAttrVal + 1
 
                 val currentProfile = state.profile
-                var newXp = currentProfile.currentXp + 20.0 // 20 XP for task
+                var newXp = currentProfile.currentXp + TASK_XP
                 var newLevel = currentProfile.level
                 var newXpTarget = currentProfile.xpToNextLevel
 
@@ -259,7 +268,7 @@ class GamificationRepository @Inject constructor(
 
                 val historyEntry = XpGainEntry(
                     timestamp = System.currentTimeMillis(),
-                    amount = 20.0,
+                    amount = TASK_XP,
                     source = "Task Completed: $tag",
                     attribute = attribute
                 )
@@ -276,5 +285,8 @@ class GamificationRepository @Inject constructor(
     private companion object {
         const val TAG = "Gamification"
         val TAG_REGEX = Regex("#\\w+")
+
+        /** The XP a ticked task earns for each of its tags. */
+        const val TASK_XP = 20.0
     }
 }

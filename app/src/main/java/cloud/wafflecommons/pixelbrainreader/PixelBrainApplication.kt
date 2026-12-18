@@ -89,6 +89,8 @@ class PixelBrainApplication : Application(), Configuration.Provider {
         // 15.0 (SD2): where a second device may write; only a second device asks, so it goes in whatever the role
         // (a login can make this device one).
         VaultWriteGate.places = secondDevicePolicy.get()
+        // 15.0 (SD6): what its screens offer reads the mission log's folder as last read, once here off the main thread.
+        if (VaultWriteGate.secondDevice) appScope.launch(Dispatchers.IO) { safely("Second device's places") { secondDevicePolicy.get().refresh() } }
         // 12.18 (V3): the private journal's password, readable until 12.17, goes behind the biometric
         // key at once (a device setting: a read-only device too). The first unlock deletes the old copy.
         appScope.launch { safely("Private vault binding") { vaultPasswordBinding.get().migrateLegacy() } }
@@ -135,7 +137,7 @@ class PixelBrainApplication : Application(), Configuration.Provider {
                 if (lastShown == 0L || now - lastShown > REFUSAL_NOTICE_GAP_MS) {
                     lastShown = now
                     android.widget.Toast.makeText(
-                        this@PixelBrainApplication, VaultWriteGate.REFUSAL_MESSAGE, android.widget.Toast.LENGTH_SHORT
+                        this@PixelBrainApplication, VaultWriteGate.refusalMessage, android.widget.Toast.LENGTH_SHORT
                     ).show()
                 }
             }

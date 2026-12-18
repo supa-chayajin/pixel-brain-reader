@@ -2,6 +2,7 @@ package cloud.wafflecommons.pixelbrainreader.data.repository
 
 import android.util.Log
 import cloud.wafflecommons.pixelbrainreader.data.ai.ChatScopeRepository
+import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.games.GamePages
 import cloud.wafflecommons.pixelbrainreader.data.games.GameSessionController
 import cloud.wafflecommons.pixelbrainreader.data.games.GamesRepository
@@ -28,7 +29,8 @@ import javax.inject.Singleton
  * draft, the running game session and Chat's scope. Each part reads the disk first and writes only
  * when something it holds moved; an unreadable file is left as it is. A part that fails is logged and
  * the others go on: the move itself is done. [NoteMoves] calls it once the git lock is released, and
- * these writers request their own push.
+ * these writers request their own push. On a second device (15.0's SD6) only the parts kept on the
+ * device follow: the vault's are the phone's, which follows the move when it pulls it (SD7).
  */
 @Singleton
 class MoveFollowers @Inject constructor(
@@ -48,6 +50,16 @@ class MoveFollowers @Inject constructor(
 
     /** What named [from] (a file or a folder) names [to]; [today] dates the games' past week. */
     suspend fun follow(from: String, to: String, today: LocalDate) {
+        if (!VaultWriteGate.readOnly) followOnThePhone(from, to, today)
+        part("inbox snoozes") { preferences.get().updateInboxSnoozed { InboxSnooze.follow(it, from, to) } }
+        part("workshop draft") {
+            workshops.get().update { draft -> draft?.let { it.copy(notePath = MovedPaths.follow(it.notePath, from, to)) } }
+        }
+        part("chat scope") { chatScope.get().followMove(from, to) }
+    }
+
+    /** The vault's files and the phone's own game session: a second device leaves them to the phone. */
+    private suspend fun followOnThePhone(from: String, to: String, today: LocalDate) {
         part("echoes") { echoes.get().followMove(from, to) }
         part("games") { games.get().followMove(from, to) }
         part("game session") { gameSessions.get().followMove(from, to) }
@@ -61,11 +73,6 @@ class MoveFollowers @Inject constructor(
         part("boards") { boards.get().followMove(from, to) }
         part("mission log") { missionLog.get().followMove(from, to) }
         part("meetings") { meetings.get().followMove(from, to) }
-        part("inbox snoozes") { preferences.get().updateInboxSnoozed { InboxSnooze.follow(it, from, to) } }
-        part("workshop draft") {
-            workshops.get().update { draft -> draft?.let { it.copy(notePath = MovedPaths.follow(it.notePath, from, to)) } }
-        }
-        part("chat scope") { chatScope.get().followMove(from, to) }
     }
 
     /**

@@ -1,6 +1,7 @@
 package cloud.wafflecommons.pixelbrainreader.data.repository
 
 import android.util.Log
+import cloud.wafflecommons.pixelbrainreader.data.device.SecondDeviceWrites
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.guard.CommitHeldException
 import cloud.wafflecommons.pixelbrainreader.data.local.dao.FileContentDao
@@ -73,6 +74,9 @@ sealed interface MoveOutcome {
  * never from the board in Room.
  * Once the lock is released, [MoveFollowers] carries what names the old path (R36), the way back too:
  * it reaches writers of the games, the modes and the widgets, and the git lock isn't reentrant.
+ * A second device (15.0's SD6) moves inside its permit, only where it may write; the notes the phone
+ * keeps hold their old links, and today's board and the phone's files follow when the phone pulls the
+ * move (SD7).
  */
 @Singleton
 class NoteMoves @Inject constructor(
@@ -96,27 +100,40 @@ class NoteMoves @Inject constructor(
      */
     suspend fun relocate(oldPath: String, newPath: String, edit: ((String) -> String)? = null): MoveOutcome =
         withContext(Dispatchers.IO + NonCancellable) {
-            if (VaultWriteGate.refuses()) return@withContext MoveOutcome.ReadOnly
-            val from = vaultPath(oldPath)
-            val to = vaultPath(newPath)
-            if (from == null || to == null) return@withContext MoveOutcome.Refused("That isn't a place in the vault: nothing moved.")
-            if (from == to) return@withContext MoveOutcome.Refused("It's already there.")
-            if (to.startsWith("$from/")) return@withContext MoveOutcome.Refused("A folder can't move into itself.")
-            val outcome = gitSyncCoordinator.mutex.withLock {
-                refusal(from, to)?.let { MoveOutcome.Refused(it) } ?: relocateLocked(from, to, edit)
-            }
-            if (outcome is MoveOutcome.Done) pushScheduler.requestPush()
+            val outcome = SecondDeviceWrites.permitted { relocateNow(oldPath, newPath, edit) }
             outcome.moved()?.let { followers.get().follow(it.from, it.to, appClock.today.value) }
             outcome
         }
 
+    private suspend fun relocateNow(oldPath: String, newPath: String, edit: ((String) -> String)?): MoveOutcome {
+        if (VaultWriteGate.refusesNote(null)) return MoveOutcome.ReadOnly
+        val from = vaultPath(oldPath)
+        val to = vaultPath(newPath)
+        if (from == null || to == null) return MoveOutcome.Refused("That isn't a place in the vault: nothing moved.")
+        if (from == to) return MoveOutcome.Refused("It's already there.")
+        if (to.startsWith("$from/")) return MoveOutcome.Refused("A folder can't move into itself.")
+        val outcome = gitSyncCoordinator.mutex.withLock {
+            refusal(from, to)?.let { MoveOutcome.Refused(it) } ?: relocateLocked(from, to, edit)
+        }
+        if (outcome is MoveOutcome.Done) pushScheduler.requestPush()
+        return outcome
+    }
+
     /** Puts a move back (R30): the files, the notes it wrote and today's board. */
     suspend fun undo(record: MoveRecord): MoveOutcome = withContext(Dispatchers.IO + NonCancellable) {
-        if (VaultWriteGate.refuses()) return@withContext MoveOutcome.ReadOnly
-        val outcome = gitSyncCoordinator.mutex.withLock { undoLocked(record) }
-        if (outcome is MoveOutcome.Done) pushScheduler.requestPush()
+        val outcome = SecondDeviceWrites.permitted { undoNow(record) }
         if (outcome.moved() != null) followers.get().follow(record.to, record.from, appClock.today.value)
         outcome
+    }
+
+    private suspend fun undoNow(record: MoveRecord): MoveOutcome {
+        if (VaultWriteGate.refusesNote(null)) return MoveOutcome.ReadOnly
+        if (!record.files.all { VaultWriteGate.permits(it.from) && VaultWriteGate.permits(it.to) }) {
+            return MoveOutcome.Refused(PHONE_PLACE_BACK)
+        }
+        val outcome = gitSyncCoordinator.mutex.withLock { undoLocked(record) }
+        if (outcome is MoveOutcome.Done) pushScheduler.requestPush()
+        return outcome
     }
 
     private suspend fun refusal(from: String, to: String): String? {
@@ -126,6 +143,10 @@ class NoteMoves @Inject constructor(
         val files = fileRepository.filesUnder(from)
         if (files.isEmpty() && !fileRepository.fileExists(from)) return "It's no longer there." // an empty folder moves
         if (fileRepository.fileExists(to)) return "An item named ${to.substringAfterLast('/')} is already there."
+        // A second device moves only what it may write, to where it may write: the phone's places stay its own.
+        val ends = files.flatMap { listOf(it, to + it.removePrefix(from)) }
+        val folders = if (files.isEmpty() || files.singleOrNull() != from) listOf(from, to) else emptyList()
+        if (!ends.all(VaultWriteGate::permits) || !folders.all(VaultWriteGate::permitsFolder)) return PHONE_PLACE
         val generated = files.any { path ->
             MirrorNotes.isWorklog(path) || MirrorNotes.isClaudeMemory(path) ||
                 (path.endsWith(".md") && MirrorNotes.isMirror(fileRepository.readFile(path).orEmpty()))
@@ -172,12 +193,17 @@ class NoteMoves @Inject constructor(
                 }
             }
             // Today's note is rebuilt from the board in Room; without a board it is a note like any other.
-            boardStarted = true
-            board = dailyDashboardRepository.rewriteText(today, ::rewrite)
-            boardStarted = false
-            if (board == true) linked++
+            // A second device's board is the phone's: today's links follow when the phone pulls the move.
+            if (!VaultWriteGate.readOnly) {
+                boardStarted = true
+                board = dailyDashboardRepository.rewriteText(today, ::rewrite)
+                boardStarted = false
+                if (board == true) linked++
+            }
             for (candidate in candidates.map { newPathOf[it] ?: it }.distinct()) {
                 if (candidate == todayNote && board != null) continue
+                // A note a second device leaves to the phone keeps its links until the phone follows the move.
+                if (!VaultWriteGate.permits(candidate)) continue
                 val text = fileRepository.readFile(candidate) ?: continue
                 if (MirrorNotes.isGenerated(candidate, text)) continue
                 val result = rewrite(text) ?: continue
@@ -279,6 +305,7 @@ class NoteMoves @Inject constructor(
         try {
             for ((written, note) in notes) {
                 val path = backTo[written] ?: written
+                if (!VaultWriteGate.permits(path)) continue
                 val text = fileRepository.readFile(path) ?: continue
                 // Untouched since the move: its text before, whole; changed since: only the links go back.
                 val restored = if (note != null && text == note.after) note.before else rewrite(text)
@@ -355,6 +382,8 @@ class NoteMoves @Inject constructor(
 
     private companion object {
         const val TAG = "NoteMoves"
+        const val PHONE_PLACE = "Only your phone writes there: nothing moved."
+        const val PHONE_PLACE_BACK = "Only your phone writes there: nothing moved back."
         const val PRIVATE_FOLDER = "99_Private"
 
         fun isPrivate(path: String): Boolean =
