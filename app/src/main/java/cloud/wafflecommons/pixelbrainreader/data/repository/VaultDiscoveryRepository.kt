@@ -243,9 +243,15 @@ class VaultDiscoveryRepository @Inject constructor(
                 return@forEach
             }
 
-            // EXISTING FILE — fast path: mtime unchanged ⇒ content unchanged.
-            if (dbEntity.localModifiedTimestamp == onDiskMtime && dbEntity.sha != null) {
-                return@forEach
+            when (VaultScanStep.of(file.isDirectory, dbEntity.sha, dbEntity.localModifiedTimestamp, onDiskMtime)) {
+                // EXISTING FILE — fast path: mtime unchanged ⇒ content unchanged.
+                VaultScanStep.UNCHANGED -> return@forEach
+                // A folder has no content to compare: its new time is all there is to keep.
+                VaultScanStep.REFRESH_TIME -> {
+                    mtimeRefreshes.add(Triple(relativePath, dbEntity.localModifiedTimestamp, onDiskMtime))
+                    return@forEach
+                }
+                VaultScanStep.FINGERPRINT -> Unit
             }
 
             // mtime drifted (or sha was null from a legacy row): compare content fingerprints.
@@ -468,5 +474,26 @@ class VaultDiscoveryRepository @Inject constructor(
             out[i * 2 + 1] = HEX_DIGITS[v and 0x0F]
         }
         return String(out)
+    }
+}
+
+/**
+ * What a vault scan does with a path it already holds a row for (pure). A file whose time didn't move
+ * is unchanged; one whose time moved, or whose row has no fingerprint, has its content compared. A
+ * folder (no fingerprint) only has its time kept when it moved: comparing it made every scan rewrite
+ * every folder's row, so every list of files re-read after each one. A row with a fingerprint that is
+ * now a folder is compared, so the row becomes the folder's.
+ */
+internal enum class VaultScanStep {
+    UNCHANGED, REFRESH_TIME, FINGERPRINT;
+
+    companion object {
+        fun of(isDirectory: Boolean, storedSha: String?, storedMtime: Long?, diskMtime: Long): VaultScanStep = when {
+            // A file's row (it has a fingerprint) whose path is a folder now: compared, so it becomes the folder's.
+            isDirectory && storedSha != null -> FINGERPRINT
+            isDirectory -> if (storedMtime == diskMtime) UNCHANGED else REFRESH_TIME
+            storedMtime == diskMtime && storedSha != null -> UNCHANGED
+            else -> FINGERPRINT
+        }
     }
 }
