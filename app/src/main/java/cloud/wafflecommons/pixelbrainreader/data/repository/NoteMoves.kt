@@ -149,7 +149,8 @@ class NoteMoves @Inject constructor(
         val moved = fileRepository.moveOnDisk(from, to)
         if (moved.isFailure) return MoveOutcome.Refused("Couldn't move it: ${moved.exceptionOrNull()?.message}")
 
-        fun rewrite(text: String) = LinkRewrite.rewrite(text, moves, pathsBefore, pathsAfter)?.content
+        val linkPaths = LinkRewrite.Paths(pathsBefore, pathsAfter)
+        fun rewrite(text: String) = LinkRewrite.rewrite(text, moves, linkPaths)?.content
         val todayNote = dailyNotePath(today)
         val newPathOf = moves.associate { it.from to it.to }
         val rewritten = mutableListOf<RewrittenNote>()
@@ -232,7 +233,8 @@ class NoteMoves @Inject constructor(
         if (moved.isFailure) return MoveOutcome.Refused("Couldn't move it back: ${moved.exceptionOrNull()?.message}")
 
         val reverse = LinkRewrite.reversed(record.files)
-        fun rewrite(text: String) = LinkRewrite.rewrite(text, reverse, record.pathsAfter, record.pathsBefore)?.content
+        val linkPaths = LinkRewrite.Paths(record.pathsAfter, record.pathsBefore)
+        fun rewrite(text: String) = LinkRewrite.rewrite(text, reverse, linkPaths)?.content
         val backTo = record.files.associate { it.to to it.from }
         val undone = mutableListOf<RewrittenNote>()
         // The move's day has ended: the burn wrote its note with the new links, and Room's board may be older

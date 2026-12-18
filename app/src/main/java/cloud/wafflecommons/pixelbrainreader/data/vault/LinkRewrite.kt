@@ -23,6 +23,15 @@ object LinkRewrite {
     data class Rewritten(val content: String, val links: Int)
 
     /**
+     * Every vault file before and after a move, by link key: built once for a move, then shared by each
+     * note it rewrites, so a link looks at the files of its own name only.
+     */
+    class Paths(before: Collection<String>, after: Collection<String>) {
+        internal val before: Map<String, List<String>> = before.groupBy(LinkExtractor::keyOfPath)
+        internal val after: Map<String, List<String>> = after.groupBy(LinkExtractor::keyOfPath)
+    }
+
+    /**
      * [content] with its links to [moves] rewritten; null when none changed. [pathsBefore] and [pathsAfter]:
      * every vault file before and after the moves, to tell a link that found one file from an ambiguous one.
      */
@@ -31,9 +40,12 @@ object LinkRewrite {
         moves: List<PathMove>,
         pathsBefore: Collection<String>,
         pathsAfter: Collection<String>
-    ): Rewritten? {
+    ): Rewritten? = if (moves.isEmpty()) null else rewrite(content, moves, Paths(pathsBefore, pathsAfter))
+
+    /** [content] with its links to [moves] rewritten, the move's [paths] indexed once; null when none changed. */
+    fun rewrite(content: String, moves: List<PathMove>, paths: Paths): Rewritten? {
         if (moves.isEmpty()) return null
-        val resolver = Resolver(moves, pathsBefore, pathsAfter)
+        val resolver = Resolver(moves, paths)
         var links = 0
         var fence: String? = null
         val lines = content.split("\n").map { line ->
@@ -80,12 +92,11 @@ object LinkRewrite {
         return out.toString() to count
     }
 
-    private class Resolver(
-        private val moves: List<PathMove>,
-        private val pathsBefore: Collection<String>,
-        private val pathsAfter: Collection<String>
-    ) {
+    private class Resolver(moves: List<PathMove>, private val paths: Paths) {
         private val movedFrom = moves.associateBy { it.from }
+
+        /** The link keys of the moved files: a link of any other key can't have found one. */
+        private val movedKeys = moves.mapTo(HashSet()) { LinkExtractor.keyOfPath(it.from) }
 
         /** A wiki target's new text (its surrounding spaces kept), or null when it stays. */
         fun wikiTarget(raw: String): String? {
@@ -106,24 +117,23 @@ object LinkRewrite {
 
         private fun newTarget(target: String): String? {
             val clean = target.replace('\\', '/').trimStart('/')
-            val before = matches(clean, pathsBefore)
+            if (LinkExtractor.keyOf(clean) !in movedKeys) return null
+            val before = matches(clean, paths.before)
             val moved = before.singleOrNull()?.let(movedFrom::get) ?: return null
-            if (matches(clean, pathsAfter) == listOf(moved.to)) return null // it still finds the file alone
+            if (matches(clean, paths.after) == listOf(moved.to)) return null // it still finds the file alone
             val writtenWithMd = clean.endsWith(".md", ignoreCase = true)
             val bare = !clean.contains('/')
             if (bare) {
                 val newName = moved.to.substringAfterLast('/')
                 val newBare = if (writtenWithMd || !newName.endsWith(".md")) newName else newName.removeSuffix(".md")
-                if (matches(newBare, pathsAfter) == listOf(moved.to)) return newBare
+                if (matches(newBare, paths.after) == listOf(moved.to)) return newBare
             }
             return if (writtenWithMd || !moved.to.endsWith(".md")) moved.to else moved.to.removeSuffix(".md")
         }
 
-        /** The files [target] finds among [paths], as the reader resolves it: by name, then by path suffix. */
-        private fun matches(target: String, paths: Collection<String>): List<String> {
-            val key = LinkExtractor.keyOf(target)
-            return paths.filter { LinkExtractor.keyOfPath(it) == key && LinkRepository.pointsAt(target, it) }
-        }
+        /** The files [target] finds among [byKey]'s, as the reader resolves it: by name, then by path suffix. */
+        private fun matches(target: String, byKey: Map<String, List<String>>): List<String> =
+            byKey[LinkExtractor.keyOf(target)].orEmpty().filter { LinkRepository.pointsAt(target, it) }
 
         /** Spaces and parentheses would end a markdown link: they are written encoded. */
         private fun encode(path: String): String =
