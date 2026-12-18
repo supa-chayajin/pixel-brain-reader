@@ -1,6 +1,7 @@
 package cloud.wafflecommons.pixelbrainreader.data.repository
 
 import cloud.wafflecommons.pixelbrainreader.data.remote.FileHistory
+import cloud.wafflecommons.pixelbrainreader.data.remote.FileMove
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -33,5 +34,13 @@ class NoteHistoryTest {
     @Test
     fun `a note never committed has no history yet`() {
         assertNull(NoteHistory.of("00_Inbox/new.md", history))
+    }
+
+    @Test
+    fun `a moved note says when it moved, its life before the move kept`() {
+        val moved = history.copy(moved = mapOf("20_Projects/plan.md" to FileMove("00_Inbox/plan.md", millis("2026-12-01"))))
+        val note = NoteHistory.of("20_Projects/plan.md", moved)
+        assertEquals(millis("2026-12-01"), note?.movedAt)
+        assertEquals("Since 14 Jan 2026 · moved 1 Dec 2026 · last changed 3 Nov 2026 · 27 commits", note?.summary(ZoneOffset.UTC))
     }
 }

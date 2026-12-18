@@ -32,15 +32,24 @@ data class Connections(
     val history: NoteHistory? = null
 )
 
-/** A note's life in git (C15): when it first appeared, when it last changed, how many commits touched it. */
-data class NoteHistory(val firstSeen: Long, val lastChanged: Long, val commits: Int) {
+/**
+ * A note's life in git (C15): when it first appeared, when it last changed, how many commits touched it, and
+ * when it last moved (15.0's MV, the owner's R35; null = never), its life before the move included.
+ */
+data class NoteHistory(val firstSeen: Long, val lastChanged: Long, val commits: Int, val movedAt: Long? = null) {
 
     /** One line for the Connections sheet, dates in [zone]. */
     fun summary(zone: ZoneId): String {
-        val first = DATE.format(Instant.ofEpochMilli(firstSeen).atZone(zone))
-        val last = DATE.format(Instant.ofEpochMilli(lastChanged).atZone(zone))
+        fun date(millis: Long) = DATE.format(Instant.ofEpochMilli(millis).atZone(zone))
+        val first = date(firstSeen)
+        val last = date(lastChanged)
         val count = if (commits == 1) "1 commit" else "$commits commits"
-        return if (first == last) "Since $first · $count" else "Since $first · last changed $last · $count"
+        return listOfNotNull(
+            "Since $first",
+            movedAt?.let { "moved ${date(it)}" },
+            "last changed $last".takeIf { last != first },
+            count
+        ).joinToString(" · ")
     }
 
     companion object {
@@ -49,7 +58,7 @@ data class NoteHistory(val firstSeen: Long, val lastChanged: Long, val commits: 
         /** From the cached git walk ([GitFileAges]); null while [path] has never been committed. */
         fun of(path: String, history: FileHistory): NoteHistory? {
             val first = history.firstSeen[path] ?: return null
-            return NoteHistory(first, history.lastChanged[path] ?: first, history.changes[path] ?: 1)
+            return NoteHistory(first, history.lastChanged[path] ?: first, history.changes[path] ?: 1, history.moved[path]?.at)
         }
     }
 }

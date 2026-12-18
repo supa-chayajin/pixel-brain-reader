@@ -21,6 +21,8 @@ The int8 encoder waits, without a date.
   device shows once, in a Moved group ("Plan, was 00_Inbox/Plan"), where it showed as a removed note
   and a new one; its Time Machine compares it with its text before the move, and the digest's counts
   name the moves.
+- **Connections say when a note moved** (R35): the history line reads "Since 14 Jan 2026 · moved
+  1 Dec 2026 · last changed 3 Nov 2026 · 27 commits".
 
 ### Changed
 
