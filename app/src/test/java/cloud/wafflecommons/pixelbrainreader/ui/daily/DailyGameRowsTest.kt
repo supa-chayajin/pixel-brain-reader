@@ -62,4 +62,17 @@ class DailyGameRowsTest {
         assertNull(rows[1].art.consoleUrl)
         assertNull(rows[1].art.ownFile)
     }
+
+    @Test
+    fun `two sessions of one game are two rows, each opening the game`() {
+        val rows = dailyGameRows(
+            friday,
+            listOf(GameDayLine(glassTower, LocalTime.of(14, 0), 40), GameDayLine(glassTower, LocalTime.of(21, 0), 90)),
+            emptyMap()
+        )
+
+        assertEquals(2, rows.map { it.entry.id }.distinct().size)
+        assertEquals(listOf("🎮 Glass Tower · 40 min", "🎮 Glass Tower · 1 h 30"), rows.map { it.entry.content })
+        assertEquals(listOf(glassTower.path, glassTower.path), rows.map { DailyGamesViewModel.pageOf(it.entry) })
+    }
 }

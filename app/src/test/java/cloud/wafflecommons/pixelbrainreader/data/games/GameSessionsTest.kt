@@ -95,7 +95,7 @@ class GameSessionsTest {
     private fun pageOf(r: GameSessionRecord): GamePage? = r.page?.let { p -> pages.values.firstOrNull { it.path == p } } ?: pages[r.titleId]
 
     @Test
-    fun `one line per game and day, the manual start with PSN's measured length`() {
+    fun `a timed session's line keeps its own timer, while the day's play per game is PSN's measure`() {
         val records = listOf(
             GameSessionRecord("m1", "2026-11-14", "21:00", 150, GameSessionRecord.SOURCE_MANUAL, page = "A.md"),
             GameSessionRecord("p1", "2026-11-14", "21:04", 155, GameSessionRecord.SOURCE_PSN, titleId = "A"),
@@ -105,20 +105,39 @@ class GameSessionsTest {
         val lines = GameDays.lines(LocalDate.of(2026, 11, 14), records, ::pageOf)
         assertEquals(listOf(pageB, pageA), lines.map { it.page })
         assertEquals(listOf(LocalTime.of(14, 0), LocalTime.of(21, 0)), lines.map { it.start })
-        assertEquals(listOf(30, 155), lines.map { it.minutes })
+        assertEquals(listOf(30, 150), lines.map { it.minutes })
+        assertEquals(listOf(30, 155), GameDays.perGame(LocalDate.of(2026, 11, 14), records, ::pageOf).map { it.minutes })
         assertEquals(mapOf("A.md" to 215, "B.md" to 30), GameDays.totals(records, ::pageOf))
     }
 
     @Test
-    fun `manual sessions alone count their own length, and an unknown page is left out`() {
+    fun `each session of a game makes its own line, and an unknown page is left out`() {
         val records = listOf(
-            GameSessionRecord("m1", "2026-11-14", "21:00", 40, GameSessionRecord.SOURCE_MANUAL, page = "A.md"),
             GameSessionRecord("m2", "2026-11-14", "22:00", 20, GameSessionRecord.SOURCE_MANUAL, page = "A.md"),
+            GameSessionRecord("m1", "2026-11-14", "21:00", 40, GameSessionRecord.SOURCE_MANUAL, page = "A.md"),
             GameSessionRecord("p9", "2026-11-14", "10:00", 20, GameSessionRecord.SOURCE_PSN, titleId = "unlinked")
         )
-        val line = GameDays.lines(LocalDate.of(2026, 11, 14), records, ::pageOf).single()
-        assertEquals(LocalTime.of(21, 0), line.start)
-        assertEquals(60, line.minutes)
+        val lines = GameDays.lines(LocalDate.of(2026, 11, 14), records, ::pageOf)
+        assertEquals(listOf(LocalTime.of(21, 0), LocalTime.of(22, 0)), lines.map { it.start })
+        assertEquals(listOf(40, 20), lines.map { it.minutes })
+        assertEquals(listOf(pageA, pageA), lines.map { it.page })
+        // The hours and the stats count the day once.
+        assertEquals(60, GameDays.perGame(LocalDate.of(2026, 11, 14), records, ::pageOf).single().minutes)
+    }
+
+    @Test
+    fun `sessions less than 15 minutes apart make one line, their play added up`() {
+        fun manual(id: String, start: String, minutes: Int) =
+            GameSessionRecord(id, "2026-11-14", start, minutes, GameSessionRecord.SOURCE_MANUAL, page = "A.md")
+        val records = listOf(
+            manual("m1", "20:00", 60), // ends 21:00
+            manual("m2", "21:14", 46), // 14 minutes later: joins, ends 22:00
+            manual("m3", "22:15", 30), // 15 minutes later: a line of its own, ends 22:45
+            manual("m4", "23:50", 30) // ends past midnight, its day the start's
+        )
+        val lines = GameDays.lines(LocalDate.of(2026, 11, 14), records, ::pageOf)
+        assertEquals(listOf(LocalTime.of(20, 0), LocalTime.of(22, 15), LocalTime.of(23, 50)), lines.map { it.start })
+        assertEquals(listOf(106, 30, 30), lines.map { it.minutes })
     }
 
     // --- 13.3: both consoles (XB3, XB5) ---------------------------------------------------------
@@ -130,17 +149,17 @@ class GameSessionsTest {
         GameSessionRecord(id, "2026-11-27", start, minutes, GameSessionRecord.SOURCE_XBOX, titleId = title)
 
     @Test
-    fun `both consoles on one day make one line with the total`() {
+    fun `a game only the consoles measured gets a line per record, the day's play their total`() {
         val records = listOf(psn("p1", "20:00", 60), xbox("x1", "22:10", 45))
-        val line = GameDays.lines(LocalDate.of(2026, 11, 27), records, ::pageOf).single()
-        assertEquals(pageA, line.page)
-        assertEquals(LocalTime.of(20, 0), line.start)
-        assertEquals(105, line.minutes)
+        val lines = GameDays.lines(LocalDate.of(2026, 11, 27), records, ::pageOf)
+        assertEquals(listOf(pageA, pageA), lines.map { it.page })
+        assertEquals(listOf(LocalTime.of(20, 0), LocalTime.of(22, 10)), lines.map { it.start })
+        assertEquals(listOf(60, 45), lines.map { it.minutes })
         assertEquals(mapOf("A.md" to 105), GameDays.totals(records, ::pageOf))
     }
 
     @Test
-    fun `a manual start gives the line its time, the consoles their length`() {
+    fun `a timed session's day shows its own timer, the consoles' measure only in the day's play`() {
         val records = listOf(
             GameSessionRecord("m1", "2026-11-27", "19:55", 200, GameSessionRecord.SOURCE_MANUAL, page = "A.md"),
             psn("p1", "20:00", 60),
@@ -148,7 +167,10 @@ class GameSessionsTest {
         )
         val line = GameDays.lines(LocalDate.of(2026, 11, 27), records, ::pageOf).single()
         assertEquals(LocalTime.of(19, 55), line.start)
-        assertEquals(105, line.minutes)
+        assertEquals(200, line.minutes)
+        val day = GameDays.perGame(LocalDate.of(2026, 11, 27), records, ::pageOf).single()
+        assertEquals(LocalTime.of(19, 55), day.start)
+        assertEquals(105, day.minutes)
     }
 
     @Test

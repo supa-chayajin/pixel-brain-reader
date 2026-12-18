@@ -76,6 +76,12 @@ The int8 encoder waits, without a date.
 - **Links to a heading** (15.0's MV): `[[Note#Heading]]` opens the note instead of saying it wasn't
   found, and a link to a heading of the note already open (`[[#Heading]]`) no longer reports one. A
   note whose name holds a `#` ("Sprint #12 review") still opens by its whole name.
+- **One Timeline line per game session** (the owner's report of 2026-12-18): two sessions of a game
+  on one day made one line, at the first start, with every session's time added up. Each session now
+  has its own line with its own timer; sessions less than 15 minutes apart make one line, the break
+  left out. A game only a console measured gets a line per sync. What the consoles measured still
+  makes the game's hours, Life Stats' Gaming card and the widget's figures, as before; notes already
+  written keep their lines.
 - **The sync digest's reports** (found in 15.0's review): a report renamed inside a project's
   `Claude/Reports/` no longer shows again as a new report; one moved in from elsewhere still does.
 

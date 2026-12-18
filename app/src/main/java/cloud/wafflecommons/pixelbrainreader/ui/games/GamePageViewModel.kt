@@ -295,7 +295,7 @@ class GamePageViewModel @Inject constructor(
             val year = today.minusDays(DAYS).toString()..today.toString()
             val sessions = mine.filter { it.date in year }
             val days = sessions.map { it.date }.distinct().mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }
-                .flatMap { day -> GameDays.lines(day, sessions, resolve).map { line -> day to line } }
+                .flatMap { day -> GameDays.perGame(day, sessions, resolve).map { line -> day to line } }
                 .sortedByDescending { it.first }
             val psnSeconds = titles.sumOf { it.playSeconds }
             val xboxMinutes = xboxTitles.sumOf { it.minutesPlayed ?: 0L }

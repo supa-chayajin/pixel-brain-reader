@@ -90,43 +90,90 @@ object SessionDiff {
     private fun instant(raw: String?): Instant? = raw?.let { runCatching { Instant.parse(it) }.getOrNull() }
 }
 
-/** One Timeline line: a game's play on one day (RFC-009 §4.3). */
+/** A game's play at a time of day (RFC-009 §4.3): a Timeline line ([GameDays.lines]), or a game's whole day ([GameDays.perGame]). */
 data class GameDayLine(val page: GamePage, val start: LocalTime, val minutes: Int)
 
 /**
- * A day's game lines (pure): one per game. The start is the earliest manual start when there is
- * one (the owner pressed it), else the earliest a console measured; the length is what the consoles
- * measured when they measured anything — PSN's and Xbox's add up, the same game played on both the
- * same day being one line (XB5) — else the manual sessions'. Sessions whose page is unknown are
- * left out, and so are the undated ones (13.4, G1: [GameSessionRecord.since]): no Timeline line ever
- * shows play no console placed on a day.
+ * A day's game play (pure). Sessions whose page is unknown are left out, and so are the undated ones
+ * (13.4, G1: [GameSessionRecord.since]): no Timeline line ever shows play no console placed on a day.
  */
 object GameDays {
 
-    fun lines(date: LocalDate, sessions: List<GameSessionRecord>, pageOf: (GameSessionRecord) -> GamePage?): List<GameDayLine> {
+    /** Two sessions of one game less than this apart, from one's end to the next's start, make one Timeline line (15.0). */
+    const val JOIN_GAP_MINUTES = 15
+
+    private val LINE_ORDER = compareBy<GameDayLine>({ it.start }, { it.page.title.lowercase() })
+
+    /**
+     * The day's Timeline lines (15.0, the owner's answers of 2026-12-18): one per session. A game started
+     * on the phone or the watch that day gets those sessions, each with its own timer: what a console
+     * measured stays in the game's hours and the stats, and makes no line beside them (a console's day is
+     * one number, its untimed part can't be told apart). A game only a console measured gets one line per
+     * record, one per sync. Sessions of one game less than [JOIN_GAP_MINUTES] apart make one line at the
+     * first start, their minutes added up (the break left out).
+     */
+    fun lines(date: LocalDate, sessions: List<GameSessionRecord>, pageOf: (GameSessionRecord) -> GamePage?): List<GameDayLine> =
+        byPage(date, sessions, pageOf).flatMap { (page, records) ->
+            val manual = records.filter { it.source == GameSessionRecord.SOURCE_MANUAL }
+            joined(page, manual.ifEmpty { records.filter { it.measured } })
+        }.sortedWith(LINE_ORDER)
+
+    /**
+     * The day's play per game, one entry each, for the hours, the stats and the widget (the Timeline's
+     * lines before 15.0). The start is the earliest manual start when there is one (the owner pressed it),
+     * else the earliest a console measured; the length is what the consoles measured when they measured
+     * anything (PSN's and Xbox's add up, XB5), else the manual sessions'.
+     */
+    fun perGame(date: LocalDate, sessions: List<GameSessionRecord>, pageOf: (GameSessionRecord) -> GamePage?): List<GameDayLine> =
+        byPage(date, sessions, pageOf).mapNotNull { (page, records) ->
+            val manual = records.filter { it.source == GameSessionRecord.SOURCE_MANUAL }
+            val measured = records.filter { it.measured }
+            val start = (manual.mapNotNull { time(it.start) }.minOrNull() ?: measured.mapNotNull { time(it.start) }.minOrNull())
+                ?: return@mapNotNull null
+            val minutes = if (measured.isNotEmpty()) measured.sumOf { it.minutes } else manual.sumOf { it.minutes }
+            if (minutes <= 0) null else GameDayLine(page, start, minutes)
+        }.sortedWith(LINE_ORDER)
+
+    /** Minutes played per page over [sessions] (each day counted the way [perGame] counts it). */
+    fun totals(sessions: List<GameSessionRecord>, pageOf: (GameSessionRecord) -> GamePage?): Map<String, Int> =
+        sessions.map { it.date }.distinct().mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }
+            .flatMap { perGame(it, sessions, pageOf) }
+            .groupBy { it.page.path }
+            .mapValues { (_, lines) -> lines.sumOf { it.minutes } }
+
+    /** The day's dated records [pageOf] places, by page. */
+    private fun byPage(
+        date: LocalDate,
+        sessions: List<GameSessionRecord>,
+        pageOf: (GameSessionRecord) -> GamePage?
+    ): List<Pair<GamePage, List<GameSessionRecord>>> {
         val day = date.toString()
         return sessions.filter { it.date == day && it.since == null }
             .mapNotNull { record -> pageOf(record)?.let { it to record } }
             .groupBy({ it.first.path }, { it })
-            .mapNotNull { (_, pairs) ->
-                val page = pairs.first().first
-                val records = pairs.map { it.second }
-                val manual = records.filter { it.source == GameSessionRecord.SOURCE_MANUAL }
-                val measured = records.filter { it.measured }
-                val start = (manual.mapNotNull { time(it.start) }.minOrNull() ?: measured.mapNotNull { time(it.start) }.minOrNull())
-                    ?: return@mapNotNull null
-                val minutes = if (measured.isNotEmpty()) measured.sumOf { it.minutes } else manual.sumOf { it.minutes }
-                if (minutes <= 0) null else GameDayLine(page, start, minutes)
-            }
-            .sortedWith(compareBy({ it.start }, { it.page.title.lowercase() }))
+            .map { (_, pairs) -> pairs.first().first to pairs.map { it.second } }
     }
 
-    /** Minutes played per page over [sessions] (each day counted the way [lines] counts it). */
-    fun totals(sessions: List<GameSessionRecord>, pageOf: (GameSessionRecord) -> GamePage?): Map<String, Int> =
-        sessions.map { it.date }.distinct().mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }
-            .flatMap { lines(it, sessions, pageOf) }
-            .groupBy { it.page.path }
-            .mapValues { (_, lines) -> lines.sumOf { it.minutes } }
+    /** [records] as lines, by start: one joins the line before when it starts less than [JOIN_GAP_MINUTES] after that line's end. */
+    private fun joined(page: GamePage, records: List<GameSessionRecord>): List<GameDayLine> {
+        val placed = records.mapNotNull { record -> time(record.start)?.let { it to record.minutes } }
+            .filter { (_, minutes) -> minutes > 0 }
+            .sortedBy { (start, _) -> start }
+        val lines = mutableListOf<GameDayLine>()
+        var end = 0 // the last line's end, in minutes from the day's start (past midnight for a late session)
+        for ((start, minutes) in placed) {
+            val at = start.toSecondOfDay() / 60
+            val last = lines.lastOrNull()
+            if (last != null && at - end < JOIN_GAP_MINUTES) {
+                lines[lines.lastIndex] = last.copy(minutes = last.minutes + minutes)
+                end = maxOf(end, at + minutes)
+            } else {
+                lines += GameDayLine(page, start, minutes)
+                end = at + minutes
+            }
+        }
+        return lines
+    }
 
     private fun time(raw: String?): LocalTime? = raw?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
 }

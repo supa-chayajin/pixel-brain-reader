@@ -29,14 +29,15 @@ import javax.inject.Inject
 data class DailyGameRow(val entry: TimelineEntryEntity, val art: GameArt)
 
 /**
- * [day]'s game lines as Daily's rows (pure): one per game, at its start, with its length; each with
- * its page's picture from [arts] (by page path), the initials when it has none.
+ * [day]'s game lines as Daily's rows (pure): one per line, at its start, with its length; each with
+ * its page's picture from [arts] (by page path), the initials when it has none. A row's id holds its
+ * start and its page (15.0: a game has a line per session, so the page alone no longer tells two apart).
  */
 internal fun dailyGameRows(day: LocalDate, lines: List<GameDayLine>, arts: Map<String, GameArt>): List<DailyGameRow> =
     lines.map { line ->
         DailyGameRow(
             entry = TimelineEntryEntity(
-                id = GAME_ROW_PREFIX + line.page.path,
+                id = "$GAME_ROW_PREFIX${line.start}|${line.page.path}",
                 date = day,
                 time = line.start,
                 content = "🎮 ${line.page.title} · ${GameTimeline.duration(line.minutes)}"
@@ -94,6 +95,7 @@ class DailyGamesViewModel @Inject constructor(
     companion object {
         fun isGameRow(entry: TimelineEntryEntity): Boolean = entry.id.startsWith(GAME_ROW_PREFIX)
 
-        fun pageOf(entry: TimelineEntryEntity): String = entry.id.removePrefix(GAME_ROW_PREFIX)
+        /** The page a game row opens: its id is `game:<start>|<page path>`, and a start holds no `|`. */
+        fun pageOf(entry: TimelineEntryEntity): String = entry.id.removePrefix(GAME_ROW_PREFIX).substringAfter('|')
     }
 }

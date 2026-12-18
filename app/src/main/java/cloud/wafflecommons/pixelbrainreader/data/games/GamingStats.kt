@@ -58,8 +58,8 @@ data class GamingPeriod(
 
 /**
  * Gaming in the stats (13.6, GV3, pure). Play is the dated sessions on resolved pages, each day
- * counted the way its Timeline line counts it ([GameDays.lines]: a console's measure beats a typed
- * session of the same game); an undated record (its `since` set) never counts in a day. Awards are
+ * counted per game ([GameDays.perGame]: a console's measure beats a typed session of the same game);
+ * an undated record (its `since` set) never counts in a day. Awards are
  * dated by the local day they were earned in [ZoneId]. No XP: nothing here grants any.
  */
 object GamingStats {
@@ -75,7 +75,7 @@ object GamingStats {
         val byDate = sessions.filter { it.since == null }.groupBy { it.date }
         return byDate.mapNotNull { (raw, records) ->
             val day = dayOf(raw) ?: return@mapNotNull null
-            val perPage = GameDays.lines(day, records, pageOf).groupBy { it.page.path }.mapValues { (_, lines) -> lines.sumOf { it.minutes } }
+            val perPage = GameDays.perGame(day, records, pageOf).groupBy { it.page.path }.mapValues { (_, lines) -> lines.sumOf { it.minutes } }
             if (perPage.isEmpty()) null else day to perPage
         }.toMap()
     }

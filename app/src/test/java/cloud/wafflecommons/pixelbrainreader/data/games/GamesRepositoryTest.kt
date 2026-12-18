@@ -344,7 +344,7 @@ class GamesRepositoryTest {
         assertEquals(ring, resolve(GameSessionRecord("x", "2026-11-27", "20:00", 30, GameSessionRecord.SOURCE_XBOX, titleId = "1915865634")))
         assertNull(resolve(GameSessionRecord("p", "2026-11-27", "20:00", 30, GameSessionRecord.SOURCE_PSN, titleId = "1915865634")))
         assertEquals(ring, resolve(record("m", "2026-11-27", "20:00", 30)))
-        // The day's line adds both consoles up.
+        // A line per console's record; the day's play adds both up.
         repository.updateLinks { it.link("PPSA00001_00", pagePath).linkConsole(GameConsole.XBOX, "1915865634", pagePath) }
         repository.addSessions(
             listOf(
@@ -352,9 +352,10 @@ class GamesRepositoryTest {
                 GameSessionRecord("xbox:1915865634:a", "2026-11-27", "22:00", 45, GameSessionRecord.SOURCE_XBOX, titleId = "1915865634")
             )
         )
-        val line = repository.dayLines(LocalDate.of(2026, 11, 27)).single()
-        assertEquals(LocalTime.of(20, 0), line.start)
-        assertEquals(105, line.minutes)
+        val lines = repository.dayLines(LocalDate.of(2026, 11, 27))
+        assertEquals(listOf(LocalTime.of(20, 0), LocalTime.of(22, 0)), lines.map { it.start })
+        assertEquals(listOf(60, 45), lines.map { it.minutes })
+        assertEquals(105, GameDays.totals(repository.sessions(YearMonth.of(2026, 11)), repository.resolver(listOf(ring), repository.links()))[pagePath])
     }
 
     // --- 13.4: links.json is never rebuilt, a failed read writes nothing (GA3) ----------------------
