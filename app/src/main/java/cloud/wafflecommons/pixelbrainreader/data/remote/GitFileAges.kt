@@ -17,6 +17,7 @@ import org.eclipse.jgit.lib.ObjectId
 import org.eclipse.jgit.lib.Repository
 import org.eclipse.jgit.revwalk.RevSort
 import org.eclipse.jgit.revwalk.RevWalk
+import org.eclipse.jgit.revwalk.filter.RevFilter
 import org.eclipse.jgit.util.io.DisabledOutputStream
 import java.io.File
 import javax.inject.Inject
@@ -52,20 +53,24 @@ data class FileHistory(
  *
  * A file's on-disk mtime is useless as "last edited": every clone, pull or checkout rewrites it,
  * so after a re-clone every note looks brand new. The history is walked once and the result is
- * cached outside the vault (with the HEAD it was computed at); later calls only walk the commits
- * added since, when the cached HEAD is still in HEAD's history (a rebase or a reset walks it all
- * again: the commits it left behind can't be taken back out of the figures). Read-only on the
- * repository, so it never takes the git lock.
+ * cached outside the vault at the last commit HEAD shares with GitHub's branch as last fetched,
+ * which a pull's rebase never rewrites: later calls walk only the commits GitHub's branch gained
+ * since, and the phone's own unpushed commits are walked on top, in memory, whenever HEAD moves
+ * (a few commits; a pull rebases them, so they are never kept on disk). A cached commit that
+ * left that history (GitHub's branch rewritten, a reset) is walked again whole: the commits it
+ * left behind can't be taken back out of the figures. Read-only on the repository, so it never
+ * takes the git lock.
  */
 @Singleton
 class GitFileAges @Inject constructor(
     @param:ApplicationContext private val context: Context
 ) {
     /**
-     * [version] below [SNAPSHOT_VERSION]: a cache from before renames were followed (3) — walk it all
-     * again. [shallow]: the shallow clone's boundary it was walked at ("" = the whole history). A clone
-     * starts shallow and its history arrives in steps with the same HEAD: a snapshot walked on a
-     * shorter history is walked again, never extended.
+     * The history at commit [head] (the last one shared with GitHub when it was walked). [version] below
+     * [SNAPSHOT_VERSION]: a cache from before renames were followed (3) — walk it all again. [shallow]: the
+     * shallow clone's boundary it was walked at ("" = the whole history). A clone starts shallow and its
+     * history arrives in steps with the same HEAD: a snapshot walked on a shorter history is walked again,
+     * never extended.
      */
     @Serializable
     private data class Snapshot(
@@ -85,8 +90,14 @@ class GitFileAges @Inject constructor(
     private val json = Json { ignoreUnknownKeys = true }
     private val mutex = Mutex()
 
+    /** HEAD's history as last computed, with the shallow boundary it saw; in memory only. */
+    private class HeadHistory(val head: String, val shallow: String, val history: FileHistory)
+
     @Volatile
     private var memory: Snapshot? = null
+
+    @Volatile
+    private var headHistory: HeadHistory? = null
 
     private val vaultDir: File get() = File(context.filesDir, "vault")
     private val cacheFile: File get() = File(context.filesDir, CACHE_FILE)
@@ -103,15 +114,17 @@ class GitFileAges @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "File ages unavailable: ${e.message}")
-                memory?.toHistory() ?: FileHistory()
+                lastKnown()
             } catch (e: LinkageError) {
                 // A JGit class R8 broke (NoClassDefFoundError, ExceptionInInitializerError…) is an
                 // Error, not an Exception: still never worth crashing the screen over.
                 Log.w(TAG, "File ages unavailable (linkage): ${e.message}")
-                memory?.toHistory() ?: FileHistory()
+                lastKnown()
             }
         }
     }
+
+    private fun lastKnown(): FileHistory = headHistory?.history ?: memory?.toHistory() ?: FileHistory()
 
     private fun compute(): FileHistory {
         if (!File(vaultDir, ".git").isDirectory) return FileHistory()
@@ -120,58 +133,99 @@ class GitFileAges @Inject constructor(
             val head = repo.resolve("HEAD") ?: return FileHistory()
             val boundary = runCatching { repo.objectDatabase.shallowCommits }.getOrDefault(emptySet())
             val shallowKey = boundary.map { it.name }.sorted().joinToString(",")
-            val cached = (memory ?: readCache())?.takeIf { it.version >= SNAPSHOT_VERSION && it.shallow == shallowKey }
-            if (cached?.head == head.name) {
-                memory = cached
-                return cached.toHistory()
-            }
+            // HEAD's history depends on HEAD and the boundary alone: a fetch that moved GitHub's branch changes neither.
+            headHistory?.takeIf { it.head == head.name && it.shallow == shallowKey }?.let { return it.history }
 
-            // Extended only from an ancestor of HEAD; anything else (a rebase, a reset) is walked again whole.
-            val base = cached?.takeIf { isAncestor(repo, it.head, head) }
-            val builder = FileHistoryBuilder(base?.toHistory() ?: FileHistory())
+            val shared = sharedWithGitHub(repo, head)
+            val snapshot = snapshotAt(repo, shared, shallowKey, boundary)
+            val history = if (shared.name == head.name) {
+                snapshot.toHistory()
+            } else {
+                FileHistoryBuilder(snapshot.toHistory()).also { walk(repo, it, head, shared, boundary) }.build()
+            }
+            headHistory = HeadHistory(head.name, shallowKey, history)
+            return history
+        }
+    }
+
+    /**
+     * The history at [commit]: the cached one when it was walked there, extended when it was walked at an
+     * ancestor, else walked whole (GitHub's branch rewritten, a reset, a deeper shallow clone). Kept on disk.
+     */
+    private fun snapshotAt(repo: Repository, commit: ObjectId, shallowKey: String, boundary: Set<ObjectId>): Snapshot {
+        val cached = (memory ?: readCache())?.takeIf { it.version >= SNAPSHOT_VERSION && it.shallow == shallowKey }
+        if (cached?.head == commit.name) {
+            memory = cached
+            return cached
+        }
+        val base = cached?.takeIf { isAncestor(repo, it.head, commit) }
+        val builder = FileHistoryBuilder(base?.toHistory() ?: FileHistory())
+        walk(repo, builder, commit, base?.let { ObjectId.fromString(it.head) }, boundary)
+        val built = builder.build()
+        val snapshot = Snapshot(
+            commit.name, built.lastChanged, built.firstSeen, built.changes, SNAPSHOT_VERSION, shallowKey,
+            built.moved, built.formerPaths, built.deleted
+        )
+        memory = snapshot
+        writeCache(snapshot)
+        return snapshot
+    }
+
+    /**
+     * The last commit [head] shares with GitHub's copy of its branch as last fetched (their merge base): a
+     * pull's rebase moves the phone's own commits, never that one. [head] itself when there is no such
+     * branch or common commit (a vault never pushed, a detached HEAD in the middle of a rebase).
+     */
+    private fun sharedWithGitHub(repo: Repository, head: ObjectId): ObjectId {
+        val branch = runCatching { repo.branch }.getOrNull() ?: return head
+        val remote = repo.resolve("refs/remotes/$REMOTE/$branch") ?: return head
+        if (remote.name == head.name) return head
+        return runCatching {
             RevWalk(repo).use { walk ->
-                // Oldest first, parents before children: a rename carries what came before it.
-                walk.sort(RevSort.TOPO)
-                walk.sort(RevSort.REVERSE, true)
+                walk.revFilter = RevFilter.MERGE_BASE
                 walk.markStart(walk.parseCommit(head))
-                base?.let { walk.markUninteresting(walk.parseCommit(ObjectId.fromString(it.head))) }
-                DiffFormatter(DisabledOutputStream.INSTANCE).use { diff ->
-                    diff.setRepository(repo) // before the rename detector, which needs the reader
-                    diff.isDetectRenames = true
-                    diff.renameDetector?.apply {
-                        renameScore = RENAME_SCORE
-                        renameLimit = RENAME_LIMIT
-                        skipContentRenamesForBinaryFiles = true
-                        bigFileThreshold = BODY_LIMIT
-                    }
-                    for (commit in walk) {
-                        // A shallow clone's oldest commit has no parent here: diffed against nothing it
-                        // would date every file to it. Those files have no age until the history comes.
-                        if (commit in boundary) continue
-                        val parentTree = if (commit.parentCount > 0) walk.parseCommit(commit.getParent(0)).tree else null
-                        // Author time: a rebase (every pull here) rewrites the COMMIT time of local commits.
-                        val time = commit.authorIdent.whenAsInstant.toEpochMilli()
-                        for (entry in diff.scan(parentTree, commit.tree)) {
-                            when (entry.changeType) {
-                                DiffEntry.ChangeType.ADD -> builder.add(entry.newPath, time)
-                                DiffEntry.ChangeType.MODIFY -> builder.modify(entry.newPath, time)
-                                DiffEntry.ChangeType.DELETE -> builder.delete(entry.oldPath, time)
-                                DiffEntry.ChangeType.COPY -> builder.copy(entry.newPath, time)
-                                DiffEntry.ChangeType.RENAME ->
-                                    builder.rename(entry.oldPath, entry.newPath, time, bodyChanged(repo, entry))
-                            }
+                walk.markStart(walk.parseCommit(remote))
+                walk.next()?.copy()
+            }
+        }.getOrNull() ?: head
+    }
+
+    /** Applies the commits reachable from [tip] and not from [since] to [builder], oldest first. */
+    private fun walk(repo: Repository, builder: FileHistoryBuilder, tip: ObjectId, since: ObjectId?, boundary: Set<ObjectId>) {
+        RevWalk(repo).use { walk ->
+            // Oldest first, parents before children: a rename carries what came before it.
+            walk.sort(RevSort.TOPO)
+            walk.sort(RevSort.REVERSE, true)
+            walk.markStart(walk.parseCommit(tip))
+            since?.let { walk.markUninteresting(walk.parseCommit(it)) }
+            DiffFormatter(DisabledOutputStream.INSTANCE).use { diff ->
+                diff.setRepository(repo) // before the rename detector, which needs the reader
+                diff.isDetectRenames = true
+                diff.renameDetector?.apply {
+                    renameScore = RENAME_SCORE
+                    renameLimit = RENAME_LIMIT
+                    skipContentRenamesForBinaryFiles = true
+                    bigFileThreshold = BODY_LIMIT
+                }
+                for (commit in walk) {
+                    // A shallow clone's oldest commit has no parent here: diffed against nothing it
+                    // would date every file to it. Those files have no age until the history comes.
+                    if (commit in boundary) continue
+                    val parentTree = if (commit.parentCount > 0) walk.parseCommit(commit.getParent(0)).tree else null
+                    // Author time: a rebase (every pull here) rewrites the COMMIT time of local commits.
+                    val time = commit.authorIdent.whenAsInstant.toEpochMilli()
+                    for (entry in diff.scan(parentTree, commit.tree)) {
+                        when (entry.changeType) {
+                            DiffEntry.ChangeType.ADD -> builder.add(entry.newPath, time)
+                            DiffEntry.ChangeType.MODIFY -> builder.modify(entry.newPath, time)
+                            DiffEntry.ChangeType.DELETE -> builder.delete(entry.oldPath, time)
+                            DiffEntry.ChangeType.COPY -> builder.copy(entry.newPath, time)
+                            DiffEntry.ChangeType.RENAME ->
+                                builder.rename(entry.oldPath, entry.newPath, time, bodyChanged(repo, entry))
                         }
                     }
                 }
             }
-            val built = builder.build()
-            val snapshot = Snapshot(
-                head.name, built.lastChanged, built.firstSeen, built.changes, SNAPSHOT_VERSION, shallowKey,
-                built.moved, built.formerPaths, built.deleted
-            )
-            memory = snapshot
-            writeCache(snapshot)
-            return snapshot.toHistory()
         }
     }
 
@@ -222,6 +276,7 @@ class GitFileAges @Inject constructor(
     private companion object {
         const val TAG = "GitFileAges"
         const val CACHE_FILE = "git_file_ages.json"
+        const val REMOTE = "origin"
         const val SNAPSHOT_VERSION = 3
 
         /** JGit's own similarity score for a rename, and the limit Time Machine's walk uses (DiffConfig's default). */

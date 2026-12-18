@@ -6,11 +6,13 @@ import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
 import org.eclipse.jgit.api.Git
 import org.eclipse.jgit.api.ResetCommand
+import org.eclipse.jgit.lib.ObjectId
 import org.eclipse.jgit.lib.PersonIdent
 import org.eclipse.jgit.util.SystemReader
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -168,6 +170,72 @@ class GitFileAgesTest {
         commitAt(3_000, "a3") { File(it, "a.md").writeText("a3") }
         val history = ages().history()
 
+        assertEquals(2, history.changes["a.md"])
+        assertEquals(3_000_000L, history.lastChanged["a.md"])
+    }
+
+    private fun headName(): String = Git.open(vault).use { it.repository.resolve("HEAD").name }
+
+    /** What a fetch leaves: GitHub's branch as last seen, at [commit]. */
+    private fun setGitHubBranch(commit: String) {
+        Git.open(vault).use { git ->
+            val update = git.repository.updateRef("refs/remotes/origin/main")
+            update.setNewObjectId(ObjectId.fromString(commit))
+            update.isForceUpdate = true
+            update.update()
+        }
+    }
+
+    /** Plants a path no commit touched in the cache on disk: it survives only while the cache is extended, never walked again. */
+    private fun plantMarkerInCache() {
+        val cache = File(filesDir, "git_file_ages.json")
+        val text = cache.readText()
+        assertTrue(text.contains("\"lastChanged\":{\""))
+        cache.writeText(text.replaceFirst("\"lastChanged\":{", "\"lastChanged\":{\"marker.md\":42,"))
+    }
+
+    @Test
+    fun `a pull that rebases the phone's commits extends the cache instead of walking it all again`() = runBlocking {
+        commitAt(1_000, "a1") { File(it, "a.md").writeText("a1") }
+        commitAt(2_000, "b1") { File(it, "b.md").writeText("b1") }
+        val pushed = headName()
+        setGitHubBranch(pushed)
+        commitAt(3_000, "a2 on the phone") { File(it, "a.md").writeText("a2") }
+        val phone = headName()
+        assertEquals(2, ages().history().changes["a.md"]) // the phone's commit counts, walked on top
+        assertTrue(File(filesDir, "git_file_ages.json").readText().contains("\"head\":\"$pushed\""))
+        plantMarkerInCache()
+
+        // The pull: GitHub gained b2, and the phone's a2 is rebased onto it, its author time kept.
+        Git.open(vault).use { it.reset().setMode(ResetCommand.ResetType.HARD).setRef(pushed).call() }
+        commitAt(3_500, "b2 from the desktop") { File(it, "b.md").writeText("b2") }
+        setGitHubBranch(headName())
+        Git.open(vault).use { it.cherryPick().include(ObjectId.fromString(phone)).call() }
+        val history = ages().history()
+
+        assertEquals(42L, history.lastChanged["marker.md"]) // extended from the cache, not walked again
+        assertEquals(2, history.changes["a.md"]) // a1 and the rebased a2; the a2 left behind never
+        assertEquals(3_000_000L, history.lastChanged["a.md"])
+        assertEquals(2, history.changes["b.md"])
+        assertEquals(3_500_000L, history.lastChanged["b.md"])
+    }
+
+    @Test
+    fun `a history rewritten on GitHub is walked again whole`() = runBlocking {
+        commitAt(1_000, "a1") { File(it, "a.md").writeText("a1") }
+        val first = headName()
+        commitAt(2_000, "a2") { File(it, "a.md").writeText("a2") }
+        setGitHubBranch(headName())
+        ages().history()
+        plantMarkerInCache()
+
+        // A force-push: GitHub's branch no longer holds a2.
+        Git.open(vault).use { it.reset().setMode(ResetCommand.ResetType.HARD).setRef(first).call() }
+        commitAt(3_000, "a3") { File(it, "a.md").writeText("a3") }
+        setGitHubBranch(headName())
+        val history = ages().history()
+
+        assertNull(history.lastChanged["marker.md"])
         assertEquals(2, history.changes["a.md"])
         assertEquals(3_000_000L, history.lastChanged["a.md"])
     }
