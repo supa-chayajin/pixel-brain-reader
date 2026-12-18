@@ -1,5 +1,6 @@
 package cloud.wafflecommons.pixelbrainreader.data.work
 
+import cloud.wafflecommons.pixelbrainreader.data.vault.DailyNotePaths
 import cloud.wafflecommons.pixelbrainreader.data.vault.FrontmatterLines
 import cloud.wafflecommons.pixelbrainreader.data.vault.VaultSchema
 import kotlinx.serialization.Serializable
@@ -43,7 +44,7 @@ data class BoardCard(
 object BoardFormat {
 
     /** Notes a board shows: markdown, not a daily note (those carry only `date:`, rule R2). */
-    fun isCard(path: String): Boolean = path.endsWith(".md") && !VaultSchema.isDailyNote(path)
+    fun isCard(path: String): Boolean = path.endsWith(".md") && !DailyNotePaths.isDaily(path)
 
     /** A note without frontmatter gets the standard block first, so a card never writes a partial one. */
     fun withFrontmatter(path: String, content: String, today: LocalDate): String {

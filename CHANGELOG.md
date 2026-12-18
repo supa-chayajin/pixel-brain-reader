@@ -76,6 +76,11 @@ The int8 encoder waits, without a date.
 - **Archived daily notes in Wrapped and Focus** (15.0's MV, the owner's R34): a daily note archived
   under `90_Archives/91_Journal/` no longer counts as a note written or edited, as the live one never
   did.
+- **Archived daily notes everywhere else** (15.0's DB, R23): a daily note archived under
+  `90_Archives/91_Journal/` no longer comes back as a forgotten note in the echoes, an orphan in the
+  vault's link check, an overdue action in Due today, a card on a board, a meeting, or a note linked
+  to an objective: each now leaves it out as it did a daily note in the journal. The vault rules still
+  check it as any note, as the vault's own linter does.
 - **Renaming a picture** (15.0's MV): renaming a file that isn't a note no longer adds ".md" to the
   name typed (a photo renamed "sunset.png" became "sunset.png.md").
 - **Links to a heading** (15.0's MV): `[[Note#Heading]]` opens the note instead of saying it wasn't

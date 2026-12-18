@@ -36,13 +36,14 @@ class DueTodayTest {
     }
 
     @Test
-    fun `only your own actions count, from any note but daily notes`() {
+    fun `only your own actions count, from any note but daily notes, live or archived`() {
         val meeting = note(
             "20_Projects/21_App/Meetings/Sync.md",
             "- [ ] @moi Send the notes 📅 2026-11-10\n- [ ] @alex Book the room 📅 2026-11-10\n- [x] @moi Done already 📅 2026-11-10\n- [ ] @me Call back 📅 2026-11-11"
         )
         val daily = note("10_Journal/2026-11-10.md", "- [ ] @moi A board task 📅 2026-11-10")
-        val items = DueToday.fromNotes(listOf(meeting, daily), today)
+        val archived = note("90_Archives/91_Journal/2026/11/2026-11-03.md", "- [ ] @moi An archived board task 📅 2026-11-03")
+        val items = DueToday.fromNotes(listOf(meeting, daily, archived), today)
         assertEquals(listOf("Send the notes", "Call back"), items.map { it.text })
         assertTrue(items.all { it.kind == DueKind.ACTION && it.path == meeting.path })
     }

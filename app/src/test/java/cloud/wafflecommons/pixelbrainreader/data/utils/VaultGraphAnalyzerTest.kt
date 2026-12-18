@@ -105,7 +105,8 @@ class VaultGraphAnalyzerTest {
         val files = listOf(
             FileEntity("20_Projects/Active.md", "Active.md", "file", null),
             FileEntity("40_Resources/UnlinkedResource.md", "UnlinkedResource.md", "file", null),
-            FileEntity("10_Journal/2026-10-17.md", "2026-10-17.md", "file", null)
+            FileEntity("10_Journal/2026-10-17.md", "2026-10-17.md", "file", null),
+            FileEntity("90_Archives/91_Journal/2026/09/2026-09-17.md", "2026-09-17.md", "file", null)
         )
         coEvery { fileDao.getAllFiles() } returns flowOf(files)
 
@@ -118,10 +119,13 @@ class VaultGraphAnalyzerTest {
         coEvery { fileContentDao.getContent("10_Journal/2026-10-17.md") } returns
             "# Daily\nJust thoughts, no links."
 
+        coEvery { fileContentDao.getContent("90_Archives/91_Journal/2026/09/2026-09-17.md") } returns
+            "# 2026-09-17\nAn archived day, no links either."
+
         val report = analyzer.analyze()
 
         // 40_Resources/UnlinkedResource.md is an orphan.
-        // 10_Journal is excluded from orphans by design.
+        // 10_Journal and the archived daily notes are excluded from orphans by design.
         assertEquals(1, report.orphanNotes.size)
         assertEquals("40_Resources/UnlinkedResource.md", report.orphanNotes[0])
     }

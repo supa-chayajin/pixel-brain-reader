@@ -62,6 +62,7 @@ class BoardFormatTest {
     @Test
     fun `daily notes are never cards and a done card is never late`() {
         assertFalse(BoardFormat.isCard("10_Journal/2026-10-18.md"))
+        assertFalse(BoardFormat.isCard("90_Archives/91_Journal/2026/10/2026-10-18.md"))
         assertTrue(BoardFormat.isCard(path))
         val done = BoardCard.of(WorkNote.from(path, BoardFormat.setDetails(path, BoardFormat.move(path, note, StatusColumn.DONE, today), null, null, LocalDate.of(2026, 1, 1), today)))
         assertFalse(done.overdue(today))

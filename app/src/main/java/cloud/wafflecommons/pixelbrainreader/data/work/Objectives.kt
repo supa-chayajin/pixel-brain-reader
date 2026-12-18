@@ -1,7 +1,7 @@
 package cloud.wafflecommons.pixelbrainreader.data.work
 
+import cloud.wafflecommons.pixelbrainreader.data.vault.DailyNotePaths
 import cloud.wafflecommons.pixelbrainreader.data.vault.LinkExtractor
-import cloud.wafflecommons.pixelbrainreader.data.vault.VaultSchema
 import kotlinx.serialization.Serializable
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -132,7 +132,7 @@ object ObjectiveFormat {
         }
         val byPath = notesByKey.values.flatten().associateBy { it.path }
         val linkedNotes = connected
-            .filter { ProjectFormat.rootOf(it) == null && !VaultSchema.isDailyNote(it) }
+            .filter { ProjectFormat.rootOf(it) == null && !DailyNotePaths.isDaily(it) }
             .mapNotNull { byPath[it] }
             .sortedWith(compareByDescending<WorkNote> { it.updated ?: it.created }.thenBy { it.title })
         return objective.copy(linkedProjects = linkedProjects, linkedNotes = linkedNotes)

@@ -4,6 +4,7 @@ import cloud.wafflecommons.pixelbrainreader.data.local.dao.FileContentDao
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.FileRepository
 import cloud.wafflecommons.pixelbrainreader.data.sync.VaultPushScheduler
+import cloud.wafflecommons.pixelbrainreader.data.vault.DailyNotePaths
 import cloud.wafflecommons.pixelbrainreader.data.vault.FrontmatterLines
 import cloud.wafflecommons.pixelbrainreader.data.vault.VaultSchema
 import cloud.wafflecommons.pixelbrainreader.data.vault.MovedPaths
@@ -138,7 +139,7 @@ class MeetingRepository @Inject constructor(
     }
 
     private suspend fun allNotes(): List<WorkNote> =
-        fileContentDao.contentsUnder("").filter { it.path.endsWith(".md") && !VaultSchema.isDailyNote(it.path) }.map { WorkNote.from(it.path, it.content) }
+        fileContentDao.contentsUnder("").filter { it.path.endsWith(".md") && !DailyNotePaths.isDaily(it.path) }.map { WorkNote.from(it.path, it.content) }
 
     private suspend fun readSettings(): MeetingSettings? {
         val raw = fileRepository.readFile(SETTINGS_PATH) ?: return null

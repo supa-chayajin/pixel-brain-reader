@@ -1,8 +1,8 @@
 package cloud.wafflecommons.pixelbrainreader.data.daily
 
 import cloud.wafflecommons.pixelbrainreader.data.local.entity.ChoreEntity
+import cloud.wafflecommons.pixelbrainreader.data.vault.DailyNotePaths
 import cloud.wafflecommons.pixelbrainreader.data.vault.MirrorNotes
-import cloud.wafflecommons.pixelbrainreader.data.vault.VaultSchema
 import cloud.wafflecommons.pixelbrainreader.data.work.MeetingFormat
 import cloud.wafflecommons.pixelbrainreader.data.work.ObjectiveFormat
 import cloud.wafflecommons.pixelbrainreader.data.work.WorkNote
@@ -36,8 +36,8 @@ object DueToday {
         val items = mutableListOf<DueItem>()
         val seen = HashSet<Pair<String, String>>()
         notes.asSequence()
-            // Desktop mirrors and worklogs are never parsed (#15); daily notes are the board's tasks.
-            .filter { !VaultSchema.isDailyNote(it.path) && !MirrorNotes.isGenerated(it.path, it.content) }
+            // Desktop mirrors and worklogs are never parsed (#15); daily notes, archived too, are the board's tasks.
+            .filter { !DailyNotePaths.isDaily(it.path) && !MirrorNotes.isGenerated(it.path, it.content) }
             .forEach { note ->
                 val actions = MeetingFormat.actions(note.path, note.content)
                     .filter { it.mine && !it.done && it.due != null && !it.due.isAfter(today) }

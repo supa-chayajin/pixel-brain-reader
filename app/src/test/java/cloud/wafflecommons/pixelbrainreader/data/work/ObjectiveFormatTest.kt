@@ -85,6 +85,7 @@ class ObjectiveFormatTest {
         )
         val meeting = WorkNote.from("30_Areas/Réunions/2026-10-01 Point.md", "---\ntitle: \"Point\"\ndate_updated: '2026-10-01'\n---\nPour [[Lead]].\n")
         val daily = WorkNote.from("10_Journal/2026-11-05.md", "---\ndate: 2026-11-05\n---\nAvancé sur [[Lead]].\n")
+        val archivedDay = WorkNote.from("90_Archives/91_Journal/2026/10/2026-10-29.md", "---\ntitle: \"2026-10-29\"\ntype: archive\n---\n# 2026-10-29\nPréparé [[Lead]].\n")
         val idea = WorkNote.from("20_Projects/23_Other/Notes/Idea.md", "---\ntitle: \"Idea\"\n---\nServes [[Lead]].\n")
         val rfc = WorkNote.from("20_Projects/21_Demo/RFCs/RFC-007.md", "---\ntitle: \"RFC 7\"\n---\n# RFC 7\n")
         fun readme(tags: String) = "---\ntitle: \"Project\"\ntags: [$tags]\n---\n# Project\n"
@@ -101,9 +102,10 @@ class ObjectiveFormatTest {
             lead.path to "rfc-007", // the objective links into a project
             idea.path to "lead", // a project note links to the objective
             meeting.path to "lead", // a note outside the projects links to it
-            daily.path to "lead" // a journal entry: not a linked note
+            daily.path to "lead", // a journal entry: not a linked note
+            archivedDay.path to "lead" // an archived one: not a linked note either
         )
-        val byKey = listOf(lead, meeting, daily, idea, rfc).groupBy { LinkExtractor.keyOfPath(it.path) }
+        val byKey = listOf(lead, meeting, daily, archivedDay, idea, rfc).groupBy { LinkExtractor.keyOfPath(it.path) }
 
         val plain = ObjectiveFormat.objective(lead, emptyList())
         val linked = ObjectiveFormat.withLinks(plain, links, byKey, listOf(demo, other, tagged, unrelated))

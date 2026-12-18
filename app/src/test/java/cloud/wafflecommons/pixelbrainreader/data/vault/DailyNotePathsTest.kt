@@ -46,6 +46,16 @@ class DailyNotePathsTest {
     }
 
     @Test
+    fun `the readers that leave daily notes out tell a live or an archived one`() {
+        assertTrue(DailyNotePaths.isDaily("10_Journal/2026-12-18.md"))
+        assertTrue(DailyNotePaths.isDaily("90_Archives/91_Journal/2026/10/2026-10-10.md"))
+        assertFalse(DailyNotePaths.isDaily("90_Archives/91_Journal/2026/Weekly/2026-10-12.md"))
+        assertFalse(DailyNotePaths.isDaily("20_Projects/21_App/Worklog/2026-10-10.md"))
+        assertFalse(DailyNotePaths.isDaily("30_Areas/Réunions/2026-10-10.md"))
+        assertFalse(DailyNotePaths.isDaily("10_Journal/Weekly/2026-W50.md"))
+    }
+
+    @Test
     fun `one note per day, the live one first, else the same archived copy every time`() {
         val live = "10_Journal/2025-10-18.md"
         val archived = "90_Archives/91_Journal/2025/10/2025-10-18.md"

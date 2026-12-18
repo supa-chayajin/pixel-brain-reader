@@ -9,6 +9,7 @@ import cloud.wafflecommons.pixelbrainreader.data.local.dao.FileContentDao
 import cloud.wafflecommons.pixelbrainreader.data.local.dao.LinkDao
 import cloud.wafflecommons.pixelbrainreader.data.repository.FileRepository
 import cloud.wafflecommons.pixelbrainreader.data.sync.VaultPushScheduler
+import cloud.wafflecommons.pixelbrainreader.data.vault.DailyNotePaths
 import cloud.wafflecommons.pixelbrainreader.data.vault.FrontmatterLines
 import cloud.wafflecommons.pixelbrainreader.data.vault.LinkExtractor
 import cloud.wafflecommons.pixelbrainreader.data.vault.VaultSchema
@@ -61,7 +62,7 @@ class ObjectiveRepository @Inject constructor(
      */
     suspend fun objectives(today: LocalDate = LocalDate.now()): List<Objective> = withContext(Dispatchers.IO) {
         val notes = fileContentDao.contentsUnder("")
-            .filter { it.path.endsWith(".md") && !VaultSchema.isDailyNote(it.path) }
+            .filter { it.path.endsWith(".md") && !DailyNotePaths.isDaily(it.path) }
             .map { WorkNote.from(it.path, it.content) }
         val objectiveNotes = notes.filter(ObjectiveFormat::isObjective)
         if (objectiveNotes.isEmpty()) return@withContext emptyList()

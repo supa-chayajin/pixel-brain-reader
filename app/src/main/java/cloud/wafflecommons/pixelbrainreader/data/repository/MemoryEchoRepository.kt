@@ -7,6 +7,7 @@ import cloud.wafflecommons.pixelbrainreader.data.local.entity.FileEntity
 import cloud.wafflecommons.pixelbrainreader.data.model.MemoryEcho
 import cloud.wafflecommons.pixelbrainreader.data.remote.GitFileAges
 import cloud.wafflecommons.pixelbrainreader.data.system.AppClock
+import cloud.wafflecommons.pixelbrainreader.data.vault.DailyNotePaths
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.withContext
@@ -20,7 +21,8 @@ import kotlin.random.Random
  * "Untouched" is measured in GIT (author time of the last commit touching the note): on-disk
  * mtimes are rewritten by every clone and pull. Each day the selection rotates among the most
  * forgotten notes, and a note marked as reviewed rests for two weeks (the review log lives in the
- * vault, so it syncs). Journal, private, encrypted and hidden notes never echo.
+ * vault, so it syncs). Journal notes (archived daily notes included), private, encrypted and hidden
+ * notes never echo.
  */
 @Singleton
 class MemoryEchoRepository @Inject constructor(
@@ -149,6 +151,7 @@ class MemoryEchoRepository @Inject constructor(
         entity.type == "file" &&
             entity.path.endsWith(".md") &&
             !entity.path.startsWith("10_Journal") &&
+            !DailyNotePaths.isArchived(entity.path) &&
             !entity.path.startsWith("99_Private") &&
             entity.path.split('/').none { it.startsWith(".") }
 

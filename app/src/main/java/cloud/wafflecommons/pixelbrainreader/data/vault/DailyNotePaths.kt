@@ -39,6 +39,13 @@ object DailyNotePaths {
     fun isArchived(path: String): Boolean = path.replace('\\', '/').trimStart('/').startsWith(ARCHIVE) && dayOf(path) != null
 
     /**
+     * True for a daily note, live ([VaultSchema.isDailyNote]) or archived: what Due today, boards, meetings
+     * and objectives leave out (DB, R23). The vault rules keep [VaultSchema.isDailyNote]: the archive gives
+     * an archived note the standard frontmatter, and the vault's own linter expects it there.
+     */
+    fun isDaily(path: String): Boolean = VaultSchema.isDailyNote(path) || isArchived(path)
+
+    /**
      * One path per day among [paths]: the live note first (R21), else the archive's shortest path, then
      * the first in alphabetical order, so a day's pick is the same every time.
      */

@@ -83,6 +83,21 @@ class MemoryEchoRepositoryTest {
     }
 
     @Test
+    fun `an archived daily note never echoes, like the journal`() = runTest {
+        every { fileDao.getAllFiles() } returns flowOf(
+            listOf(note("90_Archives/91_Journal/2026/08/2026-08-30.md"), note("90_Archives/Old plan.md"))
+        )
+        coEvery { gitFileAges.lastChanged() } returns mapOf(
+            "90_Archives/91_Journal/2026/08/2026-08-30.md" to daysAgo(110),
+            "90_Archives/Old plan.md" to daysAgo(100)
+        )
+
+        val echoes = repository.getDailyEchoes(limit = 5, now = now)
+
+        assertEquals(listOf("90_Archives/Old plan.md"), echoes.map { it.path })
+    }
+
+    @Test
     fun `the selection rotates daily among the most forgotten notes`() = runTest {
         val paths = (1..10).map { "40_Resources/note$it.md" }
         every { fileDao.getAllFiles() } returns flowOf(paths.map { note(it) })

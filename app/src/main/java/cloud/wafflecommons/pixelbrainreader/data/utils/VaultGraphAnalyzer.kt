@@ -2,6 +2,7 @@ package cloud.wafflecommons.pixelbrainreader.data.utils
 
 import cloud.wafflecommons.pixelbrainreader.data.local.dao.FileContentDao
 import cloud.wafflecommons.pixelbrainreader.data.local.dao.FileDao
+import cloud.wafflecommons.pixelbrainreader.data.vault.DailyNotePaths
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.withContext
@@ -26,7 +27,7 @@ data class VaultGraphReport(
 
 /**
  * Wiki-link health of the vault: dead links (a `[[target]]` that matches no file) and orphan notes
- * (no link in or out; daily journal notes excluded).
+ * (no link in or out; the journal and the archived daily notes excluded).
  *
  * Embeds (`![[image.png]]`) are attachments, not links, and links may point at any vault file
  * (`[[spec.pdf]]`), so neither counts as dead. Links inside fenced code are ignored. The score is
@@ -94,7 +95,7 @@ class VaultGraphAnalyzer @Inject constructor(
         }
 
         val orphanNotes = notes.filter { note ->
-            if (note.path.startsWith("10_Journal")) return@filter false
+            if (note.path.startsWith("10_Journal") || DailyNotePaths.isArchived(note.path)) return@filter false
             val incoming = incomingLinks[note.name.removeSuffix(".md").lowercase()] ?: 0
             val outgoing = outgoingLinks[note.path] ?: 0
             incoming == 0 && outgoing == 0
