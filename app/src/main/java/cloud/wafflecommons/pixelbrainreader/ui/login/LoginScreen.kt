@@ -3,6 +3,8 @@ package cloud.wafflecommons.pixelbrainreader.ui.login
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -15,7 +17,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -23,7 +24,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.outlined.VpnKey
 import androidx.compose.material.icons.outlined.Link
-import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -35,10 +35,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.TextButton
-import cloud.wafflecommons.pixelbrainreader.ui.components.switchThumb
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -49,15 +48,19 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.hilt.navigation.compose.hiltViewModel
+import cloud.wafflecommons.pixelbrainreader.data.device.DeviceKind
+import cloud.wafflecommons.pixelbrainreader.ui.components.ConnectedButtonRow
+import cloud.wafflecommons.pixelbrainreader.ui.components.connectedChoice
+import cloud.wafflecommons.pixelbrainreader.ui.components.connectedShapes
 import cloud.wafflecommons.pixelbrainreader.ui.utils.StaggeredEntry
 import cloud.wafflecommons.pixelbrainreader.ui.utils.centeredMaxWidth
 
@@ -75,7 +78,7 @@ fun LoginScreen(
     val loginSuccess by viewModel.loginSuccess.collectAsStateWithLifecycle()
     val errorMessage by viewModel.errorMessage.collectAsStateWithLifecycle()
     val deviceState by viewModel.deviceState.collectAsStateWithLifecycle()
-    val readOnly by viewModel.readOnly.collectAsStateWithLifecycle()
+    val kind by viewModel.kind.collectAsStateWithLifecycle()
     val pendingDiscard by viewModel.pendingDiscard.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
@@ -270,50 +273,40 @@ fun LoginScreen(
                 Spacer(modifier = Modifier.height(16.dp))
 
                 // The device's role (DeviceRole): chosen here and only here, a change starts from a
-                // fresh clone.
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(MaterialTheme.shapes.medium)
-                        .toggleable(
-                            value = readOnly,
+                // fresh clone. A single choice of three (15.0's SD1).
+                Text(
+                    "This device",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                ConnectedButtonRow(modifier = Modifier.fillMaxWidth().selectableGroup()) {
+                    DeviceKind.entries.forEachIndexed { index, choice ->
+                        ToggleButton(
+                            checked = choice == kind,
+                            onCheckedChange = { if (choice != kind) viewModel.onKindChanged(choice) },
                             enabled = !isLoading,
-                            role = Role.Switch,
-                            onValueChange = viewModel::onReadOnlyChanged
-                        )
-                        .padding(vertical = 8.dp, horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        Icons.Outlined.Visibility,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                        Text(
-                            "Read-only device",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            if (readOnly) {
-                                "Reads the vault and never changes it; the AI is off. Use a fine-grained " +
-                                    "token with read-only access to this repository only."
-                            } else {
-                                "For a second device that only reads the vault."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                            shapes = connectedShapes(index, DeviceKind.entries.size),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+                            modifier = Modifier.weight(1f).connectedChoice(choice == kind)
+                        ) {
+                            Text(LoginCopy.roleName(choice), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
-                    Switch(checked = readOnly, thumbContent = switchThumb(readOnly), onCheckedChange = null, enabled = !isLoading)
                 }
+                Text(
+                    LoginCopy.roleLine(kind),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp)
+                )
 
                 // Optional one-tap GitHub sign-in (Device Flow). Only shown when a client id is
                 // configured; otherwise the PAT field above is the sole path. Fills the token
                 // field on success — the user still provides the repo URL and taps Connect.
                 // Not for a read-only device: its token can write to every repository.
-                if (viewModel.isGitHubAuthAvailable && !readOnly) {
+                if (viewModel.isGitHubAuthAvailable && kind != DeviceKind.READ_ONLY) {
                     Spacer(modifier = Modifier.height(16.dp))
                     OutlinedButton(
                         onClick = {

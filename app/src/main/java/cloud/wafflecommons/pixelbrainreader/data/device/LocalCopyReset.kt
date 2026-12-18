@@ -33,9 +33,9 @@ class LocalCopyReset @Inject constructor(
 ) {
 
     /** True when a clone exists and this login changes the role or the repository. */
-    suspend fun needsFreshClone(readOnly: Boolean, remoteUrl: String): Boolean {
+    suspend fun needsFreshClone(kind: DeviceKind, remoteUrl: String): Boolean {
         if (!jGitProvider.isReady()) return false
-        return deviceRole.saved() != readOnly || !sameRepository(jGitProvider.originUrl(), remoteUrl)
+        return deviceRole.saved() != kind || !sameRepository(jGitProvider.originUrl(), remoteUrl)
     }
 
     /**

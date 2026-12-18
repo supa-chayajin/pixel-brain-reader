@@ -32,10 +32,13 @@ fun DeviceScreen(onBack: () -> Unit, viewModel: DeviceViewModel = hiltViewModel(
             row {
                 SettingsRow(
                     title = "Device role",
-                    description = if (VaultWriteGate.readOnly) {
-                        "Read-only device: it reads the vault and never changes it. Log out to change this."
-                    } else {
-                        "This device writes the vault"
+                    description = when {
+                        VaultWriteGate.secondDevice ->
+                            "Second device: it writes notes, inbox captures and its own habit ticks and chore " +
+                                "completions; the rest stays your phone's. Log out to change this."
+                        VaultWriteGate.readOnly ->
+                            "Read-only device: it reads the vault and never changes it. Log out to change this."
+                        else -> "This device writes the vault"
                     },
                     icon = Icons.Rounded.PhoneAndroid,
                     anchor = SettingsAnchors.ROLE

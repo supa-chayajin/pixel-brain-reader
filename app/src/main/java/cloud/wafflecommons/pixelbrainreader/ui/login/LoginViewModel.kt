@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import cloud.wafflecommons.pixelbrainreader.data.auth.GitHubDeviceAuthRepository
 import cloud.wafflecommons.pixelbrainreader.data.device.DeviceRole
 import cloud.wafflecommons.pixelbrainreader.data.device.LocalCopyReset
+import cloud.wafflecommons.pixelbrainreader.data.device.DeviceKind
 import cloud.wafflecommons.pixelbrainreader.data.device.ReadOnlyIndexing
 import cloud.wafflecommons.pixelbrainreader.data.local.security.SecretManager
 import cloud.wafflecommons.pixelbrainreader.data.repository.DailyDashboardRepository
@@ -60,12 +61,12 @@ class LoginViewModel @Inject constructor(
     private val _errorMessage = MutableStateFlow<String?>(null)
     val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
 
-    /** A read-only device reads the vault and never changes it (DeviceRole); starts from the saved role. */
-    private val _readOnly = MutableStateFlow(deviceRole.saved())
-    val readOnly: StateFlow<Boolean> = _readOnly.asStateFlow()
+    /** The device's role (DeviceRole: the phone, a second device or a read-only one); starts from the saved role. */
+    private val _kind = MutableStateFlow(deviceRole.saved())
+    val kind: StateFlow<DeviceKind> = _kind.asStateFlow()
 
-    fun onReadOnlyChanged(readOnly: Boolean) {
-        _readOnly.value = readOnly
+    fun onKindChanged(kind: DeviceKind) {
+        _kind.value = kind
     }
 
     /**
@@ -190,9 +191,9 @@ class LoginViewModel @Inject constructor(
             // 0. A new role or another repository starts from a fresh clone: nothing of the old copy
             // (a sandbox's, a writing device's) may sit under the vault this device then reads. What
             // the old copy holds that GitHub doesn't is shown before anything is discarded.
-            val readOnly = _readOnly.value
+            val kind = _kind.value
             val host = if (provider == "gitlab") "gitlab.com" else "github.com"
-            val freshClone = localCopyReset.needsFreshClone(readOnly, "https://$host/$owner/$repo.git")
+            val freshClone = localCopyReset.needsFreshClone(kind, "https://$host/$owner/$repo.git")
             if (freshClone && !discardConfirmed) {
                 val changes = localCopyReset.pendingChanges()
                 if (!changes.isEmpty) {
@@ -218,7 +219,7 @@ class LoginViewModel @Inject constructor(
                 }
             }
             // The role first: the clone and its first sync below then take its path.
-            withContext(Dispatchers.IO) { deviceRole.apply(readOnly) }
+            withContext(Dispatchers.IO) { deviceRole.apply(kind) }
 
             // 1. Secure Storage (Vault) — Keystore-backed writes, kept off the main thread.
             val cleanToken = _token.value.replace("\n", "").replace("\r", "").trim()
@@ -237,8 +238,9 @@ class LoginViewModel @Inject constructor(
                 // gamification profile from the vault too — they used to stay empty until the
                 // next app restart.
                 syncOrchestrator.reconcileVaultIntoRoom()
-                if (readOnly) {
-                    // Today's board from the phone's note, and the tripwire armed.
+                if (kind != DeviceKind.PHONE) {
+                    // Today's board from the phone's note (the phone's alone, a second device included),
+                    // and on a read-only device the tripwire armed.
                     dailyDashboardRepository.reloadTodayFromDiskReadOnly()
                     syncOrchestrator.checkReadOnlyDrift()
                 }

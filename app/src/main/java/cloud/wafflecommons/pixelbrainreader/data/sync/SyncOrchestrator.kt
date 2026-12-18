@@ -419,7 +419,8 @@ class SyncOrchestrator @Inject constructor(
 
     /** Re-reads the tripwire (empty when the device writes, or when its copy is still GitHub's). */
     suspend fun checkReadOnlyDrift() {
-        if (!VaultWriteGate.readOnly) {
+        // The read-only device's tripwire alone: a second device's local changes are its own writes.
+        if (!VaultWriteGate.readOnlyDevice) {
             _readOnlyDrift.value = emptyList()
             return
         }

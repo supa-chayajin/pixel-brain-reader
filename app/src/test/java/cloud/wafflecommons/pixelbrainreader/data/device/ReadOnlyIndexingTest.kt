@@ -13,7 +13,7 @@ class ReadOnlyIndexingTest {
 
     @After
     fun restore() {
-        VaultWriteGate.readOnly = false
+        VaultWriteGate.follow(DeviceKind.PHONE)
         ReadOnlyIndexing.switchedOn = false
     }
 
@@ -35,11 +35,11 @@ class ReadOnlyIndexingTest {
     @Test
     fun `a login turns the switch off, whatever the role`() {
         val role = DeviceRole(mockk<Context>(relaxed = true))
-        for (readOnly in listOf(true, false)) {
+        for (kind in DeviceKind.entries) {
             ReadOnlyIndexing.switchedOn = true
-            role.apply(readOnly)
+            role.apply(kind)
             assertFalse(ReadOnlyIndexing.switchedOn)
-            assertEquals(readOnly, VaultWriteGate.readOnly)
+            assertEquals(kind != DeviceKind.PHONE, VaultWriteGate.readOnly)
         }
     }
 

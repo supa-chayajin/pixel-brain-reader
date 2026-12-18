@@ -63,7 +63,7 @@ class PixelBrainApplication : Application(), Configuration.Provider {
     override fun onCreate() {
         // The device's role first, before Hilt builds anything that could write the vault
         // (VaultWriteGate) or start the AI (LocalAiManager).
-        VaultWriteGate.readOnly = DeviceRole.load(this)
+        VaultWriteGate.follow(DeviceRole.load(this))
         ReadOnlyIndexing.switchedOn = ReadOnlyIndexing.load(this)
         super.onCreate()
         // CrashActivity runs in a separate `:crash` process (see manifest);

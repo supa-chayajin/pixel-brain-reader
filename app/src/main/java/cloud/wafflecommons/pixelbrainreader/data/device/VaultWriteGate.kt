@@ -20,12 +20,35 @@ class ReadOnlyDeviceException(
  *
  * On a read-only device ([DeviceRole], chosen on the login screen) nothing may change the vault.
  * The switch is set from the saved role first thing in `PixelBrainApplication.onCreate`, before
- * any component can write, and again at login.
+ * any component can write, and again at login ([follow]).
+ *
+ * A second writing device (15.0's SD) starts from the same refusals: [readOnly] is true there too,
+ * so every writer of what the phone owns refuses as on a read-only device. Only what the second
+ * device may write (its notes, captures and its own logs) asks the narrower [secondDevice].
  */
 object VaultWriteGate {
 
+    /** True on a read-only device AND on a second writing device: what the phone owns is refused on both. */
     @Volatile
     var readOnly: Boolean = false
+
+    /** True on a second writing device alone (see the object's own description). */
+    @Volatile
+    var secondDevice: Boolean = false
+
+    /** True on the read-only device alone: it never writes, git included, while a second device commits and pushes. */
+    val readOnlyDevice: Boolean
+        get() = readOnly && !secondDevice
+
+    /**
+     * The gate for [kind]. [readOnly] is set first, so a writer racing a login meets refusals, never
+     * an open gate the new role doesn't have.
+     */
+    fun follow(kind: DeviceKind) {
+        readOnly = true
+        secondDevice = kind == DeviceKind.SECOND
+        readOnly = kind != DeviceKind.PHONE
+    }
 
     private val _refusals = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
