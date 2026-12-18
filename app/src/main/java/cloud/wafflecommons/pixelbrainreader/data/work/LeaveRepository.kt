@@ -67,13 +67,14 @@ class LeaveRepository @Inject constructor(
         val leave = LeaveDocuments.recentReturn(modesRepository.config.value.leavePeriods, today) ?: return@withContext null
         val start = LocalDate.parse(leave.start)
         val end = LocalDate.parse(leave.end)
-        val (changed, created) = changesDuring(leave)
+        val (changed, created, moved) = changesDuring(leave)
         val inputs = BriefingInputs(
             start = start,
             end = end,
             generated = today,
             changed = changed,
             created = created,
+            moved = moved,
             logEntries = logBetween(start, end),
             upcoming = modesRepository.config.value.keyDates
                 .filter { it.localDate()?.let { d -> !d.isBefore(today) && !d.isAfter(today.plusDays(14)) } == true }
@@ -87,8 +88,11 @@ class LeaveRepository @Inject constructor(
         write(LeaveDocuments.briefingPath(start, end), LeaveDocuments.briefing(inputs.copy(summary = summary)))
     }
 
-    /** Work notes changed (last change during the leave) and created (first seen during it), from git history. */
-    private suspend fun changesDuring(leave: LeavePeriod): Pair<List<WorkNote>, List<WorkNote>> {
+    /**
+     * Work notes changed (last change during the leave), created (first seen during it) and moved (15.0's MV:
+     * last moved during it, under the path they have now), from git history.
+     */
+    private suspend fun changesDuring(leave: LeavePeriod): Triple<List<WorkNote>, List<WorkNote>, List<MovedWorkNote>> {
         val zone = ZoneId.systemDefault()
         val from = LocalDate.parse(leave.start).atStartOfDay(zone).toInstant().toEpochMilli()
         val until = LocalDate.parse(leave.end).plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
@@ -102,7 +106,9 @@ class LeaveRepository @Inject constructor(
         suspend fun notes(paths: Set<String>) = paths.sorted().mapNotNull { path ->
             fileContentDao.getContent(path)?.let { WorkNote.from(path, it) }
         }
-        return notes(changed) to notes(created)
+        val moves = history.moved.filter { (path, move) -> relevant(path) && move.at in from until until }
+        val moved = notes(moves.keys).map { note -> MovedWorkNote(note, moves.getValue(note.path).from) }
+        return Triple(notes(changed), notes(created), moved)
     }
 
     private suspend fun logBetween(from: LocalDate, to: LocalDate): List<LogEntry> = try {

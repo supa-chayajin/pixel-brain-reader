@@ -31,8 +31,13 @@ data class BriefingInputs(
     val created: List<WorkNote>,
     val logEntries: List<LogEntry>,
     val upcoming: List<KeyDate>,
-    val summary: String? = null
+    val summary: String? = null,
+    /** The work notes moved during the leave (15.0's MV, the owner's R35), with the path each had. */
+    val moved: List<MovedWorkNote> = emptyList()
 )
+
+/** A work note a leave's history moved: [from] is the path it had before. */
+data class MovedWorkNote(val note: WorkNote, val from: String)
 
 /**
  * The leave documents (#3), in French like every generated document: a handover draft written
@@ -106,6 +111,10 @@ object LeaveDocuments {
         }
         section("Notes modifiées pendant l'absence (${inputs.changed.size})", inputs.changed.map(::noteLine), "Aucune note de travail modifiée.")
         section("Nouvelles notes (${inputs.created.size})", inputs.created.map(::noteLine), "Aucune nouvelle note.")
+        // Only when something moved: a briefing without moves reads as before 15.0.
+        if (inputs.moved.isNotEmpty()) {
+            section("Notes déplacées pendant l'absence (${inputs.moved.size})", inputs.moved.map(::movedLine), "")
+        }
         section("Journal de mission pendant l'absence", inputs.logEntries.map(::logLine), "Rien au journal pendant l'absence.")
         section("Échéances des 14 prochains jours", inputs.upcoming.map(::keyDateLine), "Aucune date clé à venir.")
     }
@@ -131,6 +140,7 @@ object LeaveDocuments {
     fun briefingFacts(inputs: BriefingInputs): List<String> =
         inputs.changed.map { "Modifiée : ${it.title}" } +
             inputs.created.map { "Nouvelle : ${it.title}" } +
+            inputs.moved.map { "Déplacée : ${it.note.title}" } +
             inputs.logEntries.map { "${it.kind.word} : ${it.text}" }
 
     private fun StringBuilder.section(title: String, lines: List<String>, empty: String) {
@@ -138,6 +148,9 @@ object LeaveDocuments {
         if (lines.isEmpty()) append("_").append(empty).append("_\n") else lines.forEach { append(it).append('\n') }
         append('\n')
     }
+
+    private fun movedLine(moved: MovedWorkNote): String =
+        "- [[${moved.note.linkName}]] — déplacée depuis ${moved.from.removeSuffix(".md")}"
 
     private fun noteLine(note: WorkNote): String = buildString {
         append("- [[").append(note.linkName).append("]]")

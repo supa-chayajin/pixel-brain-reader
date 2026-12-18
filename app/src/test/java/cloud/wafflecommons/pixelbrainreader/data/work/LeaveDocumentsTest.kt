@@ -81,6 +81,25 @@ class LeaveDocumentsTest {
         )
         assertTrue(doc.contains("## Notes modifiées pendant l'absence (1)\n\n- [[API]]"))
         assertTrue(doc.contains("## Nouvelles notes (0)\n\n_Aucune nouvelle note._"))
+        assertFalse(doc.contains("déplacée")) // no move, no section: the briefing reads as before 15.0
+    }
+
+    @Test
+    fun `the briefing lists the notes moved during the leave, with the path each had`() {
+        val inputs = BriefingInputs(
+            start = LocalDate.of(2026, 11, 2),
+            end = LocalDate.of(2026, 11, 13),
+            generated = today,
+            changed = emptyList(),
+            created = emptyList(),
+            logEntries = emptyList(),
+            upcoming = emptyList(),
+            moved = listOf(MovedWorkNote(note("20_Projects/Projet/Archive/API.md", null), "20_Projects/Projet/API.md"))
+        )
+        val doc = LeaveDocuments.briefing(inputs)
+
+        assertTrue(doc.contains("## Notes déplacées pendant l'absence (1)\n\n- [[API]] — déplacée depuis 20_Projects/Projet/API\n"))
+        assertTrue("Déplacée : API" in LeaveDocuments.briefingFacts(inputs))
     }
 
     @Test

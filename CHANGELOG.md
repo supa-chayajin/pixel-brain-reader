@@ -23,6 +23,8 @@ The int8 encoder waits, without a date.
   name the moves.
 - **Connections say when a note moved** (R35): the history line reads "Since 14 Jan 2026 · moved
   1 Dec 2026 · last changed 3 Nov 2026 · 27 commits".
+- **Moves in the leave briefing** (R35): "what happened" lists the work notes moved during the
+  absence, each with the path it came from.
 
 ### Changed
 
