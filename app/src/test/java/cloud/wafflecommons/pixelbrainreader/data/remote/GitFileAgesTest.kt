@@ -5,6 +5,7 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
 import org.eclipse.jgit.api.Git
+import org.eclipse.jgit.api.ResetCommand
 import org.eclipse.jgit.lib.PersonIdent
 import org.eclipse.jgit.util.SystemReader
 import org.junit.After
@@ -111,5 +112,68 @@ class GitFileAgesTest {
     fun `a vault that is not a git repository has no ages`() = runBlocking {
         File(vault, ".git").deleteRecursively()
         assertFalse(ages().lastChanged().isNotEmpty())
+    }
+
+    @Test
+    fun `a moved note keeps its life under its new path, and a plain move is no edit`() = runBlocking {
+        commitAt(1_000, "a") { File(it, "a.md").writeText(NOTE) }
+        commitAt(2_000, "edit a") { File(it, "a.md").writeText(NOTE + "One more line.\n") }
+        commitAt(3_000, "move a") { root ->
+            File(root, "notes").mkdirs()
+            assertTrue(File(root, "a.md").renameTo(File(root, "notes/b.md")))
+        }
+
+        val history = ages().history()
+
+        assertEquals(1_000_000L, history.firstSeen["notes/b.md"])
+        assertEquals(2_000_000L, history.lastChanged["notes/b.md"])
+        assertEquals(3, history.changes["notes/b.md"])
+        assertEquals(FileMove("a.md", 3_000_000L), history.moved["notes/b.md"])
+        assertFalse("a.md" in history.lastChanged)
+        assertEquals("notes/b.md", history.movedTo("a.md"))
+    }
+
+    @Test
+    fun `a move that edits only the frontmatter is no edit, one that edits the body is`() = runBlocking {
+        commitAt(1_000, "a") { File(it, "a.md").writeText("---\nstatus: inbox\n---\n$NOTE") }
+        commitAt(2_000, "file a") { root ->
+            File(root, "x").mkdirs()
+            File(root, "a.md").delete()
+            File(root, "x/a.md").writeText("---\nstatus: filed\n---\n$NOTE")
+        }
+        assertEquals(1_000_000L, ages().history().lastChanged["x/a.md"])
+
+        commitAt(3_000, "move and edit a") { root ->
+            File(root, "y").mkdirs()
+            File(root, "x/a.md").delete()
+            File(root, "y/a.md").writeText("---\nstatus: filed\n---\n${NOTE}An edit.\n")
+        }
+        val history = ages().history() // incremental, from the cache
+
+        assertEquals(3_000_000L, history.lastChanged["y/a.md"])
+        assertEquals(1_000_000L, history.firstSeen["y/a.md"])
+        assertEquals(3, history.changes["y/a.md"])
+        assertEquals(listOf("a.md", "x/a.md"), history.formerPaths["y/a.md"])
+    }
+
+    @Test
+    fun `a rewritten history is walked again instead of counted twice`() = runBlocking {
+        commitAt(1_000, "a1") { File(it, "a.md").writeText("a1") }
+        val first = Git.open(vault).use { it.repository.resolve("HEAD").name }
+        commitAt(2_000, "a2") { File(it, "a.md").writeText("a2") }
+        assertEquals(2, ages().history().changes["a.md"]) // cached at a2
+
+        // A rebase or a reset leaves a2 behind: its replacement counts, a2 never again.
+        Git.open(vault).use { it.reset().setMode(ResetCommand.ResetType.HARD).setRef(first).call() }
+        commitAt(3_000, "a3") { File(it, "a.md").writeText("a3") }
+        val history = ages().history()
+
+        assertEquals(2, history.changes["a.md"])
+        assertEquals(3_000_000L, history.lastChanged["a.md"])
+    }
+
+    private companion object {
+        /** A note long enough that a line changed with a move keeps it the same file for git. */
+        val NOTE = (1..12).joinToString("") { "Line $it of the note, with a few words.\n" }
     }
 }

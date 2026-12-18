@@ -18,6 +18,14 @@ The int8 encoder waits, without a date.
   release build never offers it. A login turns it off and stops a run in progress; Settings search
   finds Index the vault and Measure retrieval while it is on.
 
+### Changed
+
+- **A note's history follows its moves** (15.0's MV, the owner's R33): a note renamed or moved, here or
+  by a desktop's `git mv`, keeps its first appearance, its last change and its commits, as git's rename
+  detection finds them; the move itself doesn't make it "changed", nor does a frontmatter edit made
+  with it (Inbox filing). Every "last changed" the app shows follows, Connections, Wrapped, Focus and
+  the leave briefings included.
+
 ### Fixed
 
 - **Days like this over archived days** (15.0's DA; 14.1's audit, E2 and H14): Daily's block, a daily
