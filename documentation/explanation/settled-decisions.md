@@ -127,6 +127,11 @@ holds the commit (fail-closed) until the user reviews it.
 written to either would publish the very names it protects; the work rule is "no client
 data in any external tool".
 
+*A second writing device* (15.0's SD, the owner's answer of 2026-12-18): its commits pass the
+same guard with the phone's list, copied once by a QR code the phone shows, straight into the
+second device's own encrypted preferences. The list still never reaches the vault, GitHub or a
+commit; scanning again after a change keeps the two in step.
+
 ## 15. A project's live TODO is read; a mirrored TODO is only linked
 
 A project's `TODO.md` kept in the vault, by the desktop's Claude sessions and the owner,
@@ -193,6 +198,19 @@ makes the device a writer, and a release build neither offers nor honours it.
 fetch-only check as the phone (decision 6). It writes nothing to the vault and pushes nothing; its
 fetch moves only git's own refs and objects, as its manual pull already does, and it repeats every
 ping the phone shows (accepted).
+
+*A second writing device* (15.0's SD, the owner's answers of 2026-12-18): the login offers a third
+role beside the phone and read-only, and a role still changes only by logging out and in, with a
+fresh copy. That device writes notes as the desktop does (created, edited, moved; a note changed on
+both sides before a sync goes to the sync conflict screen), inbox captures (its Add box files a
+capture into `00_Inbox`), and its own habit ticks and chore completions, in logs of its own merged
+on read (the Phase 2 plan's per-device logs): it never rewrites a file the phone writes. Mood,
+health, today's board (the phone's burn stays the only writer of the day's note), the habits' and
+chores' definitions and the app's other files in the vault (project pins, feeds, boards, modes and
+custody, mood tags, games, experiments, the mission log's settings) stay the phone's, shown
+read-only there. Its XP is counted from its logs, never written as a total; its commits pass the
+confidentiality guard (decision 14); and when the phone pulls a move made elsewhere, it carries
+what its own files name, as after its own moves. A read-only device still never writes.
 
 ## 19. Every tag has a GitHub release
 
