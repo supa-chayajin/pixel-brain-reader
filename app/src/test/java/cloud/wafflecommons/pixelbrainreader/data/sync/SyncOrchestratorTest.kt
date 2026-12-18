@@ -1,9 +1,11 @@
 package cloud.wafflecommons.pixelbrainreader.data.sync
 
+import cloud.wafflecommons.pixelbrainreader.data.device.DeviceKind
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.guard.CommitHeldException
 import cloud.wafflecommons.pixelbrainreader.data.guard.FindingKind
 import cloud.wafflecommons.pixelbrainreader.data.guard.GuardFinding
+import cloud.wafflecommons.pixelbrainreader.data.guard.SecondDeviceHeldException
 import cloud.wafflecommons.pixelbrainreader.data.remote.JGitProvider
 import cloud.wafflecommons.pixelbrainreader.data.remote.LocalChanges
 import cloud.wafflecommons.pixelbrainreader.data.remote.SyncResult
@@ -14,6 +16,7 @@ import cloud.wafflecommons.pixelbrainreader.data.repository.VaultDiscoveryReposi
 import cloud.wafflecommons.pixelbrainreader.data.usecase.SyncHealthDataUseCase
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CancellationException
@@ -96,7 +99,52 @@ class SyncOrchestratorTest {
 
     @After
     fun tearDown() {
-        VaultWriteGate.readOnly = false
+        VaultWriteGate.follow(DeviceKind.PHONE)
+    }
+
+    @Test
+    fun `the phone's cycle keeps its phases - the burn, Health, Google`() = runBlocking {
+        assertTrue(orchestrator.executeFullSyncCycle(force = true))
+
+        coVerify(exactly = 1) { daily.burnToDisk(any()) }
+        coVerify(exactly = 1) { health.invoke(any()) }
+        coVerify(exactly = 1) { calendar.syncTodayEvents(any()) }
+        coVerify(exactly = 1) { tasks.syncPendingTasks(any()) }
+        coVerify(exactly = 0) { daily.reloadTodayFromDiskReadOnly() }
+    }
+
+    @Test
+    fun `a second device commits, pulls and pushes - no burn, no Health, no Google, the board the phone's`() = runBlocking {
+        VaultWriteGate.follow(DeviceKind.SECOND)
+
+        assertTrue(orchestrator.executeFullSyncCycle(force = true))
+
+        assertTrue(orchestrator.syncState.value is SyncState.Success)
+        coVerifyOrder {
+            jGit.commit(any())
+            jGit.pull()
+            jGit.commit(any())
+            jGit.push()
+        }
+        coVerify(exactly = 0) { daily.burnToDisk(any()) }
+        coVerify(exactly = 0) { health.invoke(any()) }
+        coVerify(exactly = 0) { calendar.syncTodayEvents(any()) }
+        coVerify(exactly = 0) { tasks.syncPendingTasks(any()) }
+        coVerify(exactly = 1) { daily.reloadTodayFromDiskReadOnly() }
+        coVerify(exactly = 0) { jGit.localChanges(any()) } // the tripwire is the read-only device's
+    }
+
+    @Test
+    fun `a second device's held commit stops the cycle before the pull`() = runBlocking {
+        VaultWriteGate.follow(DeviceKind.SECOND)
+        coEvery { jGit.commit(any()) } returns Result.failure(SecondDeviceHeldException.outside(listOf("10_Journal/data/x.json")))
+
+        assertFalse(orchestrator.executeFullSyncCycle(force = true))
+
+        val state = orchestrator.syncState.value
+        assertTrue("got $state", state is SyncState.Error && state.message.startsWith("Sync held"))
+        coVerify(exactly = 0) { jGit.pull() }
+        coVerify(exactly = 0) { jGit.push() }
     }
 
     @Test

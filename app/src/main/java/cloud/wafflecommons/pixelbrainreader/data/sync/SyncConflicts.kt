@@ -53,10 +53,17 @@ object SyncConflicts {
 
     const val MARKER_FILE = "pixelbrain-sync-conflict"
     const val PHONE_COPY = "téléphone"
+
+    /** A second device's side of a conflict, in the vault's language (15.0's SD3). */
+    const val SECOND_DEVICE_COPY = "second appareil"
+
+    /** This device's side: its copies' names and git's conflict markers. */
+    val localCopy: String
+        get() = if (VaultWriteGate.secondDevice) SECOND_DEVICE_COPY else PHONE_COPY
+
     // The conflict screen opens on its own when a pull stops or pauses (JGitProvider.conflictStops).
     const val STOPPED_MESSAGE = "Sync stopped: files changed both here and on GitHub."
     const val PAUSED_MESSAGE = "Resolve the sync conflict first."
-    private val LABELS = listOf("base", PHONE_COPY, "GitHub")
 
     // --- The remembered conflict ---
 
@@ -79,7 +86,7 @@ object SyncConflicts {
     fun read(gitDir: File): PendingConflict? = File(gitDir, MARKER_FILE).takeIf { it.isFile }?.let { decode(it.readText()) }
 
     fun write(gitDir: File, pending: PendingConflict) {
-        VaultWriteGate.check()
+        VaultWriteGate.checkGit()
         File(gitDir, MARKER_FILE).writeText(encode(pending))
     }
 
@@ -87,13 +94,14 @@ object SyncConflicts {
         File(gitDir, MARKER_FILE).delete()
     }
 
-    /** "Notes/Plan.md" → "Notes/Plan (téléphone).md". */
+    /** "Notes/Plan.md" → "Notes/Plan (téléphone).md" ("(second appareil)" on a second device). */
     fun copyPath(path: String): String {
         val slash = path.lastIndexOf('/')
         val dir = if (slash >= 0) path.substring(0, slash + 1) else ""
         val name = path.substring(slash + 1)
         val dot = name.lastIndexOf('.')
-        return if (dot > 0) "$dir${name.substring(0, dot)} ($PHONE_COPY)${name.substring(dot)}" else "$dir$name ($PHONE_COPY)"
+        val copy = localCopy
+        return if (dot > 0) "$dir${name.substring(0, dot)} ($copy)${name.substring(dot)}" else "$dir$name ($copy)"
     }
 
     // --- What conflicts ---
@@ -109,7 +117,7 @@ object SyncConflicts {
             return merger.unmergedPaths.distinct().map { path ->
                 @Suppress("UNCHECKED_CAST")
                 val merged = (results[path] as? MergeResult<RawText>)?.let { result ->
-                    ByteArrayOutputStream().also { out -> MergeFormatter().formatMerge(out, result, LABELS, StandardCharsets.UTF_8) }
+                    ByteArrayOutputStream().also { out -> MergeFormatter().formatMerge(out, result, listOf("base", localCopy, "GitHub"), StandardCharsets.UTF_8) }
                         .toString(StandardCharsets.UTF_8.name())
                 }
                 ConflictFile(path, textAt(repo, head, path), textAt(repo, theirs, path), merged)
@@ -141,7 +149,7 @@ object SyncConflicts {
         author: PersonIdent,
         review: (Repository) -> Unit = {}
     ): ObjectId {
-        VaultWriteGate.check()
+        VaultWriteGate.checkGit()
         val repo = git.repository
         val workTree = repo.workTree
         backups.forEach { File(workTree, it).delete() }

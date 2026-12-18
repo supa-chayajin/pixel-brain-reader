@@ -452,8 +452,9 @@ class PendingConflictViewModel @Inject constructor(
     }
 
     fun reload() {
-        // A read-only device never resolves (its pull is fast-forward only, so it never stops on one).
-        if (VaultWriteGate.readOnly) return
+        // A read-only device never resolves (its pull is fast-forward only, so it never stops on one);
+        // a second device rebases, so it resolves its own (15.0's SD3).
+        if (VaultWriteGate.readOnlyDevice) return
         viewModelScope.launch { _pending.value = jGitProvider.pendingConflict() }
     }
 }

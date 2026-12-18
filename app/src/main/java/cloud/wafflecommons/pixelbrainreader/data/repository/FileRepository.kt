@@ -91,8 +91,9 @@ class FileRepository @Inject constructor(
                return@withLock Result.failure(error)
            }
 
-           // A read-only device has nothing to commit or push: it only follows GitHub (fast-forward).
-           if (VaultWriteGate.readOnly) {
+           // A read-only device has nothing to commit or push: it only follows GitHub (fast-forward). A
+           // second device commits, pulls and pushes as the phone does (15.0's SD3).
+           if (VaultWriteGate.readOnlyDevice) {
                // The tripwire: a copy that changed stops here (Daily offers "Reset to GitHub").
                if (!jGitProvider.localChanges().isEmpty) {
                    return@withLock Result.failure(

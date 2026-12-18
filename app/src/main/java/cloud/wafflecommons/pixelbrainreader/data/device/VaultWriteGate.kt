@@ -71,6 +71,17 @@ object VaultWriteGate {
     }
 
     /**
+     * For git's own writes (a conflict's marker and its resolution, 15.0's SD3): closed on the
+     * read-only device alone, since a second device commits, pulls and pushes like the phone.
+     */
+    fun checkGit() {
+        if (readOnlyDevice) {
+            _refusals.tryEmit(Unit)
+            throw ReadOnlyDeviceException()
+        }
+    }
+
+    /**
      * Where a second device may write (15.0's SD2): `PixelBrainApplication` installs the device's
      * [SecondDevicePolicy] at start; until then, and everywhere else, nothing.
      */

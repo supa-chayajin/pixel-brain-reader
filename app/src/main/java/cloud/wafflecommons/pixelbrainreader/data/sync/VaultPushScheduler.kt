@@ -57,7 +57,7 @@ class VaultPushScheduler @Inject constructor(
 
     /** Non-blocking: marks the vault dirty; the actual push runs later, batched with other requests. */
     fun requestPush() {
-        if (VaultWriteGate.readOnly) return // a read-only device never pushes
+        if (VaultWriteGate.readOnlyDevice) return // a read-only device never pushes; a second device does (15.0's SD3)
         requests.trySend(Unit)
     }
 
@@ -67,7 +67,7 @@ class VaultPushScheduler @Inject constructor(
      * confidentiality guard holds, a push GitHub refuses (sync first).
      */
     suspend fun pushAtOnce(): PushNowOutcome = withContext(Dispatchers.IO) {
-        if (VaultWriteGate.readOnly) return@withContext PushNowOutcome.READ_ONLY
+        if (VaultWriteGate.readOnlyDevice) return@withContext PushNowOutcome.READ_ONLY
         try {
             if (!jGitProvider.isReady()) return@withContext PushNowOutcome.FAILED
             gitSyncCoordinator.mutex.withLock {

@@ -1,6 +1,7 @@
 package cloud.wafflecommons.pixelbrainreader.data.guard
 
 import android.content.Context
+import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.notifications.NotificationHelper
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -60,6 +61,9 @@ class ConfidentialityGuard @Inject constructor(
 
     override fun mentionsProtectedTerm(message: String): Boolean =
         ConfidentialityScanner.mentionsAny(message, current().terms)
+
+    /** A second device judges nothing before it holds the phone's list (15.0's SD3). Keystore-backed: off the main thread. */
+    override fun ready(): Boolean = !VaultWriteGate.secondDevice || store.hasPhoneList()
 
     /** Applies [transform] to the stored settings; findings it clears stop holding right away. */
     fun update(transform: (GuardSettings) -> GuardSettings) {

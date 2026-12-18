@@ -60,6 +60,12 @@ interface CommitGuard {
     /** True when a commit message names a protected term; the commit then gets a neutral message. */
     fun mentionsProtectedTerm(message: String): Boolean
 
+    /**
+     * False while the guard can't judge a commit for want of its list: a second device before it has
+     * read the phone's (15.0's SD3 and SD4). Every commit there is held until then.
+     */
+    fun ready(): Boolean = true
+
     companion object {
         /** Lets everything through (tests that aren't about the guard). */
         val NONE: CommitGuard = object : CommitGuard {
@@ -70,7 +76,10 @@ interface CommitGuard {
 }
 
 /** A commit the guard refused to record. The changes stay staged on the device until reviewed. */
-class CommitHeldException(val findings: List<GuardFinding>) : Exception(holdMessage(findings)) {
+open class CommitHeldException(val findings: List<GuardFinding>, message: String) : Exception(message) {
+
+    constructor(findings: List<GuardFinding>) : this(findings, holdMessage(findings))
+
     private companion object {
         fun holdMessage(findings: List<GuardFinding>): String {
             val notes = findings.map { it.path }.distinct().size
@@ -78,5 +87,27 @@ class CommitHeldException(val findings: List<GuardFinding>) : Exception(holdMess
             val where = if (notes == 1) "1 note" else "$notes notes"
             return "Sync held: $items in $where. Review them in Settings › Privacy & safety › Confidentiality guard."
         }
+    }
+}
+
+/**
+ * A second device's commit held (15.0's SD3), nothing recorded and the changes kept on the device:
+ * [paths] changed outside the places it may write (the lowest writers refuse those first: this is
+ * the second line), or, with no path, a commit before the phone's confidentiality list was read.
+ */
+class SecondDeviceHeldException private constructor(val paths: List<String>, message: String) :
+    CommitHeldException(emptyList(), message) {
+
+    companion object {
+        fun outside(paths: List<String>): SecondDeviceHeldException = SecondDeviceHeldException(
+            paths,
+            "Sync held: ${if (paths.size == 1) "1 changed file belongs" else "${paths.size} changed files belong"} " +
+                "to your phone. Nothing was sent; see Settings › Changed files."
+        )
+
+        fun noPhoneList(): SecondDeviceHeldException = SecondDeviceHeldException(
+            emptyList(),
+            "Sync held: read your phone's confidentiality list first, in Settings › Privacy & safety › Confidentiality guard."
+        )
     }
 }

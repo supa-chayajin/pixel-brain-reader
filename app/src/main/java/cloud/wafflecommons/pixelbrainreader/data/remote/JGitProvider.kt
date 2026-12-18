@@ -7,6 +7,7 @@ import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.guard.CommitGuard
 import cloud.wafflecommons.pixelbrainreader.data.guard.CommitHeldException
 import cloud.wafflecommons.pixelbrainreader.data.guard.GuardFinding
+import cloud.wafflecommons.pixelbrainreader.data.guard.SecondDeviceHeldException
 import cloud.wafflecommons.pixelbrainreader.data.guard.StagedText
 import cloud.wafflecommons.pixelbrainreader.data.local.security.SecretManager
 import cloud.wafflecommons.pixelbrainreader.data.sync.ConflictChangedException
@@ -376,7 +377,7 @@ class JGitProvider @Inject constructor(
      * commit right afterwards don't need this.
      */
     suspend fun addAll(): Result<Unit> = withContext(Dispatchers.IO) {
-        if (VaultWriteGate.readOnly) return@withContext Result.failure(ReadOnlyDeviceException())
+        if (VaultWriteGate.readOnlyDevice) return@withContext Result.failure(ReadOnlyDeviceException())
         gitMutex.withLock {
             cleanStaleLocksIfNeeded()
             try {
@@ -397,7 +398,7 @@ class JGitProvider @Inject constructor(
      * Removes a file from the git index.
      */
     suspend fun removeFile(relativePath: String): Result<Unit> = withContext(Dispatchers.IO) {
-        if (VaultWriteGate.readOnly) return@withContext Result.failure(ReadOnlyDeviceException())
+        if (VaultWriteGate.readOnlyDevice) return@withContext Result.failure(ReadOnlyDeviceException())
         gitMutex.withLock {
             cleanStaleLocksIfNeeded()
             try {
@@ -417,7 +418,7 @@ class JGitProvider @Inject constructor(
      * Adds a specific file to the git index.
      */
     suspend fun addFile(relativePath: String): Result<Unit> = withContext(Dispatchers.IO) {
-        if (VaultWriteGate.readOnly) return@withContext Result.failure(ReadOnlyDeviceException())
+        if (VaultWriteGate.readOnlyDevice) return@withContext Result.failure(ReadOnlyDeviceException())
         gitMutex.withLock {
             cleanStaleLocksIfNeeded()
             try {
@@ -438,8 +439,8 @@ class JGitProvider @Inject constructor(
      * changed. Handles Detached HEAD by switching back to main first.
      */
     suspend fun commit(message: String): Result<Unit> = withContext(Dispatchers.IO) {
-        // A read-only device never stages nor commits anything.
-        if (VaultWriteGate.readOnly) return@withContext Result.failure(ReadOnlyDeviceException())
+        // A read-only device never stages nor commits anything; a second device does (15.0's SD3).
+        if (VaultWriteGate.readOnlyDevice) return@withContext Result.failure(ReadOnlyDeviceException())
         // A change of the private journal's password is mid-swap (12.18, V1): until it ends the vault
         // holds notes under both passwords, and that state never reaches GitHub.
         if (cloud.wafflecommons.pixelbrainreader.data.privatevault.RekeyFiles.swapPending(context.filesDir)) {
@@ -472,6 +473,10 @@ class JGitProvider @Inject constructor(
                         return@use
                     }
 
+                    // 2a. A second device records only what it may write, and only once it holds the
+                    // phone's list (15.0's SD3): the lowest writers refuse the rest first.
+                    secondDeviceHold(repo)?.let { throw it }
+
                     // 2b. Confidentiality guard, fail-closed: a finding holds the whole commit. The
                     // changes stay staged on the device until the user reviews them.
                     val held = commitGuard.review(stagedTexts(repo))
@@ -501,7 +506,11 @@ class JGitProvider @Inject constructor(
                 }
                 Result.success(Unit)
             } catch (e: CommitHeldException) {
-                Log.w("JGitProvider", "Commit held by the confidentiality guard: ${e.findings.size} finding(s)")
+                if (e is SecondDeviceHeldException) {
+                    Log.w("JGitProvider", "Commit held on a second device: ${e.paths.size} path(s) outside its places")
+                } else {
+                    Log.w("JGitProvider", "Commit held by the confidentiality guard: ${e.findings.size} finding(s)")
+                }
                 Result.failure(e)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
@@ -539,7 +548,7 @@ class JGitProvider @Inject constructor(
      * Pushes to remote. Fails when the remote refuses the update (see [describeRejectedUpdates]).
      */
     suspend fun push(remoteName: String = "origin"): Result<Unit> = withContext(Dispatchers.IO) {
-        if (VaultWriteGate.readOnly) return@withContext Result.failure(ReadOnlyDeviceException())
+        if (VaultWriteGate.readOnlyDevice) return@withContext Result.failure(ReadOnlyDeviceException())
         if (!isReady()) return@withContext Result.failure(Exception("Repository not initialized"))
 
         gitMutex.withLock {
@@ -613,7 +622,7 @@ class JGitProvider @Inject constructor(
      */
     suspend fun resolveConflicts(choices: Map<String, ConflictChoice>, remoteName: String = "origin"): Result<Boolean> =
         withContext(Dispatchers.IO) {
-            if (VaultWriteGate.readOnly) return@withContext Result.failure(ReadOnlyDeviceException())
+            if (VaultWriteGate.readOnlyDevice) return@withContext Result.failure(ReadOnlyDeviceException())
             val pending = pendingConflict() ?: return@withContext Result.success(true)
             gitMutex.withLock {
                 cleanStaleLocksIfNeeded()
@@ -639,6 +648,7 @@ class JGitProvider @Inject constructor(
                             message = RESOLUTION_MESSAGE,
                             author = PersonIdent("PixelBrain User", "user@pixelbrain.local")
                         ) { repo ->
+                            secondDeviceHold(repo)?.let { throw it }
                             val held = commitGuard.review(stagedTexts(repo))
                             if (held.isNotEmpty()) throw CommitHeldException(held)
                         }
@@ -676,7 +686,7 @@ class JGitProvider @Inject constructor(
     suspend fun pull(remoteName: String = "origin"): SyncResult = withContext(Dispatchers.IO) {
         if (!isReady()) return@withContext SyncResult.Error(Exception("Repository not initialized"))
         // A read-only device never rebases nor merges: it only fast-forwards.
-        if (VaultWriteGate.readOnly) return@withContext pullFastForwardOnly(remoteName)
+        if (VaultWriteGate.readOnlyDevice) return@withContext pullFastForwardOnly(remoteName)
         // A conflict waits for the owner's choices (S1): the pull pauses, no new backup per try.
         SyncConflicts.read(File(rootDir, ".git"))?.let {
             _conflictStops.tryEmit(Unit)
@@ -1013,7 +1023,7 @@ class JGitProvider @Inject constructor(
      * untracked files removed. Refused on a device that writes: there it could discard real work.
      */
     suspend fun resetToRemote(branch: String = "main", remoteName: String = "origin"): Result<Unit> = withContext(Dispatchers.IO) {
-        if (!VaultWriteGate.readOnly) return@withContext Result.failure(IllegalStateException("Only a read-only device resets to GitHub"))
+        if (!VaultWriteGate.readOnlyDevice) return@withContext Result.failure(IllegalStateException("Only a read-only device resets to GitHub"))
         if (!isReady()) return@withContext Result.failure(Exception("Repository not initialized"))
         gitMutex.withLock {
             cleanStaleLocksIfNeeded()
@@ -1465,6 +1475,39 @@ class JGitProvider @Inject constructor(
                 if (e is CancellationException || strict) throw e
                 Log.e("JGitProvider", "Failed to retrieve content for $relativePath at $commitId", e)
                 null
+            }
+        }
+    }
+
+    /**
+     * What holds a second device's commit (15.0's SD3), null on any other device or when nothing is
+     * staged: a staged path outside the places it may write (both ends of a move, deletions
+     * included), else the phone's confidentiality list not read yet.
+     */
+    private fun secondDeviceHold(repo: org.eclipse.jgit.lib.Repository): SecondDeviceHeldException? {
+        if (!VaultWriteGate.secondDevice) return null
+        val paths = stagedEnds(repo)
+        if (paths.isEmpty()) return null
+        val outside = paths.filterNot(VaultWriteGate.places::allows)
+        return when {
+            outside.isNotEmpty() -> SecondDeviceHeldException.outside(outside)
+            !commitGuard.ready() -> SecondDeviceHeldException.noPhoneList()
+            else -> null
+        }
+    }
+
+    /** Every path the next commit touches, both ends of a rename included, whatever git's rename setting. */
+    private fun stagedEnds(repo: org.eclipse.jgit.lib.Repository): List<String> {
+        val headTree = repo.resolve("HEAD^{tree}") ?: return emptyList()
+        repo.newObjectReader().use { reader ->
+            val committed = org.eclipse.jgit.treewalk.CanonicalTreeParser().apply { reset(reader, headTree) }
+            val staged = org.eclipse.jgit.dircache.DirCacheIterator(repo.readDirCache())
+            org.eclipse.jgit.diff.DiffFormatter(org.eclipse.jgit.util.io.DisabledOutputStream.INSTANCE).use { diff ->
+                diff.setRepository(repo)
+                return diff.scan(committed, staged)
+                    .flatMap { listOf(it.oldPath, it.newPath) }
+                    .filter { it != org.eclipse.jgit.diff.DiffEntry.DEV_NULL }
+                    .distinct()
             }
         }
     }

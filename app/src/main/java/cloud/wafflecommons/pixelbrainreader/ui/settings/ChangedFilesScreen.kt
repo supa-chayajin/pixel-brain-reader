@@ -70,7 +70,7 @@ fun ChangedFilesScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val visibility by viewModel.visibility.collectAsStateWithLifecycle()
-    val readOnly = VaultWriteGate.readOnly
+    val readOnly = VaultWriteGate.readOnlyDevice // a second device pushes its own (15.0's SD3)
     val files = state.files
 
     SettingsLazyPageScaffold(page = SettingsPage.CHANGED_FILES, onBack = onBack) {

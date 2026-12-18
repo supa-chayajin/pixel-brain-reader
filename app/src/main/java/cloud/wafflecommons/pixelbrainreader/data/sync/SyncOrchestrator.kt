@@ -184,14 +184,19 @@ class SyncOrchestrator @Inject constructor(
         Log.i(TAG, "=== Starting Full Sync Cycle ===")
 
         // A read-only device only follows GitHub: no burn, no commit, no Health or Google, no push.
-        if (VaultWriteGate.readOnly) return runReadOnlyCycle()
+        if (VaultWriteGate.readOnlyDevice) return runReadOnlyCycle()
+        // A second device (15.0's SD3) commits, pulls and pushes its own changes, without the phone's
+        // phases: no burn, no Health Connect, no Google; today's board and health are the phone's.
+        val phone = !VaultWriteGate.secondDevice
 
         // Phase 0a: Burn today's Room-only board (dashboard/timeline/tasks/scraps/gratitude)
         // to its markdown file BEFORE we commit, so the vault copy is always fresh and ships
         // in the same commit as everything else. Non-fatal.
-        Log.i(TAG, "Phase 0a: Eager burn of today's board...")
-        runCatching { dailyDashboardRepository.burnToDisk(LocalDate.now()) }
-            .onFailure { if (it is CancellationException) throw it; Log.w(TAG, "Phase 0a: Eager burn failed (non-fatal)", it) }
+        if (phone) {
+            Log.i(TAG, "Phase 0a: Eager burn of today's board...")
+            runCatching { dailyDashboardRepository.burnToDisk(LocalDate.now()) }
+                .onFailure { if (it is CancellationException) throw it; Log.w(TAG, "Phase 0a: Eager burn failed (non-fatal)", it) }
+        }
 
         // Phase 0: Commit any pending local edits BEFORE the pull. JGit's rebase requires a
         // clean working tree; commit() self-stages and is a no-op when nothing changed.
@@ -203,7 +208,7 @@ class SyncOrchestrator @Inject constructor(
             null -> Unit
             is CancellationException -> throw failure
             is CommitHeldException -> {
-                Log.w(TAG, "Phase 0: commit held by the confidentiality guard; sync stopped before the pull")
+                Log.w(TAG, "Phase 0: commit held (the confidentiality guard, or a second device's places); sync stopped before the pull")
                 _syncState.value = SyncState.Error(failure.message.orEmpty())
                 lastSyncTimestamp = System.currentTimeMillis()
                 return false
@@ -249,6 +254,65 @@ class SyncOrchestrator @Inject constructor(
         runCatching { vaultDiscoveryRepository.reindexAll(0L) }
             .onFailure { if (it is CancellationException) throw it; Log.w(TAG, "Post-pull reindex failed (non-fatal)", it) }
 
+        if (phone) runPhonePhases() else afterSecondDevicePull()
+
+        // Phase 3: Commit + Push (commit() stages everything itself)
+        _syncState.value = SyncState.Syncing(SyncStep.PUSHING)
+        Log.i(TAG, "Phase 3: Commit/Push...")
+        // What the middle phases wrote can be held too; the commits already recorded passed the
+        // guard, so they are still pushed, and the cycle ends on the hold instead of Success.
+        var held: CommitHeldException? = null
+        try {
+            held = jGitProvider.commit("Auto-sync: lifecycle foreground cycle").exceptionOrNull() as? CommitHeldException
+            val pushResult = jGitProvider.push()
+            if (pushResult.isSuccess) {
+                Log.i(TAG, "Phase 3: Push OK")
+            } else {
+                // A failed or REJECTED push is a Result.failure, not an exception — surface it,
+                // never fall through to Success.
+                val msg = pushResult.exceptionOrNull()?.message ?: "unknown push failure"
+                Log.e(TAG, "Phase 3: Push FAILED: $msg")
+                _syncState.value = SyncState.Error("Push failed: $msg")
+                lastSyncTimestamp = System.currentTimeMillis()
+                return false
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Phase 3: Commit/Push failed", e)
+            _syncState.value = SyncState.Error("Push failed: ${e.message}")
+            lastSyncTimestamp = System.currentTimeMillis()
+            return false
+        }
+
+        // Phase 3.5: Reindex Room from vault FS so post-write state is reflected in the index.
+        Log.i(TAG, "Phase 3.5: Reindexing Room (post-push)...")
+        runCatching { vaultDiscoveryRepository.reindexAll(0L) }
+            .onFailure { if (it is CancellationException) throw it; Log.w(TAG, "Post-push reindex failed (non-fatal)", it) }
+
+        // Phase 4: Reconcile the JSON-backed domains (newly pulled from git) into Room inline,
+        // so the UI sees freshly synced state before this method returns.
+        _syncState.value = SyncState.Syncing(SyncStep.RECONCILING)
+        Log.i(TAG, "Phase 4: Inline vault JSON → Room reconcile...")
+        reconcileVaultIntoRoom()
+
+        lastSyncTimestamp = System.currentTimeMillis()
+        if (held != null) {
+            Log.w(TAG, "=== Sync Cycle Complete, new changes held by the confidentiality guard ===")
+            _syncState.value = SyncState.Error(held.message.orEmpty())
+            return false
+        }
+        Log.i(TAG, "=== Full Sync Cycle Complete ===")
+        _syncState.value = SyncState.Success
+        historyFetcher.get().continueInBackground() // the rest of a shallow clone's history, if any
+        return true
+    }
+
+    /**
+     * The phone's middle phases, between the pull and the push: today's Health Connect metrics, the
+     * habits they tick, and the Google import. Each non-fatal.
+     */
+    private suspend fun runPhonePhases() {
         // Phase 2: Health Data Sync (non-fatal)
         _syncState.value = SyncState.Syncing(SyncStep.HEALTH)
         Log.i(TAG, "Phase 2: Health data sync...")
@@ -301,57 +365,16 @@ class SyncOrchestrator @Inject constructor(
         } catch (e: Exception) {
             Log.w(TAG, "Phase 2.5: Google sync threw (non-fatal)", e)
         }
+    }
 
-        // Phase 3: Commit + Push (commit() stages everything itself)
-        _syncState.value = SyncState.Syncing(SyncStep.PUSHING)
-        Log.i(TAG, "Phase 3: Commit/Push...")
-        // What the middle phases wrote can be held too; the commits already recorded passed the
-        // guard, so they are still pushed, and the cycle ends on the hold instead of Success.
-        var held: CommitHeldException? = null
-        try {
-            held = jGitProvider.commit("Auto-sync: lifecycle foreground cycle").exceptionOrNull() as? CommitHeldException
-            val pushResult = jGitProvider.push()
-            if (pushResult.isSuccess) {
-                Log.i(TAG, "Phase 3: Push OK")
-            } else {
-                // A failed or REJECTED push is a Result.failure, not an exception — surface it,
-                // never fall through to Success.
-                val msg = pushResult.exceptionOrNull()?.message ?: "unknown push failure"
-                Log.e(TAG, "Phase 3: Push FAILED: $msg")
-                _syncState.value = SyncState.Error("Push failed: $msg")
-                lastSyncTimestamp = System.currentTimeMillis()
-                return false
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "Phase 3: Commit/Push failed", e)
-            _syncState.value = SyncState.Error("Push failed: ${e.message}")
-            lastSyncTimestamp = System.currentTimeMillis()
-            return false
-        }
-
-        // Phase 3.5: Reindex Room from vault FS so post-write state is reflected in the index.
-        Log.i(TAG, "Phase 3.5: Reindexing Room (post-push)...")
-        runCatching { vaultDiscoveryRepository.reindexAll(0L) }
-            .onFailure { if (it is CancellationException) throw it; Log.w(TAG, "Post-push reindex failed (non-fatal)", it) }
-
-        // Phase 4: Reconcile the JSON-backed domains (newly pulled from git) into Room inline,
-        // so the UI sees freshly synced state before this method returns.
-        _syncState.value = SyncState.Syncing(SyncStep.RECONCILING)
-        Log.i(TAG, "Phase 4: Inline vault JSON → Room reconcile...")
-        reconcileVaultIntoRoom()
-
-        lastSyncTimestamp = System.currentTimeMillis()
-        if (held != null) {
-            Log.w(TAG, "=== Sync Cycle Complete, new changes held by the confidentiality guard ===")
-            _syncState.value = SyncState.Error(held.message.orEmpty())
-            return false
-        }
-        Log.i(TAG, "=== Full Sync Cycle Complete ===")
-        _syncState.value = SyncState.Success
-        historyFetcher.get().continueInBackground() // the rest of a shallow clone's history, if any
-        return true
+    /**
+     * A second device's middle phase (15.0's SD3): today's board and health follow the files the
+     * phone wrote, as on a read-only device; nothing of the phone's is written here.
+     */
+    private suspend fun afterSecondDevicePull() {
+        runCatching { dailyDashboardRepository.reloadTodayFromDiskReadOnly() }
+            .onFailure { if (it is CancellationException) throw it; Log.w(TAG, "Second device: board reload failed (non-fatal)", it) }
+        healthMetricsRepository.get().notifyChanged()
     }
 
     private val _readOnlyDrift = MutableStateFlow<List<String>>(emptyList())

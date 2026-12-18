@@ -53,6 +53,9 @@ class GuardStore @Inject constructor(
         prefs.edit(commit = true) { putString(KEY_SETTINGS, json.encodeToString(GuardSettings.serializer(), settings)) }
     }
 
+    /** True once this device holds the phone's list, read from its code (15.0's SD4): a second device commits only then. */
+    fun hasPhoneList(): Boolean = prefs.getLong(KEY_PHONE_LIST_AT, 0L) > 0L
+
     private fun create(): SharedPreferences = EncryptedSharedPreferences.create(
         context,
         FILE,
@@ -65,5 +68,6 @@ class GuardStore @Inject constructor(
         const val TAG = "GuardStore"
         const val FILE = "confidentiality_guard"
         const val KEY_SETTINGS = "settings"
+        const val KEY_PHONE_LIST_AT = "phone_list_at"
     }
 }

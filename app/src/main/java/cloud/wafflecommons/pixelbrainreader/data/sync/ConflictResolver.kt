@@ -25,7 +25,8 @@ class ConflictResolver @Inject constructor(
      * Secures a backup of the local file before JGit overwrites it.
      */
     suspend fun secureLocalBackup(conflictingRelativePath: String): File? = withContext(Dispatchers.IO) {
-        if (VaultWriteGate.readOnly) return@withContext null
+        // A second device rebases too (15.0's SD3): its conflicting files are backed up like the phone's.
+        if (VaultWriteGate.readOnlyDevice) return@withContext null
         try {
             val originalFile = File(rootDir, conflictingRelativePath)
             if (!originalFile.exists() || !originalFile.canRead()) {
