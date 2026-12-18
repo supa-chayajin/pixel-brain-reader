@@ -6,6 +6,7 @@ import cloud.wafflecommons.pixelbrainreader.data.repository.FileRepository
 import cloud.wafflecommons.pixelbrainreader.data.sync.VaultPushScheduler
 import cloud.wafflecommons.pixelbrainreader.data.vault.FrontmatterLines
 import cloud.wafflecommons.pixelbrainreader.data.vault.VaultSchema
+import cloud.wafflecommons.pixelbrainreader.data.vault.MovedPaths
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,6 +41,13 @@ class MeetingRepository @Inject constructor(
     /** Where new meeting notes go: the setting, else a "Réunions" folder in the first work folder. */
     suspend fun folder(): String = withContext(Dispatchers.IO) {
         readSettings()?.folder?.takeIf { it.isNotBlank() } ?: MeetingFormat.defaultFolder(modesRepository.config.value.workFolders)
+    }
+
+    /** The meeting notes' folder when a move took it (15.0's MV, R36); the default follows the work folders. */
+    suspend fun followMove(from: String, to: String) {
+        val stored = withContext(Dispatchers.IO) { readSettings() }?.folder?.takeIf { it.isNotBlank() } ?: return
+        val moved = MovedPaths.follow(stored, from, to)
+        if (moved != stored) setFolder(moved)
     }
 
     suspend fun setFolder(folder: String) = withContext(Dispatchers.IO) {

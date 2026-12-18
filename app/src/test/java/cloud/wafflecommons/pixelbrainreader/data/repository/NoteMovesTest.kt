@@ -11,6 +11,7 @@ import cloud.wafflecommons.pixelbrainreader.data.sync.VaultPushScheduler
 import cloud.wafflecommons.pixelbrainreader.data.system.AppClock
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -39,8 +40,11 @@ class NoteMovesTest {
     private val git: JGitProvider = mockk(relaxed = true)
     private val push: VaultPushScheduler = mockk(relaxed = true)
     private val clock: AppClock = mockk { every { today } returns MutableStateFlow(this@NoteMovesTest.today) }
+    private val coordinator = GitSyncCoordinator()
+    private val followers: MoveFollowers = mockk(relaxed = true)
     private val noteMoves = NoteMoves(
-        fileRepository, noteRepository, fileDao, linkDao, fileContentDao, board, discovery, git, GitSyncCoordinator(), push, clock
+        fileRepository, noteRepository, fileDao, linkDao, fileContentDao, board, discovery, git, coordinator, push, clock,
+        dagger.Lazy { followers }
     )
 
     /** The vault on "disk": path → text. Room's copy is never read for a rewrite. */
@@ -237,5 +241,34 @@ class NoteMovesTest {
         assertEquals("[[40_Archives/App/Notes]] and [[Design]]", disk["30_Areas/Hub.md"])
         assertEquals(2, record.files.size)
         coVerify(exactly = 1) { git.commit("Move 20_Projects/App to 40_Archives/App (links updated in 2 notes)") }
+    }
+
+    @Test
+    fun `what names the old path follows once the lock is released, and back on undo`() = runBlocking {
+        disk["00_Inbox/Plan.md"] = "# Plan"
+        val lockedWhileFollowing = mutableListOf<Boolean>()
+        coEvery { followers.follow(any(), any(), any()) } answers { lockedWhileFollowing += coordinator.mutex.isLocked }
+
+        val record = (noteMoves.relocate("00_Inbox/Plan.md", "20_Projects/Plan.md") as MoveOutcome.Done).record
+        noteMoves.undo(record)
+
+        coVerifyOrder {
+            followers.follow("00_Inbox/Plan.md", "20_Projects/Plan.md", today)
+            followers.follow("20_Projects/Plan.md", "00_Inbox/Plan.md", today)
+        }
+        assertEquals(listOf(false, false), lockedWhileFollowing)
+    }
+
+    @Test
+    fun `a held move is followed too, a refused one isn't`() = runBlocking {
+        disk["00_Inbox/Plan.md"] = "# Plan"
+        disk["30_Areas/Plan.md"] = "# Taken"
+
+        assertTrue(noteMoves.relocate("00_Inbox/Plan.md", "30_Areas/Plan.md") is MoveOutcome.Refused)
+        coVerify(exactly = 0) { followers.follow(any(), any(), any()) }
+
+        coEvery { git.commit(any()) } returns Result.failure(CommitHeldException(emptyList()))
+        assertTrue(noteMoves.relocate("00_Inbox/Plan.md", "20_Projects/Plan.md") is MoveOutcome.Held)
+        coVerify(exactly = 1) { followers.follow("00_Inbox/Plan.md", "20_Projects/Plan.md", today) }
     }
 }

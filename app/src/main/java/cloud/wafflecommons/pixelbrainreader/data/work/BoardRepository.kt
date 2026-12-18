@@ -4,6 +4,7 @@ import cloud.wafflecommons.pixelbrainreader.data.local.dao.FileContentDao
 import cloud.wafflecommons.pixelbrainreader.data.repository.FileRepository
 import cloud.wafflecommons.pixelbrainreader.data.sync.VaultPushScheduler
 import cloud.wafflecommons.pixelbrainreader.data.vault.MirrorNotes
+import cloud.wafflecommons.pixelbrainreader.data.vault.MovedPaths
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -48,6 +49,15 @@ class BoardRepository @Inject constructor(
     /** A column's work-in-progress limit on a board (E6); 0 removes it. */
     suspend fun setWipLimit(folder: String, column: StatusColumn, limit: Int) =
         updateConfig { c -> BoardFlow.withLimit(c, folder, column, limit) }
+
+    /** Boards whose folder a move took (15.0's MV, R36), their limits with them; written only then. */
+    suspend fun followMove(from: String, to: String) {
+        fun moved(config: BoardsConfig) =
+            config.copy(boards = MovedPaths.followAll(config.boards, from, to), wip = MovedPaths.followKeys(config.wip, from, to))
+        val onDisk = withContext(Dispatchers.IO) { readConfig() } ?: return
+        if (moved(onDisk) == onDisk) return
+        updateConfig { moved(it) }
+    }
 
     /** The folder's notes as cards (sub-folders included), most recently updated first. */
     suspend fun cards(folder: String): List<BoardCard> = withContext(Dispatchers.IO) {

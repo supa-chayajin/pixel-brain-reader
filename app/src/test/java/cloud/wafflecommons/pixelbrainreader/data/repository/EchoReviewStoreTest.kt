@@ -51,4 +51,16 @@ class EchoReviewStoreTest {
         coVerify { fileRepository.moveAsideCorrupt(EchoReviewStore.PATH) }
         assertTrue(onDisk!!.contains("a.md"))
     }
+
+    @Test
+    fun `a move takes the reviews and the folders with it, and nothing is written when none moved`() = runBlocking {
+        onDisk = """{"reviewed":{"00_Inbox/Plan.md":5,"30_Areas/Other.md":6},"folders":["00_Inbox","30_Areas"]}"""
+
+        store.followMove("10_Journal/x.md", "10_Journal/y.md")
+        coVerify(exactly = 0) { noteRepository.saveNote(any(), any()) }
+
+        store.followMove("00_Inbox", "40_Archives/Inbox")
+        assertEquals(mapOf("40_Archives/Inbox/Plan.md" to 5L, "30_Areas/Other.md" to 6L), store.reviewedAt())
+        assertEquals(setOf("40_Archives/Inbox", "30_Areas"), store.folders())
+    }
 }

@@ -2,6 +2,7 @@ package cloud.wafflecommons.pixelbrainreader.data.repository
 
 import android.util.Log
 import cloud.wafflecommons.pixelbrainreader.data.sync.VaultPushScheduler
+import cloud.wafflecommons.pixelbrainreader.data.vault.MovedPaths
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -71,6 +72,19 @@ class EchoReviewStore @Inject constructor(
         mutex.withLock {
             val current = read() ?: Reviews()
             write(current.copy(folders = folders.sorted()))
+        }
+    }
+
+    /** What it holds for a moved note or folder follows it (15.0's MV, R36); written only when something moved. */
+    suspend fun followMove(from: String, to: String) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val current = read() ?: return@withLock
+            val next = current.copy(
+                reviewed = MovedPaths.followKeys(current.reviewed, from, to),
+                spaced = MovedPaths.followKeys(current.spaced, from, to),
+                folders = MovedPaths.followAll(current.folders, from, to)
+            )
+            if (next != current) write(next)
         }
     }
 

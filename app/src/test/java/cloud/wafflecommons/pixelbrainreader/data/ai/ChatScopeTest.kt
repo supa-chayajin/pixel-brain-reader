@@ -54,4 +54,16 @@ class ChatScopeTest {
         repository.clear()
         assertNull(repository.scope.value)
     }
+
+    @Test
+    fun `a scope on a moved note or folder follows it`() {
+        val repository = ChatScopeRepository()
+        repository.offer(ChatScope.folder("20_Projects/21_Garden")!!)
+
+        repository.followMove("20_Projects", "40_Archives/Projects")
+        assertEquals("40_Archives/Projects/21_Garden", repository.scope.value?.path)
+
+        repository.followMove("00_Inbox/Plan.md", "30_Areas/Plan.md")
+        assertEquals("40_Archives/Projects/21_Garden", repository.scope.value?.path)
+    }
 }

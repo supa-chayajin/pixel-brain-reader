@@ -942,4 +942,15 @@ class GameSessionControllerTest {
         assertEquals(RunningGame(saturdayEvening, page.path), controller.current())
         verify(exactly = 0) { platform.postRunning(any(), any(), any(), any(), any()) }
     }
+
+    @Test
+    fun `a moved page takes the session running on it along`() = runTest {
+        session.value = RunningGame(1_000L, "30_Areas/Games/Ring/Ring.md").encode()
+
+        controller.followMove("30_Areas/Games/Ring", "40_Archives/Games/Ring")
+        assertEquals("40_Archives/Games/Ring/Ring.md", RunningGame.decode(session.value)?.page)
+
+        controller.followMove("00_Inbox/Plan.md", "30_Areas/Plan.md")
+        coVerify(exactly = 1) { preferences.setGameSession(any()) }
+    }
 }

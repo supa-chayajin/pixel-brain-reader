@@ -944,4 +944,36 @@ class GamesRepositoryTest {
             history.map { it.date to it.time }
         )
     }
+
+    // --- 15.0 (MV, R36): a move ---------------------------------------------------------------------
+
+    @Test
+    fun `a move takes the consoles' links and the typed sessions with it`() = runTest {
+        val moved = "40_Archives/Games/Ring/Ring.md"
+        File(root, "${GameFiles.FOLDER}/sessions").apply { mkdirs() }.resolve("2026-11.json").writeText("x")
+        repository.addSessions(
+            listOf(
+                GameSessionRecord("m1", "2026-11-14", "21:00", 60, GameSessionRecord.SOURCE_MANUAL, page = pagePath),
+                GameSessionRecord("m2", "2026-11-15", "20:00", 20, GameSessionRecord.SOURCE_MANUAL, page = "30_Areas/Games/Other/Other.md")
+            )
+        )
+        repository.updateLinks { it.link("PPSA1", pagePath).copy(xbox = ConsoleLinks(links = mapOf("1234" to pagePath))) }
+
+        assertTrue(repository.followMove("30_Areas/Games/Ring", "40_Archives/Games/Ring"))
+
+        val links = repository.links()
+        assertEquals(moved, links.pageOf("PPSA1"))
+        assertEquals(moved, links.xbox.links["1234"])
+        val all = repository.allSessions().associateBy { it.id }
+        assertEquals(moved, all.getValue("m1").page)
+        assertEquals("30_Areas/Games/Other/Other.md", all.getValue("m2").page)
+    }
+
+    @Test
+    fun `a move that names no game writes nothing, and no links file appears`() = runTest {
+        assertTrue(repository.followMove("00_Inbox/Plan.md", "30_Areas/Plan.md"))
+
+        assertNull(disk[GameFiles.LINKS])
+        coVerify(exactly = 0) { files.saveFileLocally(any(), any()) }
+    }
 }

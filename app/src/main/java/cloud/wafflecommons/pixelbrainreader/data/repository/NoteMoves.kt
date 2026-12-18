@@ -66,6 +66,8 @@ sealed interface MoveOutcome {
  * private folder, and today's daily note (or a folder holding it), which the burn writes in the journal.
  * A mirror, a worklog or a private note that links to a moved file is left as it is. [undo] (R30) moves
  * the files back and puts each note's text back, or reverses the rewrite on a note changed since.
+ * Once the lock is released, [MoveFollowers] carries what names the old path (R36), the way back too:
+ * it reaches writers of the games, the modes and the widgets, and the git lock isn't reentrant.
  */
 @Singleton
 class NoteMoves @Inject constructor(
@@ -79,7 +81,8 @@ class NoteMoves @Inject constructor(
     private val jGitProvider: JGitProvider,
     private val gitSyncCoordinator: GitSyncCoordinator,
     private val pushScheduler: VaultPushScheduler,
-    private val appClock: AppClock
+    private val appClock: AppClock,
+    private val followers: dagger.Lazy<MoveFollowers>
 ) {
 
     /**
@@ -97,6 +100,7 @@ class NoteMoves @Inject constructor(
                 refusal(from, to)?.let { MoveOutcome.Refused(it) } ?: relocateLocked(from, to, edit)
             }
             if (outcome is MoveOutcome.Done) pushScheduler.requestPush()
+            outcome.moved()?.let { followers.get().follow(it.from, it.to, appClock.today.value) }
             outcome
         }
 
@@ -105,6 +109,7 @@ class NoteMoves @Inject constructor(
         if (VaultWriteGate.refuses()) return@withContext MoveOutcome.ReadOnly
         val outcome = gitSyncCoordinator.mutex.withLock { undoLocked(record) }
         if (outcome is MoveOutcome.Done) pushScheduler.requestPush()
+        if (outcome.moved() != null) followers.get().follow(record.to, record.from, appClock.today.value)
         outcome
     }
 
@@ -246,4 +251,11 @@ class NoteMoves @Inject constructor(
 
         fun dailyNotePath(day: LocalDate): String = "10_Journal/$day.md"
     }
+}
+
+/** The move a [MoveOutcome] made, when the files moved (a commit held by the guard included). */
+private fun MoveOutcome.moved(): MoveRecord? = when (this) {
+    is MoveOutcome.Done -> record
+    is MoveOutcome.Held -> record
+    else -> null
 }

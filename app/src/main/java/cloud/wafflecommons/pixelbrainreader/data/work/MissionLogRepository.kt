@@ -8,6 +8,7 @@ import cloud.wafflecommons.pixelbrainreader.data.privatevault.PrivateVaultSessio
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.FileRepository
 import cloud.wafflecommons.pixelbrainreader.data.sync.VaultPushScheduler
+import cloud.wafflecommons.pixelbrainreader.data.vault.MovedPaths
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -77,6 +78,16 @@ class MissionLogRepository @Inject constructor(
             pushScheduler.requestPush()
         }
         _changes.update { it + 1 }
+    }
+
+    /**
+     * The log's folder when a move took it (15.0's MV, R36), written only then; without a settings
+     * file the folder comes from the work folders, which follow on their own.
+     */
+    suspend fun followMove(from: String, to: String) {
+        val onDisk = withContext(Dispatchers.IO) { readSettings() } ?: return
+        if (MovedPaths.follow(onDisk.folder, from, to) == onDisk.folder) return
+        updateSettings { it.copy(folder = MovedPaths.follow(it.folder, from, to)) }
     }
 
     suspend fun entries(month: YearMonth): List<LogEntry> = withContext(Dispatchers.IO) {

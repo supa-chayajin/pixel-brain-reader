@@ -36,6 +36,13 @@ The int8 encoder waits, without a date.
   that's gone, written before the note moved or by a desktop, opens the note where git's history says
   it went, else the only note of that name; a Chat answer's sources saved before a move open the note
   where it is now.
+- **What names a moved note follows it** (15.0's MV, the owner's R36): a move or a rename, and its
+  Undo, take along the spaced echoes' reviews and folders, the games' console links and typed sessions
+  (and a renamed game page's Timeline lines of the past week), the running game session, the Projects
+  tab's pinned and hidden projects, the modes' work folders and personal projects, the boards and
+  their limits, the mission log's and the meetings' folders, the Inbox's snoozes, a workshop under way
+  and Chat's scope. A file is written only when it named the old path; an unreadable one is left as it
+  is.
 
 ### Changed
 

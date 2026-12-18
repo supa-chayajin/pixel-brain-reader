@@ -17,6 +17,7 @@ import cloud.wafflecommons.pixelbrainreader.data.repository.UserPreferencesRepos
 import cloud.wafflecommons.pixelbrainreader.data.wear.SessionPrompts
 import cloud.wafflecommons.pixelbrainreader.data.wear.WatchCopies
 import cloud.wafflecommons.pixelbrainreader.di.AppScopeErrors
+import cloud.wafflecommons.pixelbrainreader.data.vault.MovedPaths
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -374,6 +375,16 @@ class GameSessionController @Inject constructor(
         if (days.isEmpty() || VaultWriteGate.readOnly) return
         val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
         withContext(NonCancellable) { days.sorted().forEach { refreshDay(it, today, replacingKeys) } }
+    }
+
+    /** A moved game page (15.0's MV, R36): the session running on it follows, under the lock. */
+    suspend fun followMove(from: String, to: String) {
+        if (VaultWriteGate.readOnly) return
+        lock.withLock {
+            val running = RunningGame.decode(preferences.gameSession.first()) ?: return@withLock
+            val page = MovedPaths.follow(running.page, from, to)
+            if (page != running.page) preferences.setGameSession(running.copy(page = page).encode())
+        }
     }
 
     // --- Under the lock (13.4) ---------------------------------------------------------------

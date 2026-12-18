@@ -31,4 +31,14 @@ class InboxSnoozeTest {
         val entries = InboxSnooze.snooze(emptySet(), "00_Inbox/a|b.md", today)
         assertEquals(setOf("00_Inbox/a|b.md"), InboxSnooze.active(entries, today).keys)
     }
+
+    @Test
+    fun `a snoozed note that moved stays snoozed under its new path`() {
+        val entries = setOf("2026-12-20|00_Inbox/Plan.md", "2026-12-21|00_Inbox/Other.md", "broken")
+
+        assertEquals(
+            setOf("2026-12-20|30_Areas/Plan.md", "2026-12-21|00_Inbox/Other.md", "broken"),
+            InboxSnooze.follow(entries, "00_Inbox/Plan.md", "30_Areas/Plan.md")
+        )
+    }
 }

@@ -1,5 +1,6 @@
 package cloud.wafflecommons.pixelbrainreader.data.work
 
+import cloud.wafflecommons.pixelbrainreader.data.vault.MovedPaths
 import java.time.LocalDate
 
 /**
@@ -26,4 +27,11 @@ object InboxSnooze {
     /** [entries] without [path]: it shows again. */
     fun wake(entries: Set<String>, path: String, today: LocalDate): Set<String> =
         active(entries, today).filterKeys { it != path }.map { (p, until) -> "$until|$p" }.toSet()
+
+    /** [entries] with each snoozed path a move took following it (15.0's MV, R36), its day kept. */
+    fun follow(entries: Set<String>, from: String, to: String): Set<String> =
+        entries.mapTo(LinkedHashSet()) { entry ->
+            val path = entry.substringAfter('|', "")
+            if (path.isEmpty()) entry else entry.substringBefore('|') + "|" + MovedPaths.follow(path, from, to)
+        }
 }

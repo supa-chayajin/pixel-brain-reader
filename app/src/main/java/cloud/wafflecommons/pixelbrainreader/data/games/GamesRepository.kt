@@ -13,6 +13,7 @@ import cloud.wafflecommons.pixelbrainreader.data.sync.VaultPushScheduler
 import cloud.wafflecommons.pixelbrainreader.data.utils.TimelineLine
 import cloud.wafflecommons.pixelbrainreader.data.vault.FrontmatterLines
 import cloud.wafflecommons.pixelbrainreader.di.AppScopeErrors
+import cloud.wafflecommons.pixelbrainreader.data.vault.MovedPaths
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -692,6 +693,34 @@ class GamesRepository @Inject constructor(
             dates.mapNotNullTo(touched) { dateOf(it) }
         }
         return touched
+    }
+
+    /**
+     * A note or folder moved from [from] to [to] (15.0's MV, R36): the consoles' links and the typed
+     * sessions that name a page by its old path follow it, each file written only when it changes (an
+     * unreadable links.json is left as it is); false when a write was refused.
+     */
+    suspend fun followMove(from: String, to: String): Boolean {
+        if (VaultWriteGate.readOnly) return false
+        fun follow(page: String) = MovedPaths.follow(page, from, to)
+        var done = true
+        val read = linksRead()
+        val named = read.readable &&
+            (read.links.links.values.any { follow(it) != it } || read.links.xbox.links.values.any { follow(it) != it })
+        if (named) {
+            done = updateLinks { links ->
+                links.copy(
+                    links = links.links.mapValues { follow(it.value) },
+                    xbox = links.xbox.copy(links = links.xbox.links.mapValues { follow(it.value) })
+                )
+            } != null
+        }
+        val pages = allSessions().filter { it.source == GameSessionRecord.SOURCE_MANUAL }.mapNotNullTo(HashSet()) { it.page }
+        for (page in pages.sorted()) {
+            val moved = follow(page)
+            if (moved != page && relinkManualSessions(page, moved) == null) done = false
+        }
+        return done
     }
 
     /** Writes [hours] to the page's `played_before` (one frontmatter line, disk read first). */

@@ -1,9 +1,11 @@
 package cloud.wafflecommons.pixelbrainreader.data.ai
 
 import cloud.wafflecommons.pixelbrainreader.data.work.projectDisplayName
+import cloud.wafflecommons.pixelbrainreader.data.vault.MovedPaths
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -72,5 +74,10 @@ class ChatScopeRepository @Inject constructor() {
 
     fun clear() {
         _scope.value = null
+    }
+
+    /** A scope on a moved note or folder follows it (15.0's MV, R36). */
+    fun followMove(from: String, to: String) {
+        _scope.update { scope -> scope?.let { it.copy(path = MovedPaths.follow(it.path, from, to)) } }
     }
 }

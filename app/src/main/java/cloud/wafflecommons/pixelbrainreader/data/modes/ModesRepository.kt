@@ -17,6 +17,7 @@ import cloud.wafflecommons.pixelbrainreader.data.sync.VaultPushScheduler
 import cloud.wafflecommons.pixelbrainreader.data.system.AppClock
 import cloud.wafflecommons.pixelbrainreader.di.ApplicationScope
 import cloud.wafflecommons.pixelbrainreader.widget.ui.WidgetUpdateManager
+import cloud.wafflecommons.pixelbrainreader.data.vault.MovedPaths
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -230,6 +231,17 @@ class ModesRepository @Inject constructor(
             if (updated.toolkitName != base.toolkitName) widgetUpdateManager.get().triggerUpdate()
         }
         scheduleWidgetModeRender(ExistingWorkPolicy.REPLACE)
+    }
+
+    /** The folders a move took (15.0's MV, R36): written only when a work folder or a personal project moved. */
+    suspend fun followMove(from: String, to: String) {
+        fun moved(config: ModesConfig) = config.copy(
+            workFolders = MovedPaths.followAll(config.workFolders, from, to),
+            personalProjects = MovedPaths.followAll(config.personalProjects, from, to)
+        )
+        val onDisk = withContext(Dispatchers.IO) { readFromDisk() } ?: return
+        if (moved(onDisk) == onDisk) return
+        updateConfig { moved(it) }
     }
 
     /** A manual mode, until the next schedule change or midnight. */
