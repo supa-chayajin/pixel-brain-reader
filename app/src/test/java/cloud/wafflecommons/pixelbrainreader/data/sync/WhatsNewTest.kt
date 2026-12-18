@@ -68,6 +68,23 @@ class WhatsNewTest {
     }
 
     @Test
+    fun `a report renamed inside its own Reports is no news, one moved in from elsewhere is`() {
+        val other = "20_Projects/24_Other"
+        val changes = listOf(
+            ChangedPath("$root/Claude/Reports/2026-11-06_Audit (final).md", "rename", "$root/Claude/Reports/2026-11-06_Audit.md"),
+            ChangedPath("$root/Claude/Reports/2026-11-07_Plan.md", "rename", "$root/Notes/Plan draft.md"),
+            ChangedPath("$other/Claude/Reports/2026-11-08_Moved.md", "rename", "$root/Claude/Reports/2026-11-08_Moved.md"),
+            ChangedPath("$root/Claude/Reports/2026-11-09_Unknown.md", "rename")
+        )
+        val news = WhatsNew.of(changes, emptyMap(), emptyMap()).associateBy { it.root }
+        assertEquals(
+            listOf("$root/Claude/Reports/2026-11-07_Plan.md", "$root/Claude/Reports/2026-11-09_Unknown.md"),
+            news.getValue(root).reports
+        )
+        assertEquals(listOf("$other/Claude/Reports/2026-11-08_Moved.md"), news.getValue(other).reports)
+    }
+
+    @Test
     fun `a new live TODO is all news, a mirrored TODO never is`() {
         val created = WhatsNew.of(listOf(ChangedPath(todo, "add")), mapOf(todo to null), mapOf(todo to todoAfter)).single()
         assertEquals(3, created.myLines.size)

@@ -70,6 +70,10 @@ object WhatsNew {
 
     fun isReport(path: String, subRoots: Set<String> = emptySet()): Boolean = reportRoot(path, subRoots) != null
 
+    /** A report renamed or moved inside its own cockpit's `Claude/Reports/`: the same report, not a new one. */
+    private fun renamedWithin(c: ChangedPath, subRoots: Set<String>): Boolean =
+        c.oldPath?.let { reportRoot(it, subRoots) } == reportRoot(c.path, subRoots)
+
     fun of(
         changes: List<ChangedPath>,
         before: Map<String, String?>,
@@ -82,7 +86,7 @@ object WhatsNew {
         }
         for (c in changes) {
             when {
-                isReport(c.path, subRoots) && (c.change == "add" || c.change == "rename") ->
+                isReport(c.path, subRoots) && (c.change == "add" || (c.change == "rename" && !renamedWithin(c, subRoots))) ->
                     update(c.path.substringBefore(REPORTS)) { it.copy(reports = it.reports + c.path) }
 
                 isLiveList(c.path) && c.change != "delete" -> {

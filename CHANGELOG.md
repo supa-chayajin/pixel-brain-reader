@@ -70,6 +70,8 @@ The int8 encoder waits, without a date.
   name typed (a photo renamed "sunset.png" became "sunset.png.md").
 - **Links to a heading** (15.0's MV): `[[Note#Heading]]` opens the note instead of saying it wasn't
   found, and a link to a heading of the note already open (`[[#Heading]]`) no longer reports one.
+- **The sync digest's reports** (found in 15.0's review): a report renamed inside a project's
+  `Claude/Reports/` no longer shows again as a new report; one moved in from elsewhere still does.
 
 ## [14.1.0] — 2026-12-17
 
