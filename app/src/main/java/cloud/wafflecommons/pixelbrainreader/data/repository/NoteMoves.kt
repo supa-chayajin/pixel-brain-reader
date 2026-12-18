@@ -204,7 +204,14 @@ class NoteMoves @Inject constructor(
             // Other notes already name the new path: the move stays, and what it wrote is recorded for Undo.
         }
         if (original != null && rewritten.none { it.path == to }) {
-            val now = fileRepository.readFile(to)
+            // The moved note's own text now; when it can't be read back, what its edit wrote.
+            val now = try {
+                fileRepository.readFile(to)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                editing.takeIf { edited }
+            }
             if (now != null && now != original) rewritten += RewrittenNote(to, original, now)
         }
         reindex()

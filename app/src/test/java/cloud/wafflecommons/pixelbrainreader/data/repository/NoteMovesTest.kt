@@ -365,6 +365,31 @@ class NoteMovesTest {
     }
 
     @Test
+    fun `a moved note that can't be read back after the links is recorded for Undo with what its edit wrote`() = runBlocking {
+        val original = "---\nstatus: inbox\n---\n# Idea"
+        val filed = "---\nstatus: filed\n---\n# Idea"
+        disk["00_Inbox/Idea.md"] = original
+        disk["30_Areas/Hub.md"] = "See [[00_Inbox/Idea]]."
+        // The disk goes bad once the hub is written: the moved note's last read fails.
+        var failing = false
+        coEvery { noteRepository.saveNote("30_Areas/Hub.md", any()) } answers {
+            disk[firstArg()] = secondArg()
+            failing = true
+        }
+        coEvery { fileRepository.readFile("30_Areas/Idea.md") } answers {
+            if (failing) throw java.io.IOException("I/O error") else disk[firstArg()]
+        }
+
+        val outcome = noteMoves.relocate("00_Inbox/Idea.md", "30_Areas/Idea.md") { it.replace("status: inbox", "status: filed") }
+
+        val record = (outcome as MoveOutcome.Done).record
+        assertEquals(filed, disk["30_Areas/Idea.md"])
+        assertEquals("See [[30_Areas/Idea]].", disk["30_Areas/Hub.md"])
+        assertEquals(RewrittenNote("30_Areas/Idea.md", original, filed), record.rewritten.last())
+        coVerify(exactly = 1) { git.commit("Move 00_Inbox/Idea.md to 30_Areas/Idea.md (links updated in 1 note)") }
+    }
+
+    @Test
     fun `a link rewrite whose save wrote the file before the index failed counts as written, in a move and its Undo`() = runBlocking {
         disk["00_Inbox/Plan.md"] = "# Plan"
         disk["30_Areas/A.md"] = "See [[00_Inbox/Plan]]."
