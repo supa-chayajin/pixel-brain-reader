@@ -1,6 +1,7 @@
 package cloud.wafflecommons.pixelbrainreader.data.review
 
 import cloud.wafflecommons.pixelbrainreader.data.gamification.XpCalculator
+import cloud.wafflecommons.pixelbrainreader.data.vault.DailyNotePaths
 import cloud.wafflecommons.pixelbrainreader.data.vault.MirrorNotes
 import cloud.wafflecommons.pixelbrainreader.data.vault.VaultSchema
 import cloud.wafflecommons.pixelbrainreader.data.work.DeskHandoffFormat
@@ -19,9 +20,13 @@ object WeeklyActivity {
     fun cumulativeXp(level: Int, currentXp: Double): Int =
         ((1 until level.coerceAtLeast(1)).sumOf { XpCalculator.getXpForNextLevel(it) } + currentXp).roundToInt()
 
-    /** Daily and weekly notes, data, system, private and People notes, mirrors, worklogs and hand-offs. */
+    /**
+     * Daily and weekly notes, data, system, private and People notes, mirrors, worklogs and hand-offs. A daily
+     * note stays out once archived too, by its dated name (15.0's MV, the owner's R34: [DailyNotePaths]).
+     */
     fun excluded(path: String): Boolean =
         VaultSchema.isDailyNote(path) ||
+            DailyNotePaths.isArchived(path) ||
             ReviewWeek.isReview(path) ||
             EXCLUDED_PREFIXES.any { path.startsWith(it) } ||
             MirrorNotes.isWorklog(path) ||

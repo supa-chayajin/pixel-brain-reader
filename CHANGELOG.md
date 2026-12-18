@@ -45,6 +45,9 @@ The int8 encoder waits, without a date.
 - **Settings › Reminders' lines** (found in 14.1's tablet check): the Reminders row says "monthly
   reports" where it still named the weekly review's "reviews" (gone in 14.1, Q88), and the evening
   check-in's description names the energy step it asks since 14.0 (MM4).
+- **Archived daily notes in Wrapped and Focus** (15.0's MV, the owner's R34): a daily note archived
+  under `90_Archives/91_Journal/` no longer counts as a note written or edited, as the live one never
+  did.
 
 ## [14.1.0] — 2026-12-17
 
