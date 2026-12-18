@@ -64,7 +64,8 @@ fun ChoreDashboardScreen(
         ChoreResetSheet(
             plan = plan,
             roomNames = rooms.associate { it.id to it.name },
-            readOnly = cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate.readOnly,
+            completes = !VaultWriteGate.readOnlyDevice,
+            setsMinutes = !VaultWriteGate.readOnly,
             onDone = viewModel::doChore,
             onSetMinutes = viewModel::setChoreMinutes,
             onDismiss = { showReset = false }
@@ -121,8 +122,8 @@ fun ChoreDashboardScreen(
                 modifier = Modifier
                     .fillMaxSize()
             ) {
-                // A read-only device shows the chores and completes none (12.15, S2).
-                if (VaultWriteGate.readOnly) {
+                // A read-only device shows the chores and completes none (12.15, S2); a second device completes (15.0's SD5).
+                if (VaultWriteGate.readOnlyDevice) {
                     item(span = StaggeredGridItemSpan.FullLine) { ReadOnlyNotice(Modifier.padding(vertical = 8.dp)) }
                 }
                 groupedChores.forEach { group ->
@@ -175,7 +176,7 @@ fun ChoreDashboardScreen(
                                     onDoItClick = {
                                         viewModel.doChore(choreModel.entity.id)
                                     },
-                                    editable = !VaultWriteGate.readOnly
+                                    editable = !VaultWriteGate.readOnlyDevice
                                 )
                             }
                         }
@@ -374,7 +375,10 @@ private fun ChoreResetSheet(
     plan: cloud.wafflecommons.pixelbrainreader.domain.homeos.ChoreReset.Plan,
     /** Room id → name: the same chore often lives in several rooms. */
     roomNames: Map<String, String>,
-    readOnly: Boolean,
+    /** Done buttons: off on the read-only device alone (15.0's SD5). */
+    completes: Boolean,
+    /** A chore's time is its definition, the phone's: off on a second device too. */
+    setsMinutes: Boolean,
     onDone: (String) -> Unit,
     onSetMinutes: (String, Int) -> Unit,
     onDismiss: () -> Unit
@@ -403,10 +407,10 @@ private fun ChoreResetSheet(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    if (!readOnly) FilledTonalButton(onClick = { onDone(chore.id) }, shapes = ButtonDefaults.shapes()) { Text("Done") }
+                    if (completes) FilledTonalButton(onClick = { onDone(chore.id) }, shapes = ButtonDefaults.shapes()) { Text("Done") }
                 }
             }
-            if (plan.withoutMinutes.isNotEmpty() && !readOnly) {
+            if (plan.withoutMinutes.isNotEmpty() && setsMinutes) {
                 HorizontalDivider()
                 Text("Due, with no time yet: how long?", style = MaterialTheme.typography.labelLarge)
                 plan.withoutMinutes.forEach { chore ->

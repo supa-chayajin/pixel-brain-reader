@@ -2,6 +2,12 @@ package cloud.wafflecommons.pixelbrainreader.data.repository
 
 import android.util.Log
 import androidx.room.withTransaction
+import cloud.wafflecommons.pixelbrainreader.data.device.DeviceChore
+import cloud.wafflecommons.pixelbrainreader.data.device.DeviceLogs
+import cloud.wafflecommons.pixelbrainreader.data.device.DeviceRole
+import cloud.wafflecommons.pixelbrainreader.data.device.SecondDevicePaths
+import cloud.wafflecommons.pixelbrainreader.data.device.SecondDeviceWrites
+import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.local.AppDatabase
 import cloud.wafflecommons.pixelbrainreader.data.local.dao.ChoreDao
 import cloud.wafflecommons.pixelbrainreader.data.local.dao.HomeRoomDao
@@ -18,8 +24,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -30,9 +40,11 @@ class ChoreRepository @Inject constructor(
     private val fileRepository: FileRepository,
     private val database: AppDatabase,
     private val widgetUpdateManager: WidgetUpdateManager,
-    private val pushScheduler: VaultPushScheduler
+    private val pushScheduler: VaultPushScheduler,
+    private val deviceRole: DeviceRole
 ) {
     private val gson: Gson = GsonBuilder().setPrettyPrinting().create()
+    private val ownLogMutex = Mutex()
     private val homeDir = "10_Journal/data/home"
     private val roomsFile = "$homeDir/rooms.json"
     private val choresFile = "$homeDir/chores.json"
@@ -104,7 +116,46 @@ class ChoreRepository @Inject constructor(
 
     suspend fun updateLastDoneDate(choreId: String, date: String) {
         choreDao.updateLastDoneDate(choreId, date)
+        if (VaultWriteGate.secondDevice) {
+            // A second device keeps its completions in its own log: chores.json is the phone's (15.0's SD5).
+            if (recordOwnCompletion(choreId, date)) pushScheduler.requestPush()
+            runCatching { widgetUpdateManager.scheduleSnapshotUpdate() }
+            return
+        }
         onHomeConfigChanged()
+    }
+
+    /** A second device's completion of [choreId] on [date] in its own log; false when it couldn't be kept (logged). */
+    private suspend fun recordOwnCompletion(choreId: String, date: String): Boolean = try {
+        ownLogMutex.withLock {
+            SecondDeviceWrites.permitted {
+                withContext(Dispatchers.IO) {
+                    val path = DeviceLogs.chores(deviceRole.deviceId() ?: throw IOException("This device has no id yet"))
+                    val chores = readOwnChores(path)
+                    chores[choreId] = DeviceChore(done = date, at = System.currentTimeMillis())
+                    fileRepository.saveFileLocally(path, DeviceLogs.json.encodeToString(chores))
+                }
+            }
+        }
+        true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        // Room holds the completion until the next reconcile; only the device's log misses it.
+        Log.e("ChoreRepository", "A chore completion could not be kept in this device's log", e)
+        false
+    }
+
+    /** This device's chore log for a read-modify-write: an unreadable one is kept aside, never written over. */
+    private suspend fun readOwnChores(path: String): MutableMap<String, DeviceChore> {
+        val content = fileRepository.readFile(path)
+        if (content.isNullOrBlank()) return mutableMapOf()
+        return try {
+            DeviceLogs.json.decodeFromString<Map<String, DeviceChore>>(content).toMutableMap()
+        } catch (e: Exception) {
+            fileRepository.moveAsideCorrupt(path) ?: throw IOException("This device's unreadable chore log could not be kept aside", e)
+            mutableMapOf()
+        }
     }
 
     /** How long a chore takes (E16), mirrored to the vault like every home change. */
@@ -191,6 +242,7 @@ class ChoreRepository @Inject constructor(
 
         val roomDtos = readRoomDtos()
         val choreDtos = readChoreDtos()
+        val deviceDone = deviceDoneDates()
         val now = System.currentTimeMillis()
 
         val currentRooms = homeRoomDao.getAllRoomsAsFlow().first()
@@ -202,7 +254,11 @@ class ChoreRepository @Inject constructor(
         val currentChores = choreDao.getAllChoresAsFlow().first()
         val choresToWrite = choreDtos?.let { dtos ->
             val createdAtById = currentChores.associate { it.id to it.createdAt }
-            dtos.map { it.toEntity(fallbackCreatedAt = createdAtById[it.id] ?: now) }
+            dtos.map { dto ->
+                val chore = dto.toEntity(fallbackCreatedAt = createdAtById[dto.id] ?: now)
+                // A chore done later on a second device shows that date (15.0's SD5).
+                deviceDone[chore.id]?.let { chore.copy(lastDoneDate = DeviceLogs.laterDate(chore.lastDoneDate, it)) } ?: chore
+            }
         }?.takeIf { it.toSet() != currentChores.toSet() }
 
         if (roomsToWrite == null && choresToWrite == null) return@withContext
@@ -218,6 +274,22 @@ class ChoreRepository @Inject constructor(
             }
         }
         Log.d("ChoreRepository", "Imported rooms=${roomsToWrite?.size} chores=${choresToWrite?.size} from JSON")
+    }
+
+    /** Each chore's latest done date in the second devices' logs (15.0's SD5); an unreadable log is left out. */
+    private fun deviceDoneDates(): Map<String, String> {
+        val latest = HashMap<String, String>()
+        DeviceLogs.choreFiles(fileRepository.getLocalFile(SecondDevicePaths.DEVICES)).forEach { file ->
+            val chores = try {
+                val content = file.readText()
+                if (content.isBlank()) emptyMap() else DeviceLogs.json.decodeFromString<Map<String, DeviceChore>>(content)
+            } catch (e: Exception) {
+                Log.e("ChoreRepository", "A device's chore log could not be read: ${e.javaClass.simpleName}")
+                emptyMap()
+            }
+            chores.forEach { (id, chore) -> latest[id] = DeviceLogs.laterDate(latest[id].orEmpty(), chore.done) }
+        }
+        return latest
     }
 
     /** rooms.json as the import reads it. */

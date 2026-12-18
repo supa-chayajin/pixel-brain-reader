@@ -73,7 +73,7 @@ class ChoreViewModel @Inject constructor(
     }
 
     fun doChore(choreId: String) {
-        if (VaultWriteGate.refuses()) return // a read-only device changes nothing
+        if (VaultWriteGate.refusesLog()) return // a second device completes into its own log (15.0's SD5)
         if (!choresInFlight.add(choreId)) return
         viewModelScope.launch {
             try {

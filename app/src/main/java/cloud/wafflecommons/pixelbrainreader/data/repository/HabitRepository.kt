@@ -1,6 +1,11 @@
 package cloud.wafflecommons.pixelbrainreader.data.repository
 
 import android.util.Log
+import cloud.wafflecommons.pixelbrainreader.data.device.DeviceLogs
+import cloud.wafflecommons.pixelbrainreader.data.device.DeviceRole
+import cloud.wafflecommons.pixelbrainreader.data.device.SecondDevicePaths
+import cloud.wafflecommons.pixelbrainreader.data.device.SecondDeviceWrites
+import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.local.dao.HabitDao
 import cloud.wafflecommons.pixelbrainreader.data.local.entity.HabitConfigEntity
 import cloud.wafflecommons.pixelbrainreader.data.local.entity.HabitLogEntity
@@ -22,6 +27,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -37,7 +44,8 @@ class HabitRepository @Inject constructor(
     private val choreRepository: ChoreRepository,
     private val secretManager: SecretManager,
     private val widgetUpdateManager: WidgetUpdateManager,
-    private val pushScheduler: VaultPushScheduler
+    private val pushScheduler: VaultPushScheduler,
+    private val deviceRole: DeviceRole
 ) {
     private val jsonParser = Json {
         ignoreUnknownKeys = true
@@ -104,12 +112,19 @@ class HabitRepository @Inject constructor(
         val custody: String? = null
     )
 
+    @OptIn(ExperimentalSerializationApi::class)
     @Serializable
     data class HabitLogDto(
         val habitId: String,
         val date: String,
         val value: Double,
-        val status: String
+        val status: String,
+        /**
+         * When the change was made, in epoch milliseconds (15.0's SD5): a second device's log and the
+         * phone's merge by the latest change. Entries written before have none (an untimed change
+         * counts as older), and it is left out while null, so they write byte for byte as before.
+         */
+        @EncodeDefault(EncodeDefault.Mode.NEVER) val at: Long? = null
     )
 
     // --- Bridge Logic ---
@@ -132,6 +147,7 @@ class HabitRepository @Inject constructor(
         importConfigFromJson()
 
         val parsed = LinkedHashMap<Pair<String, String>, HabitLogEntity>()
+        val changedAt = HashMap<Pair<String, String>, Long?>()
         root.walk()
             .filter { it.isFile && it.name.startsWith("log_") && it.name.endsWith(".json") }
             .forEach { file ->
@@ -147,12 +163,21 @@ class HabitRepository @Inject constructor(
                                 value = dto.value,
                                 status = parseStatus(dto.status)
                             )
+                            changedAt[habitId to dto.date] = dto.at
                         }
                     }
                 } catch (e: Exception) {
                     Log.e("PBR_SYNC", "Failed to parse ${file.name}: ${e.message}")
                 }
             }
+        // Every second device's own log beside the phone's (15.0's SD5): a day takes the latest change.
+        deviceLogEntries().forEach { (habitId, dto) ->
+            val key = habitId to dto.date
+            if (key !in parsed || DeviceLogs.newer(dto.at, changedAt[key])) {
+                parsed[key] = HabitLogEntity(habitId = habitId, date = dto.date, value = dto.value, status = parseStatus(dto.status))
+                changedAt[key] = dto.at
+            }
+        }
         if (parsed.isEmpty()) return@withContext
 
         val years = parsed.values.map { it.date.take(4) }.toSet()
@@ -163,6 +188,23 @@ class HabitRepository @Inject constructor(
             Log.d("PBR_SYNC", "Reconciled ${changed.size} habit log(s)")
         }
     }
+
+    /** Every second device's habit log entries (15.0's SD5), device by device; an unreadable file is left out. */
+    private fun deviceLogEntries(): List<Pair<String, HabitLogDto>> =
+        DeviceLogs.habitLogFiles(fileRepository.getLocalFile(SecondDevicePaths.DEVICES)).flatMap { file ->
+            try {
+                val content = file.readText()
+                if (content.isBlank()) {
+                    emptyList()
+                } else {
+                    jsonParser.decodeFromString<Map<String, List<HabitLogDto>>>(content)
+                        .flatMap { (habitId, entries) -> entries.map { habitId to it } }
+                }
+            } catch (e: Exception) {
+                Log.e("PBR_SYNC", "A device's habit log could not be read: ${e.javaClass.simpleName}")
+                emptyList()
+            }
+        }
 
     /** config.json as the import reads it (Gson: absent keys stay null, see [HabitConfigDto]). */
     private fun parseConfigs(content: String): List<HabitConfigDto>? =
@@ -269,6 +311,8 @@ class HabitRepository @Inject constructor(
     /**
      * Records log entries of ONE day: Room first (the checkbox flips on the next frame), then the
      * vault's yearly JSON, then one widget refresh and one batched push request for the whole batch.
+     * Each change is timed; a second device writes its own log, the phone's stays the phone's (15.0's
+     * SD5).
      */
     suspend fun logHabits(date: LocalDate, entries: List<HabitLogEntry>) {
         if (entries.isEmpty()) return
@@ -282,15 +326,21 @@ class HabitRepository @Inject constructor(
         // same year file (app + widget), so they can't drop each other's entries.
         val savedToVault = try {
             habitMutex.withLock {
-                withContext(Dispatchers.IO) {
-                    val logPath = "$habitsDir/log_${date.year}.json"
-                    val allLogs = readYearLogsForUpdate(logPath, date.year)
-                    entries.forEach { entry ->
-                        val habitLogs = allLogs.getOrPut(entry.habitId) { mutableListOf() }
-                        habitLogs.removeAll { it.date == entry.date }
-                        habitLogs.add(HabitLogDto(entry.habitId, entry.date, entry.value, entry.status.name))
+                // The permit opens a second device's own log to it, and nothing on the phone (SD5).
+                SecondDeviceWrites.permitted {
+                    withContext(Dispatchers.IO) {
+                        val logPath = logPathOf(date.year)
+                        val allLogs = readYearLogsForUpdate(logPath, date.year)
+                        entries.forEach { entry ->
+                            val habitLogs = allLogs.getOrPut(entry.habitId) { mutableListOf() }
+                            // A day written again unchanged keeps its time: only a change is timed.
+                            val held = habitLogs.firstOrNull { it.date == entry.date }
+                            if (held != null && held.value == entry.value && held.status == entry.status.name) return@forEach
+                            habitLogs.removeAll { it.date == entry.date }
+                            habitLogs.add(HabitLogDto(entry.habitId, entry.date, entry.value, entry.status.name, at = entry.timestamp))
+                        }
+                        fileRepository.saveFileLocally(logPath, jsonParser.encodeToString(allLogs))
                     }
-                    fileRepository.saveFileLocally(logPath, jsonParser.encodeToString(allLogs))
                 }
             }
             true
@@ -309,6 +359,14 @@ class HabitRepository @Inject constructor(
         // Phase 3 — Git: queued and batched in the background; a toggle never waits for the network.
         if (savedToVault) pushScheduler.requestPush()
     }
+
+    /** The habit log of [year] this device writes: the phone's, or a second device's own (15.0's SD5). */
+    private fun logPathOf(year: Int): String =
+        if (VaultWriteGate.secondDevice) {
+            DeviceLogs.habitLog(deviceRole.deviceId() ?: throw IOException("This device has no id yet"), year)
+        } else {
+            "$habitsDir/log_$year.json"
+        }
 
     /**
      * The year's logs for a read-modify-write. An unreadable file is never overwritten with one

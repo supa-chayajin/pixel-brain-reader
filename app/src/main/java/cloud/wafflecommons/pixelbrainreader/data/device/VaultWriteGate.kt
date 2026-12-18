@@ -134,6 +134,21 @@ object VaultWriteGate {
         return readOnly
     }
 
+    /**
+     * [refuses] for a habit tick or a chore completion (15.0's SD5): true on the read-only device
+     * alone, since a second device keeps them in its own logs.
+     */
+    fun refusesLog(): Boolean {
+        if (readOnlyDevice) _refusals.tryEmit(Unit)
+        return readOnlyDevice
+    }
+
+    /**
+     * [check] (path) as a question that tells the screens nothing, for a writer that falls back
+     * quietly: true on the phone, and on a second device inside its permit where it may write.
+     */
+    fun permits(path: String): Boolean = !readOnly || (secondDevice && SecondDeviceWrites.active && places.allows(path))
+
     /** True when [throwable] (or one of its causes) is a refused write. */
     fun isRefusal(throwable: Throwable): Boolean =
         generateSequence(throwable) { it.cause }.take(MAX_CAUSES).any { it is ReadOnlyDeviceException }

@@ -133,8 +133,8 @@ fun HabitDashboardScreen(
                      }
                 }
 
-                // A read-only device shows the habits and ticks none (12.15, S2).
-                if (VaultWriteGate.readOnly) {
+                // A read-only device shows the habits and ticks none (12.15, S2); a second device ticks (15.0's SD5).
+                if (VaultWriteGate.readOnlyDevice) {
                     item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
                         ReadOnlyNotice(Modifier.padding(horizontal = 16.dp))
                     }
@@ -208,7 +208,7 @@ fun HabitDashboardScreen(
                                         viewModel.toggleHabit(habitStats.config.id)
                                     },
                                     onUpdateValue = { newVal -> viewModel.updateHabitValue(habitStats.config.id, newVal) },
-                                    editable = !VaultWriteGate.readOnly,
+                                    editable = !VaultWriteGate.readOnlyDevice,
                                     onSkip = { viewModel.skipHabit(habitStats.config.id) }
                                 )
                             }

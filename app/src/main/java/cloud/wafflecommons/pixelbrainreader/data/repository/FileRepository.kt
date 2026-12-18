@@ -267,7 +267,8 @@ class FileRepository @Inject constructor(
      * when the file is missing or could not be moved. Blocking — call from Dispatchers.IO.
      */
     fun moveAsideCorrupt(path: String): File? {
-        if (VaultWriteGate.readOnly) return null
+        // The phone, or a second device inside its permit for a file of its own (15.0's SD5).
+        if (!VaultWriteGate.permits(path)) return null
         val source = getLocalFile(path)
         if (!source.exists()) return null
         val backup = File(source.parentFile, "${source.name}.corrupt-${System.currentTimeMillis()}")

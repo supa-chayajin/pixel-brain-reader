@@ -1,6 +1,10 @@
 package cloud.wafflecommons.pixelbrainreader.data.gamification
 
 import android.util.Log
+import cloud.wafflecommons.pixelbrainreader.data.device.DeviceLogs
+import cloud.wafflecommons.pixelbrainreader.data.device.DeviceRole
+import cloud.wafflecommons.pixelbrainreader.data.device.SecondDevicePaths
+import cloud.wafflecommons.pixelbrainreader.data.device.SecondDeviceWrites
 import cloud.wafflecommons.pixelbrainreader.data.local.preferences.GamificationPreferences
 import cloud.wafflecommons.pixelbrainreader.data.repository.FileRepository
 import cloud.wafflecommons.pixelbrainreader.widget.ui.WidgetUpdateManager
@@ -13,6 +17,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -20,6 +25,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.IOException
+import java.time.LocalDate
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -28,10 +34,17 @@ class GamificationRepository @Inject constructor(
     private val fileRepository: FileRepository,
     private val gamificationPreferences: GamificationPreferences,
     private val widgetUpdateManager: WidgetUpdateManager,
-    private val pushScheduler: cloud.wafflecommons.pixelbrainreader.data.sync.VaultPushScheduler
+    private val pushScheduler: cloud.wafflecommons.pixelbrainreader.data.sync.VaultPushScheduler,
+    private val deviceRole: DeviceRole
 ) {
     private val _gamificationState = MutableStateFlow(GamificationState())
-    val gamificationState: Flow<GamificationState> = _gamificationState.asStateFlow()
+
+    /** The second devices' XP (15.0's SD5): the points their own logs hold, read at each reconcile. */
+    private val devicePoints = MutableStateFlow(0.0)
+
+    /** What every screen shows: the phone's profile with the second devices' points added ([DeviceLogs.shown]). */
+    val gamificationState: Flow<GamificationState> =
+        combine(_gamificationState.asStateFlow(), devicePoints) { state, points -> DeviceLogs.shown(state, points) }
 
     // Level-ups as a domain event, so XP granted anywhere (habits, widgets, health) can be celebrated
     // by whichever UI is showing — without the domain layer depending on UI classes.
@@ -84,11 +97,68 @@ class GamificationRepository @Inject constructor(
                     Log.e(TAG, "Gamification profile unreadable ($disk); left untouched")
                 }
             }
+            devicePoints.value = readDevicePoints()
         }
     }
 
+    /** The state shown, read from disk: the profile with the second devices' points added. */
     suspend fun getStateSnapshot(): GamificationState = withContext(Dispatchers.IO) {
-        (readProfile() as? DiskProfile.Loaded)?.state ?: _gamificationState.value
+        val state = (readProfile() as? DiskProfile.Loaded)?.state ?: _gamificationState.value
+        DeviceLogs.shown(state, readDevicePoints())
+    }
+
+    /** Every second device's points (15.0's SD5); an unreadable log counts none. */
+    private fun readDevicePoints(): Double =
+        DeviceLogs.xpFiles(fileRepository.getLocalFile(SecondDevicePaths.DEVICES)).sumOf { file ->
+            try {
+                val content = file.readText()
+                if (content.isBlank()) 0.0 else DeviceLogs.points(DeviceLogs.json.decodeFromString<Map<String, Double>>(content))
+            } catch (e: Exception) {
+                Log.e(TAG, "A device's XP log could not be read: ${e.javaClass.simpleName}")
+                0.0
+            }
+        }
+
+    /**
+     * A grant on a second device (15.0's SD5): [points] added to today's line of its own XP log, never
+     * to the profile, which only the phone writes. True when the level shown rose. Never throws: a
+     * log that can't be written loses the grant, logged, as a failed profile save does.
+     */
+    suspend fun addDevicePoints(points: Double): Boolean = mutex.withLock {
+        withContext(Dispatchers.IO) {
+            try {
+                val profile = (readProfile() as? DiskProfile.Loaded)?.state ?: _gamificationState.value
+                val before = DeviceLogs.shown(profile, devicePoints.value).profile.level
+                SecondDeviceWrites.permitted {
+                    val path = DeviceLogs.xp(deviceRole.deviceId() ?: throw IOException("This device has no id yet"))
+                    val days = readOwnXp(path)
+                    val today = LocalDate.now().toString()
+                    days[today] = (days[today] ?: 0.0) + points
+                    fileRepository.saveFileLocally(path, DeviceLogs.json.encodeToString(days))
+                }
+                devicePoints.value = readDevicePoints()
+                pushScheduler.requestPush()
+                runCatching { widgetUpdateManager.scheduleSnapshotUpdate() }
+                DeviceLogs.shown(profile, devicePoints.value).profile.level > before
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "XP not kept in this device's log", e)
+                false
+            }
+        }
+    }
+
+    /** This device's XP log for a read-modify-write: an unreadable one is kept aside, never written over. */
+    private suspend fun readOwnXp(path: String): MutableMap<String, Double> {
+        val content = fileRepository.readFile(path)
+        if (content.isNullOrBlank()) return mutableMapOf()
+        return try {
+            DeviceLogs.json.decodeFromString<Map<String, Double>>(content).toMutableMap()
+        } catch (e: Exception) {
+            fileRepository.moveAsideCorrupt(path) ?: throw IOException("This device's unreadable XP log could not be kept aside", e)
+            mutableMapOf()
+        }
     }
 
     private fun readProfile(): DiskProfile {

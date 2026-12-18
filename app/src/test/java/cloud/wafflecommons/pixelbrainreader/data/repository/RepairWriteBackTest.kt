@@ -1,5 +1,6 @@
 package cloud.wafflecommons.pixelbrainreader.data.repository
 
+import cloud.wafflecommons.pixelbrainreader.data.device.DeviceRole
 import cloud.wafflecommons.pixelbrainreader.data.local.AppDatabase
 import cloud.wafflecommons.pixelbrainreader.data.local.dao.ChoreDao
 import cloud.wafflecommons.pixelbrainreader.data.local.dao.HabitDao
@@ -52,8 +53,9 @@ class RepairWriteBackTest {
     private val pushScheduler: VaultPushScheduler = mockk(relaxed = true)
     private val database: AppDatabase = mockk(relaxed = true)
 
-    private val choreRepository = ChoreRepository(choreDao, homeRoomDao, fileRepository, database, widgets, pushScheduler)
-    private val habitRepository = HabitRepository(fileRepository, habitDao, choreRepository, secretManager, widgets, pushScheduler)
+    private val deviceRole: DeviceRole = mockk(relaxed = true)
+    private val choreRepository = ChoreRepository(choreDao, homeRoomDao, fileRepository, database, widgets, pushScheduler, deviceRole)
+    private val habitRepository = HabitRepository(fileRepository, habitDao, choreRepository, secretManager, widgets, pushScheduler, deviceRole)
 
     private fun habit(id: String) = HabitConfigEntity(id = id, title = id, description = "", frequency = emptyList(), targetValue = 0.0, unit = "")
 

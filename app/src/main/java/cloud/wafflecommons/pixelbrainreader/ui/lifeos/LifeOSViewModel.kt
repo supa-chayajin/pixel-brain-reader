@@ -128,7 +128,7 @@ class LifeOSViewModel @Inject constructor(
     }
 
     fun toggleHabit(habitId: String) {
-        if (VaultWriteGate.refuses()) return // a read-only device changes nothing
+        if (VaultWriteGate.refusesLog()) return // a second device ticks into its own log (15.0's SD5)
         val state = uiState.value
         val stats = state.habitsWithStats.find { it.config.id == habitId } ?: return
         // Automatic (Health-Connect) habits are read-only — their state is reconciled from
@@ -158,7 +158,7 @@ class LifeOSViewModel @Inject constructor(
 
     /** One protected skip a week (E15): the day is neither done nor missed, and the streak carries over. */
     fun skipHabit(habitId: String) {
-        if (VaultWriteGate.refuses()) return // a read-only device changes nothing
+        if (VaultWriteGate.refusesLog()) return // a second device ticks into its own log (15.0's SD5)
         val state = uiState.value
         val stats = state.habitsWithStats.find { it.config.id == habitId } ?: return
         if (!stats.config.autoSource.isNullOrBlank() || stats.isCompletedToday || stats.skipUsedThisWeek) return
@@ -169,7 +169,7 @@ class LifeOSViewModel @Inject constructor(
     }
 
     fun updateHabitValue(habitId: String, newValue: Double) {
-        if (VaultWriteGate.refuses()) return // a read-only device changes nothing
+        if (VaultWriteGate.refusesLog()) return // a second device ticks into its own log (15.0's SD5)
         val state = uiState.value
         val stats = state.habitsWithStats.find { it.config.id == habitId } ?: return
         val habitConfig = stats.config

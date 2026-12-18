@@ -1,5 +1,6 @@
 package cloud.wafflecommons.pixelbrainreader.domain.gamification
 
+import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.gamification.*
 import cloud.wafflecommons.pixelbrainreader.data.model.HabitType
 import cloud.wafflecommons.pixelbrainreader.data.repository.HabitRepository
@@ -59,6 +60,12 @@ class GrantXpUseCase @Inject constructor(
         }
         
         if (xpBase <= 0) return
+
+        // A second device's XP goes into its own log: the profile is the phone's (15.0's SD5).
+        if (VaultWriteGate.secondDevice) {
+            if (gamificationRepository.addDevicePoints(xpBase)) gamificationRepository.notifyLevelUp()
+            return
+        }
 
         // 2. Atomic Update
         var leveledUp = false
@@ -129,6 +136,12 @@ class GrantXpUseCase @Inject constructor(
         sourceId: String
     ) {
         if (xpBase <= 0.0) return
+
+        // A second device's XP goes into its own log: the profile is the phone's (15.0's SD5).
+        if (VaultWriteGate.secondDevice) {
+            if (gamificationRepository.addDevicePoints(xpBase)) gamificationRepository.notifyLevelUp()
+            return
+        }
 
         var leveledUp = false
         gamificationRepository.updateState { state ->
