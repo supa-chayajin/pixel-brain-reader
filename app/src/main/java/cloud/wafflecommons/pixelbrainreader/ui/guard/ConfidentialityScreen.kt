@@ -2,11 +2,18 @@
 
 package cloud.wafflecommons.pixelbrainreader.ui.guard
 
+import android.content.ActivityNotFoundException
+import android.graphics.Bitmap
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -20,12 +27,15 @@ import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.GppMaybe
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -43,16 +53,23 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.guard.FindingKind
 import cloud.wafflecommons.pixelbrainreader.data.guard.GuardFinding
 import cloud.wafflecommons.pixelbrainreader.ui.components.CortexIconButton
@@ -65,6 +82,8 @@ import cloud.wafflecommons.pixelbrainreader.ui.settings.SettingsPage
 import cloud.wafflecommons.pixelbrainreader.ui.settings.SettingsPageScaffold
 import cloud.wafflecommons.pixelbrainreader.ui.settings.SettingsRow
 import cloud.wafflecommons.pixelbrainreader.ui.settings.SettingsRowPadding
+import com.google.zxing.common.BitMatrix
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -84,6 +103,12 @@ fun ConfidentialityScreen(
     val checking by viewModel.checking.collectAsStateWithLifecycle()
     val lastCheck by viewModel.lastCheckMillis.collectAsStateWithLifecycle()
     val settingsWereReset by viewModel.settingsWereReset.collectAsStateWithLifecycle()
+    val phoneListAt by viewModel.phoneListAt.collectAsStateWithLifecycle()
+    val code by viewModel.code.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken -> viewModel.readPhoto(taken) }
+    // This device's word for itself in the page's lines (15.0's SD4).
+    val here = if (VaultWriteGate.secondDevice) "this device" else "this phone"
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { viewModel.messages.collect { snackbarHostState.showSnackbar(it) } }
@@ -98,7 +123,7 @@ fun ConfidentialityScreen(
                 title = "Settings were reset",
                 icon = Icons.Rounded.Warning,
                 tint = MaterialTheme.colorScheme.error,
-                subtitle = "The guard's settings could not be read on this phone and started again empty. Add your protected names again."
+                subtitle = "The guard's settings could not be read on $here and started again empty. Add your protected names again."
             )
         }
 
@@ -120,7 +145,7 @@ fun ConfidentialityScreen(
                 SettingsRow(
                     title = "Protected names",
                     description = "Clients, employers, people: names that must never reach your git remote. Matched as whole " +
-                        "words, ignoring case and accents, in note text and file names. Stored only on this phone, encrypted.",
+                        "words, ignoring case and accents, in note text and file names. Stored only on $here, encrypted.",
                     icon = Icons.Rounded.Badge,
                     trailing = {
                         CortexIconButton(onClick = { addingTerm = true }) {
@@ -168,7 +193,39 @@ fun ConfidentialityScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+
+        // 15.0's SD4: the phone shows its list as a code, a second device photographs it.
+        if (VaultWriteGate.secondDevice) {
+            SectionCard(
+                title = "Your phone's list",
+                icon = Icons.Rounded.QrCodeScanner,
+                subtitle = phoneListLine(phoneListAt)
+            ) {
+                FilledTonalButton(
+                    onClick = {
+                        scope.launch {
+                            try {
+                                takePhoto.launch(viewModel.photoTarget())
+                            } catch (_: ActivityNotFoundException) {
+                                viewModel.noCamera()
+                            }
+                        }
+                    },
+                    shapes = ButtonDefaults.shapes()
+                ) { Text(if (phoneListAt == null) "Photograph your phone's code" else "Read it again") }
+            }
+        } else if (!VaultWriteGate.readOnly) {
+            SectionCard(
+                title = "A second device",
+                icon = Icons.Rounded.QrCode2,
+                subtitle = "A second device holds its commits to this list: show it this code once, and again after you change the list here."
+            ) {
+                FilledTonalButton(onClick = viewModel::showCode, shapes = ButtonDefaults.shapes()) { Text("Show the code") }
+            }
+        }
     }
+
+    code?.let { shown -> GuardCodeDialog(shown, onDismiss = viewModel::hideCode) }
 
     if (addingTerm) {
         TextPromptDialog(
@@ -364,5 +421,55 @@ private fun MoveToPrivateDialog(path: String, onConfirm: (String, CharArray) -> 
 }
 
 private val CLOCK = DateTimeFormatter.ofPattern("HH:mm")
+
+/** What the second device's row says of its phone's list. */
+internal fun phoneListLine(readAt: Long?): String =
+    if (readAt == null) {
+        "Not read yet: this device's changes wait, held, until it is. On your phone: Settings › Confidentiality guard › Show the code."
+    } else {
+        "Read on ${Instant.ofEpochMilli(readAt).atZone(ZoneId.systemDefault()).format(READ_DATE)}. Read it again after you change the list on your phone."
+    }
+
+private val READ_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", java.util.Locale.ENGLISH)
+
+@Composable
+private fun GuardCodeDialog(shown: GuardCodeShown, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.fillMaxWidth(0.92f),
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        confirmButton = { TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) { Text("Done") } },
+        icon = { Icon(Icons.Rounded.QrCode2, contentDescription = null) },
+        title = { Text("Your list, as a code") },
+        text = {
+            when (shown) {
+                is GuardCodeShown.Ready -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    val image = remember(shown.matrix) { shown.matrix.toImageBitmap() }
+                    // A code reads only dark on light: white and black whatever the theme.
+                    Image(
+                        bitmap = image,
+                        contentDescription = "Your confidentiality list as a QR code",
+                        filterQuality = FilterQuality.None,
+                        modifier = Modifier.fillMaxWidth().aspectRatio(1f).background(Color.White)
+                    )
+                    Text(
+                        "On your second device: Settings › Confidentiality guard › Photograph your phone's code. " +
+                            if (shown.names == 1) "It carries 1 protected name and your allowed findings." else "It carries ${shown.names} protected names and your allowed findings.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+                GuardCodeShown.TooLong -> Text(
+                    "Your list is too long for one code. Remove the names you no longer need, or clear the allowed findings, then show it again."
+                )
+            }
+        }
+    )
+}
+
+/** One pixel a module: FilterQuality.None scales it up with sharp edges. */
+private fun BitMatrix.toImageBitmap(): ImageBitmap {
+    val pixels = IntArray(width * height) { i -> if (get(i % width, i / width)) android.graphics.Color.BLACK else android.graphics.Color.WHITE }
+    return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888).asImageBitmap()
+}
 
 private fun Long.clockTime(): String = Instant.ofEpochMilli(this).atZone(ZoneId.systemDefault()).format(CLOCK)

@@ -1,10 +1,17 @@
 package cloud.wafflecommons.pixelbrainreader.ui.guard
 
+import android.content.Context
+import android.net.Uri
+import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.guard.AllowEntry
 import cloud.wafflecommons.pixelbrainreader.data.guard.ConfidentialityGuard
+import cloud.wafflecommons.pixelbrainreader.data.guard.GuardCodePhoto
 import cloud.wafflecommons.pixelbrainreader.data.guard.GuardFinding
+import cloud.wafflecommons.pixelbrainreader.data.guard.GuardListCode
+import cloud.wafflecommons.pixelbrainreader.data.guard.GuardListQr
 import cloud.wafflecommons.pixelbrainreader.data.guard.GuardSettings
 import cloud.wafflecommons.pixelbrainreader.data.guard.TextFold
 import cloud.wafflecommons.pixelbrainreader.data.remote.JGitProvider
@@ -12,9 +19,12 @@ import cloud.wafflecommons.pixelbrainreader.data.repository.FileRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.PrivateNoteRepository
 import cloud.wafflecommons.pixelbrainreader.data.sync.GitSyncCoordinator
 import cloud.wafflecommons.pixelbrainreader.data.sync.VaultPushScheduler
+import com.google.zxing.common.BitMatrix
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,8 +37,15 @@ import kotlinx.coroutines.withContext
 import java.util.Arrays
 import javax.inject.Inject
 
+/** The phone's list shown as a code (15.0's SD4): its modules, or the list being too long for one code. */
+sealed interface GuardCodeShown {
+    data class Ready(val matrix: BitMatrix, val names: Int) : GuardCodeShown
+    data object TooLong : GuardCodeShown
+}
+
 @HiltViewModel
 class ConfidentialityViewModel @Inject constructor(
+    @param:ApplicationContext private val context: Context,
     private val guard: ConfidentialityGuard,
     private val jGitProvider: JGitProvider,
     private val gitSyncCoordinator: GitSyncCoordinator,
@@ -53,6 +70,16 @@ class ConfidentialityViewModel @Inject constructor(
     /** A hold was seen since the last clean check: when it clears, the changes must be pushed. */
     private var hadHold = false
 
+    private val _phoneListAt = MutableStateFlow<Long?>(null)
+
+    /** When a second device last read its phone's list (15.0's SD4); null before the first read and on the phone. */
+    val phoneListAt: StateFlow<Long?> = _phoneListAt.asStateFlow()
+
+    private val _code = MutableStateFlow<GuardCodeShown?>(null)
+
+    /** The phone's list shown as a code, null while it isn't (15.0's SD4). */
+    val code: StateFlow<GuardCodeShown?> = _code.asStateFlow()
+
     init {
         viewModelScope.launch {
             guard.held.collect { if (it.isNotEmpty()) hadHold = true }
@@ -60,7 +87,75 @@ class ConfidentialityViewModel @Inject constructor(
         viewModelScope.launch {
             withContext(Dispatchers.IO) { guard.current() }
             _settingsWereReset.value = guard.settingsWereReset
+            if (VaultWriteGate.secondDevice) {
+                _phoneListAt.value = withContext(Dispatchers.IO) {
+                    GuardCodePhoto.discard(context.cacheDir) // a photo left by a read that never ended
+                    guard.phoneListAt()
+                }
+            }
             check()
+        }
+    }
+
+    /** The phone shows its list as a code a second device photographs (15.0's SD4). */
+    fun showCode() {
+        viewModelScope.launch {
+            _code.value = withContext(Dispatchers.Default) {
+                val settings = guard.current()
+                val text = GuardListCode.encode(settings)
+                val matrix = if (GuardListCode.fits(text)) GuardListQr.matrix(text) else null
+                matrix?.let { GuardCodeShown.Ready(it, settings.terms.size) } ?: GuardCodeShown.TooLong
+            }
+        }
+    }
+
+    fun hideCode() {
+        _code.value = null
+    }
+
+    /**
+     * Where the camera app writes its photo of the phone's code: this app's own cache, served by its
+     * FileProvider to the camera alone, never the gallery (15.0's SD4).
+     */
+    suspend fun photoTarget(): Uri = withContext(Dispatchers.IO) {
+        FileProvider.getUriForFile(context, "${context.packageName}$SCAN_AUTHORITY", GuardCodePhoto.prepare(context.cacheDir))
+    }
+
+    /** No camera app answered. */
+    fun noCamera() {
+        viewModelScope.launch { _messages.send("No camera app on this device.") }
+    }
+
+    /**
+     * Reads the photo the camera app took (when [taken]): the code's list joins this device's, and
+     * whatever its commits held goes with the next push. The photo is deleted whatever happens.
+     */
+    fun readPhoto(taken: Boolean) {
+        viewModelScope.launch {
+            try {
+                if (!taken) return@launch
+                val text = withContext(Dispatchers.IO) { GuardCodePhoto.read(GuardCodePhoto.file(context.cacheDir)) }
+                val list = text?.let(GuardListCode::decode)
+                when {
+                    text == null -> _messages.send("No code found in the photo. Try again, the code filling most of the frame.")
+                    list == null -> _messages.send("This code isn't a confidentiality list.")
+                    else -> {
+                        val at = System.currentTimeMillis()
+                        withContext(Dispatchers.IO) { guard.importPhoneList(list, at) }
+                        _phoneListAt.value = at
+                        pushScheduler.requestPush()
+                        _messages.send(
+                            when (val names = list.terms.size) {
+                                1 -> "Your phone's list is read: 1 protected name. Your changes will sync."
+                                else -> "Your phone's list is read: $names protected names. Your changes will sync."
+                            }
+                        )
+                        check()
+                    }
+                }
+            } finally {
+                withContext(NonCancellable + Dispatchers.IO) { GuardCodePhoto.discard(context.cacheDir) }
+            }
         }
     }
 
@@ -171,6 +266,9 @@ class ConfidentialityViewModel @Inject constructor(
     }
 
     companion object {
+        /** The FileProvider that serves the code's photo to the camera app (the manifest's `guardscan`). */
+        private const val SCAN_AUTHORITY = ".guardscan"
+
         /** The folder holding [path], or null for a file at the vault root. */
         fun folderOf(path: String): String? = path.substringBeforeLast('/', "").ifEmpty { null }
     }

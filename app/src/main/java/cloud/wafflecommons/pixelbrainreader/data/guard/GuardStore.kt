@@ -54,7 +54,18 @@ class GuardStore @Inject constructor(
     }
 
     /** True once this device holds the phone's list, read from its code (15.0's SD4): a second device commits only then. */
-    fun hasPhoneList(): Boolean = prefs.getLong(KEY_PHONE_LIST_AT, 0L) > 0L
+    fun hasPhoneList(): Boolean = phoneListAt() != null
+
+    /** When this device last read its phone's list, null before the first read (15.0's SD4). */
+    fun phoneListAt(): Long? = prefs.getLong(KEY_PHONE_LIST_AT, 0L).takeIf { it > 0L }
+
+    /** The settings with the phone's list added, and the moment it was read, in one write. */
+    fun savePhoneList(settings: GuardSettings, atMillis: Long) {
+        prefs.edit(commit = true) {
+            putString(KEY_SETTINGS, json.encodeToString(GuardSettings.serializer(), settings))
+            putLong(KEY_PHONE_LIST_AT, atMillis)
+        }
+    }
 
     private fun create(): SharedPreferences = EncryptedSharedPreferences.create(
         context,

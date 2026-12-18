@@ -55,7 +55,8 @@ class VaultWriteGuardTest {
         "data/ai/VectorSearchEngine.kt" to "the model files copied out of the APK assets",
         "data/repository/VaultExportRepository.kt" to "the export the user picks (it only reads the vault)",
         "data/local/security/SecretManager.kt" to "the legacy plain preferences file it migrates",
-        "data/privacy/PrivacyLedger.kt" to "filesDir/privacy_ledger, the phone's own record of its traffic (13.0, X3)"
+        "data/privacy/PrivacyLedger.kt" to "filesDir/privacy_ledger, the phone's own record of its traffic (13.0, X3)",
+        "data/guard/GuardCodePhoto.kt" to "cacheDir/guard_scan, the photo of the phone's confidentiality code (15.0's SD4)"
     )
 
     @Test

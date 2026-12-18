@@ -65,6 +65,23 @@ class ConfidentialityGuard @Inject constructor(
     /** A second device judges nothing before it holds the phone's list (15.0's SD3). Keystore-backed: off the main thread. */
     override fun ready(): Boolean = !VaultWriteGate.secondDevice || store.hasPhoneList()
 
+    /** When this device last read its phone's list (15.0's SD4); null before the first read. Keystore-backed. */
+    fun phoneListAt(): Long? = store.phoneListAt()
+
+    /**
+     * A second device reads its phone's [list] (15.0's SD4): the phone's names and exceptions join this
+     * device's own, kept with the moment; findings the new exceptions clear stop holding.
+     */
+    fun importPhoneList(list: GuardListCode.PhoneList, atMillis: Long) {
+        val next = synchronized(lock) {
+            val merged = GuardListCode.merge(current(), list)
+            store.savePhoneList(merged, atMillis)
+            _settings.value = merged
+            merged
+        }
+        publish(ConfidentialityScanner.stillHeld(_held.value, next), checked = false)
+    }
+
     /** Applies [transform] to the stored settings; findings it clears stop holding right away. */
     fun update(transform: (GuardSettings) -> GuardSettings) {
         val next = synchronized(lock) {

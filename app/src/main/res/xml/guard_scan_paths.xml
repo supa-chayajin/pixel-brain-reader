@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 15.0's SD4: the FileProvider serves only the one photo of the phone's code, in this app's cache. -->
+<paths>
+    <cache-path name="guard_scan" path="guard_scan/" />
+</paths>

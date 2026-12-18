@@ -133,6 +133,19 @@
                 tools:node="remove" />
         </provider>
 
+        <!-- A second device's photo of its phone's confidentiality code (15.0's SD4): the camera app
+             writes it into this app's cache through this provider, granted for that one photo; never
+             the gallery. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.guardscan"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/guard_scan_paths" />
+        </provider>
+
         <!-- Evening check-in: answers the notification's mood taps and replies. Only our own
              explicit PendingIntents reach it. -->
         <receiver
