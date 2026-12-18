@@ -57,6 +57,7 @@ class PixelBrainApplication : Application(), Configuration.Provider {
     @Inject lateinit var privateVaultRekey: dagger.Lazy<cloud.wafflecommons.pixelbrainreader.data.privatevault.PrivateVaultRekey>
     @Inject lateinit var watchStatePublisher: dagger.Lazy<cloud.wafflecommons.pixelbrainreader.data.wear.WatchStatePublisher>
     @Inject lateinit var secondDevicePolicy: dagger.Lazy<cloud.wafflecommons.pixelbrainreader.data.device.SecondDevicePolicy>
+    @Inject lateinit var pulledMoveFollower: dagger.Lazy<cloud.wafflecommons.pixelbrainreader.data.repository.PulledMoveFollower>
 
     /** Application-scoped coroutine scope — survives Activity recreation. */
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + cloud.wafflecommons.pixelbrainreader.di.AppScopeErrors.handler)
@@ -96,6 +97,8 @@ class PixelBrainApplication : Application(), Configuration.Provider {
         appScope.launch { safely("Private vault binding") { vaultPasswordBinding.get().migrateLegacy() } }
         // 12.18 (V1): a change of password a crash interrupted is finished (or dropped) before anything commits.
         if (!VaultWriteGate.readOnly) appScope.launch { safely("Private vault password change") { privateVaultRekey.get().resumeAtStart() } }
+        // 15.0 (SD7): moves a pull brought that a stop left before they were followed.
+        appScope.launch(Dispatchers.IO) { safely("Pulled moves") { pulledMoveFollower.get().resume() } }
         // Today's health numbers + health-driven habits, refreshed each time the app is opened.
         appScope.launch { safely("Foreground refresher") { foregroundRefresher.get().start() } }
         if (!VaultWriteGate.readOnly) scheduleDailyBurnWork()

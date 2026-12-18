@@ -77,6 +77,10 @@ The int8 encoder waits, without a date.
   photographed with the camera app, the photo deleted once read); until then they wait. Its
   notifications are the vault pings' and the guard's, its widgets only show, and the AI stays off,
   as on a read-only device. A role still changes only by logging out and in, with a fresh copy.
+- **Moves made elsewhere follow on the phone** (15.0's SD7): a note or a folder moved by the second
+  device or a desktop, once pulled, has its links rewritten in the phone's notes and today's board,
+  and what the phone's files name follows it (the echoes, the games, the Projects tab, the modes, the
+  boards and the rest), as after a move made on the phone. A stop mid-way finishes at the next start.
 
 ### Changed
 

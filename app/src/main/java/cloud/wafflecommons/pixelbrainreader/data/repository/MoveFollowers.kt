@@ -30,7 +30,7 @@ import javax.inject.Singleton
  * when something it holds moved; an unreadable file is left as it is. A part that fails is logged and
  * the others go on: the move itself is done. [NoteMoves] calls it once the git lock is released, and
  * these writers request their own push. On a second device (15.0's SD6) only the parts kept on the
- * device follow: the vault's are the phone's, which follows the move when it pulls it (SD7).
+ * device follow: the vault's are the phone's, which follows the move when it pulls it ([PulledMoveFollower], SD7).
  */
 @Singleton
 class MoveFollowers @Inject constructor(

@@ -49,6 +49,7 @@ class VaultWriteGuardTest {
     private val outsideTheVault = mapOf(
         "data/remote/GitFileAges.kt" to "filesDir/git_file_ages.json",
         "data/sync/SyncDigest.kt" to "filesDir/sync_digest.json",
+        "data/repository/PulledMoveFollower.kt" to "filesDir/pulled_moves.json, a pull kept until its moves are followed (15.0's SD7)",
         "widget/manager/WidgetSnapshotManager.kt" to "filesDir/widget_snapshot.json",
         "data/device/LocalCopyReset.kt" to "the caches above, at a login's fresh clone",
         "data/usecase/SyncHealthDataUseCase.kt" to "the legacy filesDir/10_Journal folder (vault writes go through FileRepository)",

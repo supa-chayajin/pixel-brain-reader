@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import cloud.wafflecommons.pixelbrainreader.data.remote.ChangedPath
 import cloud.wafflecommons.pixelbrainreader.data.remote.JGitProvider
+import cloud.wafflecommons.pixelbrainreader.data.repository.PulledMoveFollower
 import cloud.wafflecommons.pixelbrainreader.data.work.DeskHandoffFormat
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -120,7 +121,8 @@ internal suspend fun readProjectNews(
 class SyncDigestRepository @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val jGitProvider: JGitProvider,
-    private val vaultPings: dagger.Lazy<VaultPingCheck>
+    private val vaultPings: dagger.Lazy<VaultPingCheck>,
+    private val pulledMoves: dagger.Lazy<PulledMoveFollower>
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val file: File get() = File(context.filesDir, FILE)
@@ -139,8 +141,9 @@ class SyncDigestRepository @Inject constructor(
 
     /**
      * Records what a pull changed between [beforeHead] and the HEAD after it. Never fails a sync:
-     * a digest is a convenience. An empty pull keeps the previous digest. Then the vault pings (15.0's
-     * VP) look at what still waits: what they announced is here now, and their notice goes.
+     * a digest is a convenience. An empty pull keeps the previous digest. A pull that moved files has
+     * the moves followed (15.0's SD7). Then the vault pings (15.0's VP) look at what still waits: what
+     * they announced is here now, and their notice goes.
      */
     suspend fun recordPull(beforeHead: String?) {
         recordDigest(beforeHead)
@@ -166,6 +169,8 @@ class SyncDigestRepository @Inject constructor(
             val after = jGitProvider.headId() ?: return
             if (after == beforeHead) return
             val changes = jGitProvider.changesBetween(beforeHead, after)
+            // Any file's move, attachments included: the phone follows them after the lock (15.0's SD7).
+            if (PulledMoves.files(changes).isNotEmpty()) pulledMoves.get().pulled(beforeHead, after)
             val digest = SyncDigest.of(changes, System.currentTimeMillis())
             if (digest.total == 0) return
             save(digest.copy(forYou = forYou(changes, beforeHead, after), beforeHead = beforeHead, afterHead = after))

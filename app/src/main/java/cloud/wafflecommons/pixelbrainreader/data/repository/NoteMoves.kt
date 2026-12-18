@@ -76,7 +76,7 @@ sealed interface MoveOutcome {
  * it reaches writers of the games, the modes and the widgets, and the git lock isn't reentrant.
  * A second device (15.0's SD6) moves inside its permit, only where it may write; the notes the phone
  * keeps hold their old links, and today's board and the phone's files follow when the phone pulls the
- * move (SD7).
+ * move ([PulledMoveFollower], SD7).
  */
 @Singleton
 class NoteMoves @Inject constructor(
