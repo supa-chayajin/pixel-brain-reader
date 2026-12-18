@@ -9,6 +9,9 @@ import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
 import cloud.wafflecommons.pixelbrainreader.data.notifications.NotificationModes
 import cloud.wafflecommons.pixelbrainreader.data.notifications.ReminderScheduler
 import cloud.wafflecommons.pixelbrainreader.data.repository.UserPreferencesRepository
+import cloud.wafflecommons.pixelbrainreader.data.sync.VaultPingScheduler
+import cloud.wafflecommons.pixelbrainreader.data.sync.VaultPingStore
+import cloud.wafflecommons.pixelbrainreader.data.sync.VaultPings
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -16,6 +19,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.time.ZoneId
 import javax.inject.Inject
 
 @HiltViewModel
@@ -23,6 +27,8 @@ class RemindersViewModel @Inject constructor(
     private val userPrefs: UserPreferencesRepository,
     private val reminderScheduler: ReminderScheduler,
     private val meetingReminderScheduler: MeetingReminderScheduler,
+    private val vaultPingScheduler: VaultPingScheduler,
+    vaultPingStore: VaultPingStore,
     modesRepository: ModesRepository
 ) : ViewModel() {
 
@@ -79,6 +85,23 @@ class RemindersViewModel @Inject constructor(
     /** Nothing to schedule: the nightly burn writes the notes and posts when this is on. */
     fun setReviewNotificationsEnabled(enabled: Boolean) {
         viewModelScope.launch { userPrefs.setReviewNotifications(enabled) }
+    }
+
+    /** The vault pings (15.0's VP): on until switched off, on every device. */
+    val vaultPingsEnabled: StateFlow<Boolean> =
+        userPrefs.vaultPings.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+
+    /** When the last look was and how long the pings took, for the push question (the owner's 2026-11-27 answer). */
+    val vaultPingsStatus: StateFlow<String> =
+        vaultPingStore.state
+            .map { VaultPings.statusLine(it, System.currentTimeMillis(), ZoneId.systemDefault()) }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
+
+    fun setVaultPingsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            userPrefs.setVaultPings(enabled)
+            vaultPingScheduler.update()
+        }
     }
 
     val vaultEnabled: StateFlow<Boolean> =

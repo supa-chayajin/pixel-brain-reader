@@ -89,11 +89,36 @@ data class SyncChange(
     val beforePath: String? = null
 )
 
+/**
+ * What the digest's "for you" lists between two commits (C4), read from git alone; 15.0's vault pings
+ * read it the same way between what was pulled and what GitHub holds. [hasOwnHandoff] tells whether a
+ * candidate sub-project folder holds its own hand-off file.
+ */
+internal suspend fun readProjectNews(
+    jGitProvider: JGitProvider,
+    changes: List<ChangedPath>,
+    fromId: String,
+    toId: String,
+    hasOwnHandoff: suspend (String) -> Boolean
+): List<ProjectNews> {
+    val subRoots = changes.mapNotNull { WhatsNew.subProjectCandidate(it.path) }.distinct().filter { hasOwnHandoff(it) }.toSet()
+    val wanted = changes.filter { it.change != "delete" && WhatsNew.needsContent(it.path, subRoots) }.map { it.path }
+    // A moved file's earlier text is at its earlier path.
+    val earlierPath = changes.mapNotNull { change -> change.oldPath?.let { change.path to it } }.toMap()
+    return WhatsNew.of(
+        changes,
+        before = wanted.associateWith { jGitProvider.getFileContentAtCommit(earlierPath[it] ?: it, fromId) },
+        after = wanted.associateWith { jGitProvider.getFileContentAtCommit(it, toId) },
+        subRoots = subRoots
+    )
+}
+
 /** Keeps the last pull's digest (in `filesDir`, it is about this device's syncs) until dismissed. */
 @Singleton
 class SyncDigestRepository @Inject constructor(
     @param:ApplicationContext private val context: Context,
-    private val jGitProvider: JGitProvider
+    private val jGitProvider: JGitProvider,
+    private val vaultPings: dagger.Lazy<VaultPingCheck>
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val file: File get() = File(context.filesDir, FILE)
@@ -112,9 +137,21 @@ class SyncDigestRepository @Inject constructor(
 
     /**
      * Records what a pull changed between [beforeHead] and the HEAD after it. Never fails a sync:
-     * a digest is a convenience. An empty pull keeps the previous digest.
+     * a digest is a convenience. An empty pull keeps the previous digest. Then the vault pings (15.0's
+     * VP) look at what still waits: what they announced is here now, and their notice goes.
      */
     suspend fun recordPull(beforeHead: String?) {
+        recordDigest(beforeHead)
+        try {
+            vaultPings.get().afterPull()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Vault pings after the pull skipped: ${e.javaClass.simpleName}")
+        }
+    }
+
+    private suspend fun recordDigest(beforeHead: String?) {
         if (beforeHead == null) return
         try {
             val after = jGitProvider.headId() ?: return
@@ -134,19 +171,9 @@ class SyncDigestRepository @Inject constructor(
     private suspend fun forYou(changes: List<ChangedPath>, beforeHead: String, afterHead: String): List<ProjectNews> = try {
         // Sub-projects are the folders with their own Handoff.md, as the pull left them on disk.
         val vault = File(context.filesDir, "vault")
-        val subRoots = withContext(Dispatchers.IO) {
-            changes.mapNotNull { WhatsNew.subProjectCandidate(it.path) }.distinct()
-                .filter { File(vault, "$it/${DeskHandoffFormat.FILE_NAME}").isFile }.toSet()
+        readProjectNews(jGitProvider, changes, beforeHead, afterHead) { root ->
+            withContext(Dispatchers.IO) { File(vault, "$root/${DeskHandoffFormat.FILE_NAME}").isFile }
         }
-        val wanted = changes.filter { it.change != "delete" && WhatsNew.needsContent(it.path, subRoots) }.map { it.path }
-        // A moved file's earlier text is at its earlier path.
-        val earlierPath = changes.mapNotNull { change -> change.oldPath?.let { change.path to it } }.toMap()
-        WhatsNew.of(
-            changes,
-            before = wanted.associateWith { jGitProvider.getFileContentAtCommit(earlierPath[it] ?: it, beforeHead) },
-            after = wanted.associateWith { jGitProvider.getFileContentAtCommit(it, afterHead) },
-            subRoots = subRoots
-        )
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {

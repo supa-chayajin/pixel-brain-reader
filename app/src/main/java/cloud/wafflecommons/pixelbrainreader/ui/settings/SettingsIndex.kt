@@ -8,6 +8,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Diversity3
 import androidx.compose.material.icons.rounded.DoNotDisturbOn
 import androidx.compose.material.icons.rounded.Download
@@ -200,7 +201,8 @@ object SettingsIndex {
         on(SettingsPage.REMINDERS, "reminders.reviews", "Monthly reports", "A quiet notification when last month's reports are written", Icons.Rounded.EditCalendar, SettingsAnchors.REVIEWS),
         on(SettingsPage.REMINDERS, "reminders.chores", "Chores & habits reminder", "At each window, the chores due and the habits left", Icons.Rounded.CleaningServices, SettingsAnchors.CHORES),
         on(SettingsPage.REMINDERS, "reminders.focus_done", "Focus done", "The notification at a focus session's end, and the modes it shows in", Icons.Rounded.Timer, SettingsAnchors.FOCUS_DONE),
-        on(SettingsPage.REMINDERS, "reminders.still_playing", "Still playing?", "The question three hours into a game session, and the modes it shows in", Icons.Rounded.SportsEsports, SettingsAnchors.STILL_PLAYING)
+        on(SettingsPage.REMINDERS, "reminders.still_playing", "Still playing?", "The question three hours into a game session, and the modes it shows in", Icons.Rounded.SportsEsports, SettingsAnchors.STILL_PLAYING),
+        on(SettingsPage.REMINDERS, "reminders.vault_pings", "Vault pings", "What the desktop left you on GitHub, before you sync", Icons.Rounded.CloudDownload, SettingsAnchors.VAULT_PINGS)
     )
 
     /** Settings › Daily screen (13.7, OH): the modes each block and Focus show in. */

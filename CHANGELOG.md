@@ -48,6 +48,16 @@ The int8 encoder waits, without a date.
   their limits, the mission log's and the meetings' folders (their default ones too, written into
   their settings when a move takes them), the Inbox's snoozes, a workshop under way and Chat's scope. A
   file is written only when it named the old path; an unreadable one is left as it is.
+- **Vault pings** (15.0's VP; the owner's answers of 2026-11-27 and 2026-12-18): every 15 minutes the
+  app asks GitHub whether the vault moved, and fetches only when it did and no sync is running. It
+  never pulls, rebases or touches the vault's files, Room or today's board: it only reads, from git,
+  what the desktop left you, in the sync digest's words (a new `@moi` line, a Claude report, a
+  hand-off picked up, each with its project). One quiet notification lists everything still waiting,
+  updated in place and in every mode; under screen-share safe a work project's lines are only counted.
+  Its tap opens Daily and syncs, and any pull clears it. On by default, in Settings › Reminders, whose
+  line says when the last look was and how long the pings took after the desktop's commit. The
+  read-only device looks too: a fetch never changes its copy (settled decisions 6 and 18, amended on
+  2026-12-18). The privacy ledger lists these looks as "Vault pings".
 
 ### Changed
 

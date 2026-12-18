@@ -11,6 +11,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Diversity3
 import androidx.compose.material.icons.rounded.EditCalendar
 import androidx.compose.material.icons.rounded.Groups
@@ -66,6 +67,8 @@ fun RemindersScreen(
     val meetingPrepEnabled by viewModel.meetingPrepEnabled.collectAsStateWithLifecycle()
     val oneOnOneEnabled by viewModel.oneOnOneEnabled.collectAsStateWithLifecycle()
     val reviewNotificationsEnabled by viewModel.reviewNotificationsEnabled.collectAsStateWithLifecycle()
+    val vaultPingsEnabled by viewModel.vaultPingsEnabled.collectAsStateWithLifecycle()
+    val vaultPingsStatus by viewModel.vaultPingsStatus.collectAsStateWithLifecycle()
     val workLabel by viewModel.workLabel.collectAsStateWithLifecycle()
     val appearance by viewModel.appearance.collectAsStateWithLifecycle()
     val shownIn by viewModel.shownIn.collectAsStateWithLifecycle()
@@ -85,7 +88,7 @@ fun RemindersScreen(
 
     SettingsPageScaffold(page = SettingsPage.REMINDERS, onBack = onBack) {
         if (VaultWriteGate.readOnly) {
-            SettingsGroup { row { SettingsNote("Reminders don't run on a read-only device.") } }
+            SettingsGroup { row { SettingsNote("Reminders don't run on a read-only device; vault pings do.") } }
         }
 
         // --- Evening check-in ---
@@ -252,6 +255,23 @@ fun RemindersScreen(
                 )
             }
             row { showsInRow(NotificationModes.STILL_PLAYING) }
+        }
+
+        // --- Vault pings (15.0, VP): every mode, every device, the read-only one too ---
+        SettingsGroup {
+            row {
+                SettingsSwitchRow(
+                    title = "Vault pings",
+                    checked = vaultPingsEnabled,
+                    onCheckedChange = viewModel::setVaultPingsEnabled,
+                    description = "Every 15 minutes, a look at GitHub for what the desktop left you: new lines for you, " +
+                        "reports and hand-offs picked up. One quiet notification lists them, and its tap syncs. " +
+                        "Nothing is pulled until you sync.",
+                    icon = Icons.Rounded.CloudDownload,
+                    anchor = SettingsAnchors.VAULT_PINGS
+                )
+            }
+            if (vaultPingsEnabled && vaultPingsStatus.isNotEmpty()) row { SettingsNote(vaultPingsStatus) }
         }
     }
 

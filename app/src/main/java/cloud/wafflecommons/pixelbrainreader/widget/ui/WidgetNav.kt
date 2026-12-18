@@ -51,6 +51,8 @@ object WidgetNav {
     const val SCREEN_MONTHLY_REPORT = "monthly_report"
     /** The security watch's notification (13.6, WM1): the week's note, found by the app, no parameter. */
     const val SCREEN_SECURITY_WATCH = "security_watch"
+    /** The vault pings' notice (15.0's VP): Daily, then a sync ([syncsOnOpen]), no parameter. */
+    const val SCREEN_VAULT_PING = "vault_ping"
 
     /** A meeting's prep (12.12): the only key that takes a parameter, [QUERY_ENTRY], a timeline entry's UUID. */
     const val SCREEN_MEETING_PREP = "meeting_prep"
@@ -98,8 +100,12 @@ object WidgetNav {
         SCREEN_HANDOFF -> "handoff"
         SCREEN_MONTHLY_REPORT -> "review_note/monthly"
         SCREEN_SECURITY_WATCH -> "review_note/security"
+        SCREEN_VAULT_PING -> "daily_note"
         else -> null
     }
+
+    /** True when opening [screen] also asks a sync: the vault pings' notice (the owner's answer of 2026-12-18). */
+    fun syncsOnOpen(screen: String?): Boolean = screen == SCREEN_VAULT_PING
 
     /**
      * An EXPLICIT (component-targeted, therefore non-browsable) intent that opens [screen] in the

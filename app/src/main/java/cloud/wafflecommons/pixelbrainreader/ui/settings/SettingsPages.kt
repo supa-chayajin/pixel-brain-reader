@@ -183,6 +183,9 @@ object SettingsAnchors {
     /** The Reminders page's Focus done and "Still playing?" (13.6, WM3). */
     const val FOCUS_DONE = "focus_done"
     const val STILL_PLAYING = "still_playing"
+
+    /** The Reminders page's vault pings (15.0, VP). */
+    const val VAULT_PINGS = "vault_pings"
     const val FACES = "faces"
 
     /** The Moods page's score words (13.5, MD14). */

@@ -122,6 +122,17 @@ class LedgerDaysTest {
     }
 
     @Test
+    fun `the vault pings purpose reads back from its key (15_0, VP)`() {
+        assertEquals(NetPurpose.VAULT_PINGS, NetPurpose.of("vault_pings"))
+        assertEquals("vault_pings", NetPurpose.VAULT_PINGS.key)
+        assertEquals("Vault pings", NetPurpose.VAULT_PINGS.label)
+        // Right after the security watch and before Other, which stays last; the keys stay unique.
+        assertEquals(NetPurpose.SECURITY_WATCH.ordinal + 1, NetPurpose.VAULT_PINGS.ordinal)
+        assertEquals(NetPurpose.OTHER, NetPurpose.entries.last())
+        assertEquals(NetPurpose.entries.size, NetPurpose.entries.map { it.key }.toSet().size)
+    }
+
+    @Test
     fun `the feed pictures purpose reads back from its key`() {
         assertEquals(NetPurpose.FEED_PICTURES, NetPurpose.of("feed_pictures"))
         assertEquals("feed_pictures", NetPurpose.FEED_PICTURES.key)

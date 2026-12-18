@@ -24,6 +24,8 @@ enum class NetPurpose(val key: String, val label: String) {
     FEED_PICTURES("feed_pictures", "Feed pictures"),
     /** 13.6 (WM1): the security watch's weekly osv.dev queries, one per package of the watchlist. */
     SECURITY_WATCH("security_watch", "Security watch"),
+    /** 15.0 (VP): the vault pings' look at GitHub every 15 minutes (ls-remote, a fetch only when it moved). */
+    VAULT_PINGS("vault_pings", "Vault pings"),
     OTHER("other", "Other");
 
     companion object {

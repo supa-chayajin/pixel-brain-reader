@@ -20,6 +20,8 @@ import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEmojiSet
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEnergy
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodFeelings
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodScoreWords
+import cloud.wafflecommons.pixelbrainreader.data.sync.PingNotice
+import cloud.wafflecommons.pixelbrainreader.data.sync.VaultPings
 import cloud.wafflecommons.pixelbrainreader.data.wear.PhoneCopy
 import cloud.wafflecommons.pixelbrainreader.ui.privatevault.PrivateJournalActivity
 import cloud.wafflecommons.pixelbrainreader.widget.ui.WidgetNav
@@ -41,6 +43,8 @@ object NotificationHelper {
     const val CHANNEL_CHECKIN_NEXT = "evening_checkin_next"
     const val CHANNEL_REVIEWS = "reviews"
     const val CHANNEL_ONE_ON_ONE = "one_on_one"
+    /** 15.0 (VP): what the desktop left on GitHub, before a sync. Quiet. */
+    const val CHANNEL_VAULT_PINGS = "vault_pings"
 
     // Groups both reminder channels under one "Reminders" category in system settings.
     private const val GROUP_REMINDERS = "reminders"
@@ -52,6 +56,7 @@ object NotificationHelper {
     private const val NOTIF_CHECKIN = 2005
     private const val NOTIF_MONTHLY_REPORTS = 2007
     private const val NOTIF_SECURITY_WATCH = 2008
+    private const val NOTIF_VAULT_PINGS = 2009
     /** One per meeting: this base plus a hash of the entry, so two meetings never replace each other. */
     private const val NOTIF_MEETING_BASE = 2100
     private const val NOTIF_ONE_ON_ONE_BASE = 4200
@@ -144,6 +149,16 @@ object NotificationHelper {
                 group = GROUP_REMINDERS
             }
         )
+        nm.createNotificationChannel(
+            NotificationChannel(
+                CHANNEL_VAULT_PINGS,
+                "Vault pings",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "What the desktop left you on GitHub, before you sync. Quiet."
+                group = GROUP_REMINDERS
+            }
+        )
     }
 
     /** Last month's reports are written (12.13, opt-in): opens the one the mode shows. */
@@ -169,6 +184,37 @@ object NotificationHelper {
         val builder = baseBuilder(context, CHANNEL_WORK, title = "Security watch: week $week", text = text)
             .setContentIntent(activityPending(context, 7, WidgetNav.openIntent(context, WidgetNav.SCREEN_SECURITY_WATCH)))
         notify(context, NOTIF_SECURITY_WATCH, builder)
+    }
+
+    /**
+     * The vault pings' one notice (15.0's VP): every item still waiting on GitHub, in the sync digest's
+     * words; updated in place, quietly. Its tap opens Daily and syncs. The lock screen shows the count
+     * only.
+     */
+    fun postVaultPings(context: Context, notice: PingNotice) {
+        ensureChannels(context)
+        val waiting = if (notice.count == 1) "1 new item on GitHub" else "${notice.count} new items on GitHub"
+        val public = baseBuilder(context, CHANNEL_VAULT_PINGS, title = VaultPings.TITLE, text = waiting)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+        val big = (notice.lines + listOfNotNull(notice.more.takeIf { it > 0 }?.let { "+$it more" })).joinToString("\n")
+        val builder = baseBuilder(context, CHANNEL_VAULT_PINGS, title = notice.title, text = notice.text)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(big))
+            .setNumber(notice.count)
+            .setOnlyAlertOnce(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(public.build())
+            .setContentIntent(activityPending(context, 8, WidgetNav.openIntent(context, WidgetNav.SCREEN_VAULT_PING)))
+        notify(context, NOTIF_VAULT_PINGS, builder)
+    }
+
+    /** True while the vault pings' notice shows (neither tapped, swiped nor cleared). */
+    fun vaultPingsShowing(context: Context): Boolean =
+        context.getSystemService(NotificationManager::class.java)?.activeNotifications?.any { it.id == NOTIF_VAULT_PINGS } == true
+
+    fun cancelVaultPings(context: Context) {
+        NotificationManagerCompat.from(context).cancel(NOTIF_VAULT_PINGS)
     }
 
     /** Deep-links to [PrivateJournalActivity]. [copy] (14.1, WO7): the watch posts its own. */

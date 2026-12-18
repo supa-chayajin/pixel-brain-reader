@@ -31,10 +31,14 @@ import kotlinx.coroutines.withContext
 import org.eclipse.jgit.api.Git
 import org.eclipse.jgit.api.MergeCommand
 import org.eclipse.jgit.lib.BranchTrackingStatus
+import org.eclipse.jgit.lib.Constants
+import org.eclipse.jgit.lib.ObjectId
 import org.eclipse.jgit.lib.PersonIdent
 import org.eclipse.jgit.api.errors.EmptyCommitException
 import org.eclipse.jgit.api.errors.RefNotAdvertisedException
 import org.eclipse.jgit.lib.TextProgressMonitor
+import org.eclipse.jgit.revwalk.RevWalk
+import org.eclipse.jgit.revwalk.filter.RevFilter
 import org.eclipse.jgit.transport.PushResult
 import org.eclipse.jgit.transport.RemoteRefUpdate
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider
@@ -1130,6 +1134,10 @@ class JGitProvider @Inject constructor(
     private fun <T> syncTraffic(git: Git, command: () -> T): T =
         syncTraffic(git.repository.config.getString("remote", "origin", "url"), command)
 
+    /** The vault pings' traffic, in the ledger apart from the syncs' (15.0's VP). */
+    private fun <T> pingTraffic(remoteUrl: String?, command: () -> T): T =
+        PrivacyLedger.measured(PrivacyLedger.hostOf(remoteUrl, fallback = "github.com"), NetPurpose.VAULT_PINGS, command)
+
     /**
      * Resolves a [UsernamePasswordCredentialsProvider] using the stored token.
      * "token" is the robust HTTPS username for a GitHub PAT/OAuth token (also for org-owned
@@ -1177,6 +1185,116 @@ class JGitProvider @Inject constructor(
             if (!File(rootDir, ".git").isDirectory) return@withLock null
             try {
                 Git.open(rootDir).use { it.repository.resolve("HEAD")?.name }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                null
+            }
+        }
+    }
+
+    // --- Vault pings (15.0's VP; settled decisions 6 and 18 as amended on 2026-12-18): a look at
+    // GitHub that never pulls, never rebases and never touches the working tree, Room or the board.
+
+    /**
+     * GitHub's head of the branch this clone follows, as `ls-remote` tells it: no object fetched,
+     * nothing written, no lock. Null without a clone, a token or such a branch; throws when GitHub
+     * can't be reached.
+     */
+    suspend fun remoteHead(remoteName: String = "origin"): String? = withContext(Dispatchers.IO) {
+        if (!isReady()) return@withContext null
+        val (url, branch) = Git.open(rootDir).use { git ->
+            git.repository.config.getString("remote", remoteName, "url") to git.repository.branch
+        }
+        if (url == null || branch == null) return@withContext null
+        val provider = getCredentialsProvider() ?: return@withContext null
+        val refs = pingTraffic(url) {
+            Git.lsRemoteRepository()
+                .setRemote(url)
+                .setHeads(true)
+                .setCredentialsProvider(provider)
+                .setTimeout(NETWORK_TIMEOUT_SECONDS)
+                .callAsMap()
+        }
+        refs[Constants.R_HEADS + branch]?.objectId?.name
+    }
+
+    /** Where this clone last saw GitHub's branch (`refs/remotes/<remote>/<branch>`), or null. */
+    suspend fun trackedHead(remoteName: String = "origin"): String? = withContext(Dispatchers.IO) {
+        gitMutex.withLock {
+            if (!isReady()) return@withLock null
+            try {
+                Git.open(rootDir).use { git ->
+                    val branch = git.repository.branch ?: return@use null
+                    git.repository.resolve("${Constants.R_REMOTES}$remoteName/$branch")?.name
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                null
+            }
+        }
+    }
+
+    /**
+     * Fetches GitHub's new commits and moves the remote-tracking refs only: never a merge, a rebase, a
+     * checkout or a reset, so the vault's files stay as they are. On a read-only device too (decision
+     * 18's exception): its manual pull already fetches the same way.
+     */
+    suspend fun fetchOnly(remoteName: String = "origin"): Result<Unit> = withContext(Dispatchers.IO) {
+        if (!isReady()) return@withContext Result.failure(IllegalStateException("Repository not initialized"))
+        gitMutex.withLock {
+            cleanStaleLocksIfNeeded()
+            try {
+                val provider = getCredentialsProvider() ?: return@withLock Result.failure(IllegalStateException("No API Token found"))
+                repairShallowBoundaryIfShallow()
+                Git.open(rootDir).use { git ->
+                    pingTraffic(git.repository.config.getString("remote", remoteName, "url")) {
+                        git.fetch().setRemote(remoteName).setCredentialsProvider(provider).setTimeout(NETWORK_TIMEOUT_SECONDS).call()
+                    }
+                }
+                Result.success(Unit)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                onGitFailure(e)
+                Result.failure(e)
+            }
+        }
+    }
+
+    /** The newest commit [firstId] and [secondId] share (their merge base), or null. */
+    suspend fun mergeBase(firstId: String, secondId: String): String? = withContext(Dispatchers.IO) {
+        gitMutex.withLock {
+            if (!isReady()) return@withLock null
+            try {
+                Git.open(rootDir).use { git ->
+                    RevWalk(git.repository).use { walk ->
+                        walk.revFilter = RevFilter.MERGE_BASE
+                        walk.markStart(walk.parseCommit(ObjectId.fromString(firstId)))
+                        walk.markStart(walk.parseCommit(ObjectId.fromString(secondId)))
+                        walk.next()?.name
+                    }
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                null
+            }
+        }
+    }
+
+    /**
+     * The earliest commit time, in milliseconds, of the commits [toId] has and [sinceId] hasn't, at most
+     * [max] of them looked at; null when there are none.
+     */
+    suspend fun earliestCommitTime(sinceId: String, toId: String, max: Int = 500): Long? = withContext(Dispatchers.IO) {
+        gitMutex.withLock {
+            if (!isReady()) return@withLock null
+            try {
+                Git.open(rootDir).use { git ->
+                    RevWalk(git.repository).use { walk ->
+                        walk.markStart(walk.parseCommit(ObjectId.fromString(toId)))
+                        walk.markUninteresting(walk.parseCommit(ObjectId.fromString(sinceId)))
+                        walk.asSequence().take(max).minOfOrNull { it.commitTime * 1000L }
+                    }
+                }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 null

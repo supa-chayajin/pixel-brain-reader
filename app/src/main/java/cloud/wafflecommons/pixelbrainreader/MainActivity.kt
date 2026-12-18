@@ -86,6 +86,10 @@ class MainActivity : FragmentActivity() {
     @Inject
     lateinit var watchCopies: dagger.Lazy<cloud.wafflecommons.pixelbrainreader.data.wear.WatchCopies>
 
+    /** 15.0 (VP): the vault pings' notice syncs once the app is open. */
+    @Inject
+    lateinit var syncOrchestrator: dagger.Lazy<cloud.wafflecommons.pixelbrainreader.data.sync.SyncOrchestrator>
+
     private val viewModel: MainViewModel by viewModels()
 
     /**
@@ -106,6 +110,9 @@ class MainActivity : FragmentActivity() {
 
     /** A widget/shortcut quick-capture request awaiting login (opens the new-note flow on Home). */
     private var pendingCapture by mutableStateOf(false)
+
+    /** A sync the vault pings' notice asked (15.0's VP), awaiting login. */
+    private var pendingSync by mutableStateOf(false)
 
     /**
      * An image shared to the app while the owner chooses what it becomes (13.4, P5): a photo note or
@@ -182,11 +189,15 @@ class MainActivity : FragmentActivity() {
             }
 
             // Flush any pending widget/shortcut navigation once the NavHost exists (post-login).
-            LaunchedEffect(loginState, pendingDestination, pendingCapture) {
+            LaunchedEffect(loginState, pendingDestination, pendingCapture, pendingSync) {
                 if (loginState == true) {
                     pendingDestination?.let { route ->
                         viewModel.requestNavigation(route)
                         pendingDestination = null
+                    }
+                    if (pendingSync) {
+                        syncOrchestrator.get().requestSync(force = true)
+                        pendingSync = false
                     }
                     if (pendingCapture) {
                         // The new-note dialog only renders on Home; go there, then open it.
@@ -469,11 +480,13 @@ class MainActivity : FragmentActivity() {
         if (intent.action == Intent.ACTION_VIEW && intent.scheme == WidgetNav.SCHEME) {
             when (intent.data?.host) {
                 WidgetNav.HOST_OPEN -> {
+                    val screen = try { intent.data?.getQueryParameter(WidgetNav.QUERY_SCREEN) } catch (e: Exception) { null }
                     val route = WidgetNav.screenToRoute(
-                        try { intent.data?.getQueryParameter(WidgetNav.QUERY_SCREEN) } catch (e: Exception) { null },
+                        screen,
                         try { intent.data?.getQueryParameter(WidgetNav.QUERY_ENTRY) } catch (e: Exception) { null }
                     )
                     if (route != null) pendingDestination = route
+                    if (route != null && WidgetNav.syncsOnOpen(screen)) pendingSync = true
                 }
                 WidgetNav.HOST_CAPTURE -> if (!VaultWriteGate.refuses()) pendingCapture = true
                 "import" -> if (!VaultWriteGate.refuses()) {

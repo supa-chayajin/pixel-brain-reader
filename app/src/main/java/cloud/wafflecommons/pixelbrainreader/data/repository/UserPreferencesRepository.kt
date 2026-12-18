@@ -408,6 +408,16 @@ class UserPreferencesRepository @Inject constructor(
         context.dataStore.edit { preferences -> preferences[KEY_REVIEW_NOTIFICATIONS] = enabled }
     }
 
+    // 15.0 (VP): the vault pings, a look at GitHub every 15 minutes for what the desktop left; on by
+    // default (the owner asked for them), on every device, the read-only one too (decision 18).
+    private val KEY_VAULT_PINGS = booleanPreferencesKey("vault_pings")
+
+    val vaultPings: Flow<Boolean> = setting { it[KEY_VAULT_PINGS] ?: true }
+
+    suspend fun setVaultPings(enabled: Boolean) {
+        context.dataStore.edit { preferences -> preferences[KEY_VAULT_PINGS] = enabled }
+    }
+
     // --- Notifications per mode (13.6, WM3): only the ones the owner changed; the rest show by default ---
     private val KEY_NOTIFICATION_MODES = stringPreferencesKey("notification_modes")
 

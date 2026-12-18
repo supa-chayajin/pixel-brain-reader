@@ -3,7 +3,9 @@ package cloud.wafflecommons.pixelbrainreader.widget
 import cloud.wafflecommons.pixelbrainreader.ui.main.V11Routes
 import cloud.wafflecommons.pixelbrainreader.widget.ui.WidgetNav
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WidgetNavTest {
@@ -40,6 +42,16 @@ class WidgetNavTest {
         assertEquals("review_note/monthly", WidgetNav.screenToRoute(WidgetNav.SCREEN_MONTHLY_REPORT, "3f0c1d2e-4b5a-4c6d-8e7f-901234567890"))
         assertNull(WidgetNav.screenToRoute("review_note/../settings"))
         assertNull(WidgetNav.screenToRoute("review_note/weekly"))
+    }
+
+    @Test
+    fun `the vault pings' notice opens Daily and asks a sync, no other key does (15_0, VP)`() {
+        assertEquals("daily_note", WidgetNav.screenToRoute(WidgetNav.SCREEN_VAULT_PING))
+        assertEquals("daily_note", WidgetNav.screenToRoute(WidgetNav.SCREEN_VAULT_PING, "20_Projects/x.md"))
+        assertTrue(WidgetNav.syncsOnOpen(WidgetNav.SCREEN_VAULT_PING))
+        assertFalse(WidgetNav.syncsOnOpen(WidgetNav.SCREEN_DAILY))
+        assertFalse(WidgetNav.syncsOnOpen(null))
+        assertFalse(WidgetNav.syncsOnOpen("vault_ping/../settings"))
     }
 
     @Test

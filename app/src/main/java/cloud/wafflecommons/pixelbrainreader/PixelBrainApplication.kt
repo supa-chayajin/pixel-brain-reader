@@ -47,6 +47,7 @@ class PixelBrainApplication : Application(), Configuration.Provider {
     @Inject lateinit var watchCardRetirement: dagger.Lazy<WatchCardRetirement>
     @Inject lateinit var gamificationRepository: dagger.Lazy<GamificationRepository>
     @Inject lateinit var syncOrchestrator: dagger.Lazy<SyncOrchestrator>
+    @Inject lateinit var vaultPingScheduler: dagger.Lazy<cloud.wafflecommons.pixelbrainreader.data.sync.VaultPingScheduler>
     @Inject lateinit var widgetUpdateManager: dagger.Lazy<WidgetUpdateManager>
     @Inject lateinit var foregroundRefresher: dagger.Lazy<ForegroundRefresher>
     @Inject lateinit var objectiveRepository: dagger.Lazy<cloud.wafflecommons.pixelbrainreader.data.work.ObjectiveRepository>
@@ -94,6 +95,8 @@ class PixelBrainApplication : Application(), Configuration.Provider {
         if (!VaultWriteGate.readOnly) scheduleDailyBurnWork()
         if (!VaultWriteGate.readOnly) scheduleGamesSync()
         scheduleSecurityWatch()
+        // 15.0 (VP): the vault pings look on every device, the read-only one too (decisions 6 and 18).
+        appScope.launch { safely("Vault pings scheduling") { vaultPingScheduler.get().update() } }
         cancelLegacyGoogleOutboxWorkers()
         // Hydrate the gamification profile from disk first thing so the level/XP shown across the
         // app (and the mutation baseline) is the real saved state from the first frame.
