@@ -163,4 +163,39 @@ class FileHistoryBuilderTest {
         assertEquals(5_000L, history.firstSeen["c.md"])
         assertNull(history.moved["c.md"])
     }
+
+    @Test
+    fun `an edit a merge brings in after the other side's move lands on the moved note`() {
+        // Walked oldest first: a desktop moved a to b at 10 s, the phone edited a at 10.5 s, the merge kept b.
+        val builder = FileHistoryBuilder()
+        builder.add("a.md", 1_000)
+        builder.rename("a.md", "b.md", 10_000, bodyChanged = false)
+        builder.modify("a.md", 10_500)
+        val history = builder.build()
+
+        assertNull(history.lastChanged["a.md"])
+        assertNull(history.firstSeen["a.md"])
+        assertEquals(10_500L, history.lastChanged["b.md"])
+        assertEquals(1_000L, history.firstSeen["b.md"])
+        assertEquals(3, history.changes["b.md"])
+        assertEquals("b.md", history.movedTo("a.md"))
+    }
+
+    @Test
+    fun `a path with a record of its own keeps its edits, and two heirs claim none`() {
+        val reused = FileHistoryBuilder()
+        reused.add("a.md", 1_000)
+        reused.rename("a.md", "b.md", 2_000, bodyChanged = false)
+        reused.add("a.md", 3_000) // a new note at the old path
+        reused.modify("a.md", 4_000)
+        val history = reused.build()
+        assertEquals(4_000L, history.lastChanged["a.md"])
+        assertEquals(1_000L, history.lastChanged["b.md"]) // the move alone is no edit (R33)
+
+        val split = FileHistoryBuilder(
+            FileHistory(formerPaths = mapOf("b.md" to listOf("a.md"), "c.md" to listOf("a.md")))
+        )
+        split.modify("a.md", 5_000)
+        assertEquals(5_000L, split.build().lastChanged["a.md"])
+    }
 }

@@ -28,8 +28,12 @@ class FileHistoryBuilder(seed: FileHistory = FileHistory()) {
         touch(path, at)
     }
 
-    /** A change in place. */
-    fun modify(path: String, at: Long) = touch(path, at)
+    /**
+     * A change in place. On a path with no record that one live file came from, the change lands on that
+     * file: walked oldest first, a merge's other side can edit the old path after this side moved it, and
+     * git carried the edit into the moved file.
+     */
+    fun modify(path: String, at: Long) = touch(successorOf(path) ?: path, at)
 
     /** A delete: the record stays (its last change is the delete, as before 15.0), marked deleted. */
     fun delete(path: String, at: Long) {
@@ -67,6 +71,12 @@ class FileHistoryBuilder(seed: FileHistory = FileHistory()) {
         firstSeen.merge(path, at, ::minOf)
         changes.merge(path, 1, Int::plus)
         deleted -= path
+    }
+
+    /** The one live file that was once at [path], when [path] has no record of its own; else null. */
+    private fun successorOf(path: String): String? {
+        if (path in lastChanged || path in firstSeen || path in changes) return null
+        return formerPaths.entries.filter { (live, former) -> path in former && live !in deleted }.singleOrNull()?.key
     }
 
     private fun take(path: String): Record? {
