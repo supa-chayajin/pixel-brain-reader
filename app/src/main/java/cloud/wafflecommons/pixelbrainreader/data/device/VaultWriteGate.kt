@@ -60,13 +60,58 @@ object VaultWriteGate {
 
     /**
      * For writers that report failures by exception: throws [ReadOnlyDeviceException] on a
-     * read-only device (and tells the screens). The last line, behind [refuses].
+     * read-only device (and tells the screens). The last line, behind [refuses]. Closed on a second
+     * device too: its writes go through the path-aware checks below.
      */
     fun check() {
         if (readOnly) {
             _refusals.tryEmit(Unit)
             throw ReadOnlyDeviceException()
         }
+    }
+
+    /**
+     * Where a second device may write (15.0's SD2): `PixelBrainApplication` installs the device's
+     * [SecondDevicePolicy] at start; until then, and everywhere else, nothing.
+     */
+    @Volatile
+    var places: SecondDevicePlaces = SecondDevicePlaces.NONE
+
+    /**
+     * [check] for writing the file at [path] (vault-relative): the phone passes, a read-only device
+     * never does, and a second device only inside [SecondDeviceWrites.permitted] where its [places]
+     * allow.
+     */
+    fun check(path: String) {
+        if (refusesChange(files = listOf(path))) throw ReadOnlyDeviceException()
+    }
+
+    /** [check] for an (empty) folder's own place: its creation or deletion. */
+    fun checkFolder(folder: String) {
+        if (refusesChange(files = emptyList(), folders = listOf(folder))) throw ReadOnlyDeviceException()
+    }
+
+    /**
+     * The path-less first half of [check] (path), for a writer that learns its path later: passes on
+     * the phone and on a second device inside its permit.
+     */
+    fun checkOpenable() {
+        if (refusesChange(files = emptyList())) throw ReadOnlyDeviceException()
+    }
+
+    /**
+     * [refuses] for a change touching [files] and [folders] (a move names both ends, a folder's every
+     * file): false on the phone, and on a second device inside its permit when every one of them is
+     * where it may write.
+     */
+    fun refusesChange(files: List<String>, folders: List<String> = emptyList()): Boolean {
+        if (!readOnly) return false
+        val places = places
+        if (secondDevice && SecondDeviceWrites.active && files.all(places::allows) && folders.all(places::allowsFolder)) {
+            return false
+        }
+        _refusals.tryEmit(Unit)
+        return true
     }
 
     /**

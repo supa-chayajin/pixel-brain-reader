@@ -30,7 +30,7 @@ class AssetRepository @Inject constructor(
         get() = File(context.filesDir, "vault")
 
     suspend fun saveAsset(path: String, data: ByteArray) = withContext(Dispatchers.IO) {
-        VaultWriteGate.check()
+        VaultWriteGate.check(path)
         val file = File(rootDir, path)
         file.parentFile?.mkdirs()
         file.writeBytes(data)
@@ -46,7 +46,7 @@ class AssetRepository @Inject constructor(
      */
     suspend fun saveDropped(notePath: String, mime: String, originalName: String?, open: () -> java.io.InputStream?): String? =
         withContext(Dispatchers.IO) {
-            VaultWriteGate.check()
+            VaultWriteGate.checkOpenable()
             val setting = cloud.wafflecommons.pixelbrainreader.data.vault.Attachments.settingOf(
                 File(rootDir, ".obsidian/app.json").takeIf { it.exists() }?.readText()
             )
@@ -58,6 +58,7 @@ class AssetRepository @Inject constructor(
                 path = path.substringBeforeLast('.') + " $n." + path.substringAfterLast('.')
                 n++
             }
+            VaultWriteGate.check(path)
             val staging = File(context.filesDir, "vault_staging").apply { mkdirs() }
             val temp = File(staging, "drop-${System.nanoTime()}.tmp")
             try {
@@ -78,7 +79,7 @@ class AssetRepository @Inject constructor(
      */
     suspend fun saveDroppedImage(notePath: String, mime: String, originalName: String?, open: () -> java.io.InputStream?): String? =
         withContext(Dispatchers.IO) {
-            VaultWriteGate.check()
+            VaultWriteGate.checkOpenable()
             // Staged outside the vault: git and the indexer never see the copy.
             val staging = File(context.filesDir, "vault_staging").apply { mkdirs() }
             val source = File(staging, "drop-source-${System.nanoTime()}.tmp")
@@ -110,7 +111,7 @@ class AssetRepository @Inject constructor(
     /** Writes [bytes] at the vault path [path] atomically (staged outside the vault, fsynced, renamed), into the file index. False on failure; refused on a read-only device. */
     suspend fun writeAt(path: String, bytes: ByteArray): Boolean = withContext(Dispatchers.IO) {
         try {
-            VaultWriteGate.check()
+            VaultWriteGate.check(path)
             safeFileProvider.atomicWrite(path, bytes)
             vaultDiscoveryRepository.scanSingleFile(path)
             true
@@ -124,7 +125,7 @@ class AssetRepository @Inject constructor(
     /** Deletes the vault file [path] (never a folder) and drops it from the file index; false when absent. Refused on a read-only device. */
     suspend fun deleteAt(path: String): Boolean = withContext(Dispatchers.IO) {
         try {
-            VaultWriteGate.check()
+            VaultWriteGate.check(path)
             val file = safeFileProvider.getSafeFile(path)
             if (!file.isFile || !file.delete()) return@withContext false
             vaultDiscoveryRepository.scanSingleFile(path)
@@ -139,7 +140,7 @@ class AssetRepository @Inject constructor(
     /** The vault folder at [path] deleted when it holds nothing (14.1: a game page's own folder after "Not a game"). */
     suspend fun deleteFolderIfEmpty(path: String): Boolean = withContext(Dispatchers.IO) {
         try {
-            VaultWriteGate.check()
+            VaultWriteGate.checkFolder(path)
             val folder = safeFileProvider.getSafeFile(path)
             if (!folder.isDirectory || !folder.list().isNullOrEmpty() || !folder.delete()) return@withContext false
             vaultDiscoveryRepository.scanSingleFile(path)

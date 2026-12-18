@@ -1,6 +1,10 @@
 package cloud.wafflecommons.pixelbrainreader.data.repository
 
 import android.content.Context
+import cloud.wafflecommons.pixelbrainreader.data.device.DeviceKind
+import cloud.wafflecommons.pixelbrainreader.data.device.SecondDevicePaths
+import cloud.wafflecommons.pixelbrainreader.data.device.SecondDevicePlaces
+import cloud.wafflecommons.pixelbrainreader.data.device.SecondDeviceWrites
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.sync.GitSyncCoordinator
 import io.mockk.every
@@ -15,6 +19,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.time.LocalDate
 
 /** 15.0's MV: the move on disk alone, which NoteMoves commits once with the links it rewrote. */
 class FileRepositoryMoveTest {
@@ -42,6 +47,37 @@ class FileRepositoryMoveTest {
     }
 
     private fun write(path: String) = File(vault, path).apply { parentFile?.mkdirs(); writeText(path) }
+
+    @Test
+    fun `a second device moves and deletes only where it may write`() = runBlocking {
+        write("00_Inbox/Plan.md")
+        write("30_Areas/Mission log/2026-12.md")
+        write("20_Projects/App/Notes.md")
+        val today = LocalDate.of(2026, 12, 18)
+        VaultWriteGate.follow(DeviceKind.SECOND)
+        VaultWriteGate.places = object : SecondDevicePlaces {
+            override fun allows(path: String) = SecondDevicePaths.allows(path, today, null, null)
+            override fun allowsFolder(folder: String) = SecondDevicePaths.allowsFolder(folder, today, null, null)
+        }
+        try {
+            assertTrue("no permit", repository.moveOnDisk("00_Inbox/Plan.md", "30_Areas/Plan.md").isFailure)
+            SecondDeviceWrites.permitted {
+                assertTrue(repository.moveOnDisk("00_Inbox/Plan.md", "30_Areas/Plan.md").isSuccess)
+                assertTrue("into the phone's data", repository.moveOnDisk("30_Areas/Plan.md", "10_Journal/data/Plan.md").isFailure)
+                assertTrue("out of the mission log", repository.moveOnDisk("30_Areas/Mission log/2026-12.md", "30_Areas/2026-12.md").isFailure)
+                assertTrue("a folder holding the mission log", repository.moveOnDisk("30_Areas", "40_Resources/Areas").isFailure)
+                assertTrue(repository.moveOnDisk("20_Projects/App", "40_Resources/App").isSuccess)
+                assertTrue(repository.deleteFile("30_Areas/Mission log/2026-12.md").isFailure)
+                assertTrue(repository.deleteFile("30_Areas").isFailure)
+            }
+            assertTrue(File(vault, "30_Areas/Mission log/2026-12.md").exists())
+            assertTrue(File(vault, "30_Areas/Plan.md").exists())
+            assertTrue(File(vault, "40_Resources/App/Notes.md").exists())
+        } finally {
+            VaultWriteGate.follow(DeviceKind.PHONE)
+            VaultWriteGate.places = SecondDevicePlaces.NONE
+        }
+    }
 
     @Test
     fun `a note and a folder move, their new parents made, and the files under a path are listed`() = runBlocking {

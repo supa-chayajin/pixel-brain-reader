@@ -178,9 +178,21 @@ class FileRepository @Inject constructor(
      * `.git`, and reports failures instead of throwing.
      */
     suspend fun moveOnDisk(oldPath: String, newPath: String): Result<Unit> = withContext(Dispatchers.IO) {
-        if (VaultWriteGate.refuses()) return@withContext Result.failure(ReadOnlyDeviceException())
         val old = File(vaultRoot, oldPath)
         val new = File(vaultRoot, newPath)
+        // A second device moves only where it may write (15.0's SD2): each file at both ends, and a
+        // folder's own places.
+        if (VaultWriteGate.readOnly && VaultWriteGate.refusesChange(
+                files = if (old.isDirectory) {
+                    filesUnder(oldPath).flatMap { listOf(it, newPath + it.removePrefix(oldPath)) }
+                } else {
+                    listOf(oldPath, newPath)
+                },
+                folders = if (old.isDirectory) listOf(oldPath, newPath) else emptyList()
+            )
+        ) {
+            return@withContext Result.failure(ReadOnlyDeviceException())
+        }
         if (!insideVault(old) || !insideVault(new)) return@withContext Result.failure(IOException("Not a vault path: $oldPath → $newPath"))
         if (!old.exists()) return@withContext Result.failure(IOException("Source not found: $oldPath"))
         if (new.exists()) return@withContext Result.failure(IOException("An item named ${new.name} already exists there"))
@@ -212,8 +224,15 @@ class FileRepository @Inject constructor(
 
     /** Deletes a file or a whole folder and records the deletion in a local commit. */
     suspend fun deleteFile(path: String): Result<Unit> = withContext(Dispatchers.IO) {
-        if (VaultWriteGate.refuses()) return@withContext Result.failure(ReadOnlyDeviceException())
         val file = File(vaultRoot, path)
+        // A second device deletes only where it may write (15.0's SD2): the file, or a folder's place and every file under it.
+        if (VaultWriteGate.readOnly && VaultWriteGate.refusesChange(
+                files = if (file.isDirectory) filesUnder(path) else listOf(path),
+                folders = if (file.isDirectory) listOf(path) else emptyList()
+            )
+        ) {
+            return@withContext Result.failure(ReadOnlyDeviceException())
+        }
         if (!file.exists()) return@withContext Result.failure(IOException("File not found: $path"))
         val deleted = if (file.isDirectory) file.deleteRecursively() else file.delete()
         if (!deleted) return@withContext Result.failure(IOException("Could not delete $path"))

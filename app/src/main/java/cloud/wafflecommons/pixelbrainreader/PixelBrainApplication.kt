@@ -56,6 +56,7 @@ class PixelBrainApplication : Application(), Configuration.Provider {
     @Inject lateinit var vaultPasswordBinding: dagger.Lazy<cloud.wafflecommons.pixelbrainreader.data.privatevault.VaultPasswordBinding>
     @Inject lateinit var privateVaultRekey: dagger.Lazy<cloud.wafflecommons.pixelbrainreader.data.privatevault.PrivateVaultRekey>
     @Inject lateinit var watchStatePublisher: dagger.Lazy<cloud.wafflecommons.pixelbrainreader.data.wear.WatchStatePublisher>
+    @Inject lateinit var secondDevicePolicy: dagger.Lazy<cloud.wafflecommons.pixelbrainreader.data.device.SecondDevicePolicy>
 
     /** Application-scoped coroutine scope — survives Activity recreation. */
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + cloud.wafflecommons.pixelbrainreader.di.AppScopeErrors.handler)
@@ -85,6 +86,9 @@ class PixelBrainApplication : Application(), Configuration.Provider {
         )
         appClock.start()
         showRefusalNotices()
+        // 15.0 (SD2): where a second device may write; only a second device asks, so it goes in whatever the role
+        // (a login can make this device one).
+        VaultWriteGate.places = secondDevicePolicy.get()
         // 12.18 (V3): the private journal's password, readable until 12.17, goes behind the biometric
         // key at once (a device setting: a read-only device too). The first unlock deletes the old copy.
         appScope.launch { safely("Private vault binding") { vaultPasswordBinding.get().migrateLegacy() } }

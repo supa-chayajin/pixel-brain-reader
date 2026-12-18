@@ -50,6 +50,16 @@ class SafeFileProvider @Inject constructor(
         return requestedFile
     }
 
+    /**
+     * [path] as the vault names it, once resolved ("a/../b" is "b"); as given when it climbs out of
+     * the vault, which [getSafeFile] then refuses.
+     */
+    private fun vaultPathOf(path: String): String = try {
+        getSafeFile(path).canonicalFile.relativeTo(vaultRoot.canonicalFile).invariantSeparatorsPath
+    } catch (e: SecurityException) {
+        path
+    }
+
     /** UTF-8 text variant of [atomicWrite]. */
     fun atomicWrite(path: String, content: String) = atomicWrite(path, content.toByteArray(Charsets.UTF_8))
 
@@ -59,8 +69,9 @@ class SafeFileProvider @Inject constructor(
      * one (the fsync matters: without it the rename can land before the data does).
      */
     fun atomicWrite(path: String, bytes: ByteArray) {
-        // A read-only device never writes the vault (VaultWriteGate).
-        VaultWriteGate.check()
+        // A read-only device never writes the vault (VaultWriteGate); a second device only inside its
+        // permit, where it may (15.0's SD2), judged by where the path lands.
+        if (VaultWriteGate.readOnly) VaultWriteGate.check(vaultPathOf(path))
         val targetFile = getSafeFile(path)
         targetFile.parentFile?.mkdirs()
         // One temp file per write: concurrent saves of the same note (typing autosave + pause flush)

@@ -1,15 +1,24 @@
 package cloud.wafflecommons.pixelbrainreader.data.utils
 
 import android.content.Context
+import cloud.wafflecommons.pixelbrainreader.data.device.DeviceKind
+import cloud.wafflecommons.pixelbrainreader.data.device.ReadOnlyDeviceException
+import cloud.wafflecommons.pixelbrainreader.data.device.SecondDevicePaths
+import cloud.wafflecommons.pixelbrainreader.data.device.SecondDevicePlaces
+import cloud.wafflecommons.pixelbrainreader.data.device.SecondDeviceWrites
+import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.io.File
 import java.nio.file.Files
+import java.time.LocalDate
 
 /** Path-jail + atomic-write behaviour of [SafeFileProvider] (P2.7 + security). */
 class SafeFileProviderTest {
@@ -23,6 +32,29 @@ class SafeFileProviderTest {
         val context = mockk<Context>()
         every { context.filesDir } returns filesDir
         provider = SafeFileProvider(context)
+    }
+
+    @Test
+    fun `a second device writes where it may, judged where the path lands`() = runTest {
+        VaultWriteGate.follow(DeviceKind.SECOND)
+        VaultWriteGate.places = object : SecondDevicePlaces {
+            override fun allows(path: String) = SecondDevicePaths.allows(path, LocalDate.of(2026, 12, 18), null, null)
+            override fun allowsFolder(folder: String) = false
+        }
+        try {
+            assertThrows(ReadOnlyDeviceException::class.java) { provider.atomicWrite("00_Inbox/Idea.md", "x") }
+            SecondDeviceWrites.permitted {
+                provider.atomicWrite("00_Inbox/Idea.md", "x")
+                assertThrows(ReadOnlyDeviceException::class.java) {
+                    provider.atomicWrite("00_Inbox/../10_Journal/data/x.json", "{}")
+                }
+            }
+            assertEquals("x", File(filesDir, "vault/00_Inbox/Idea.md").readText())
+            assertFalse(File(filesDir, "vault/10_Journal/data/x.json").exists())
+        } finally {
+            VaultWriteGate.follow(DeviceKind.PHONE)
+            VaultWriteGate.places = SecondDevicePlaces.NONE
+        }
     }
 
     @Test
