@@ -17,7 +17,12 @@
 #   - an installed app must be the same kind as the APK and signed with the
 #     same key, and an update never goes to an older version; a watch gets the
 #     watch build first, then the face;
-#   - each APK is copied before it's checked, and the copy is what's installed.
+#   - each APK is copied before it's checked, and the copy is what's installed;
+#   - the phone and watch builds go with their profile, the .dm Android Studio
+#     writes beside the APK, so Android compiles the app at install instead of
+#     the first night: only the one the build's output-metadata.json lists for
+#     that very APK and the device's Android version, a profile and nothing
+#     else, copied with the APK; anything in doubt and the APK goes alone.
 # It never uninstalls. Emulators are skipped (a release candidate goes there
 # debug-signed: documentation/how-to/release-signed-build.md, step 1), tablets
 # too (the tablet runs debug builds).
@@ -122,12 +127,73 @@ count_lines() { # <text> <exact line>: how many lines of the text are exactly th
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/install-release.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
 
-PHONE_APK=""; PHONE_COPY=""; PHONE_VERSION=""; PHONE_CODE=""; PHONE_MIN_SDK=""; PHONE_SHA=""
-WATCH_APK=""; WATCH_COPY=""; WATCH_VERSION=""; WATCH_CODE=""; WATCH_MIN_SDK=""; WATCH_SHA=""
+PHONE_APK=""; PHONE_COPY=""; PHONE_VERSION=""; PHONE_CODE=""; PHONE_MIN_SDK=""; PHONE_SHA=""; PHONE_DMS=""; PHONE_DM_NOTE=""
+WATCH_APK=""; WATCH_COPY=""; WATCH_VERSION=""; WATCH_CODE=""; WATCH_MIN_SDK=""; WATCH_SHA=""; WATCH_DMS=""; WATCH_DM_NOTE=""
 FACE_APK=""; FACE_COPY=""; FACE_VERSION=""; FACE_CODE=""; FACE_MIN_SDK=""; FACE_SHA=""
 
 package_field() { # <badging> <field>: a field of aapt2's `package:` line
   printf '%s\n' "$1" | sed -n "s/^package:.* $2='\([^']*\)'.*/\1/p"
+}
+
+# A build's profile (15.0's CS): Android Studio writes it beside the APK as one .dm per range of
+# Android versions, listed in output-metadata.json. Sets DMS to one "<min API> <max API> <copy>" line
+# per profile kept, or DM_NOTE to why there's none: the APK then goes alone, as before.
+DMS=""
+DM_NOTE=""
+MAX_DM_BYTES=16777216
+metadata_field() { # <output-metadata.json> <key path>: the value, or nothing
+  plutil -extract "$2" raw -o - "$1" 2>/dev/null || true
+}
+inspect_profiles() { # <apk> <copy number> <versionCode>
+  local apk="$1" number="$2" code="$3" dir real_dir base meta count i min max n path file file_dir copy bytes entries magic
+  DMS=""
+  DM_NOTE=""
+  dir="$(dirname "$apk")"
+  base="$(basename "$apk")"
+  meta="$dir/output-metadata.json"
+  if [ ! -f "$meta" ] || [ -L "$meta" ]; then DM_NOTE="no output-metadata.json beside it"; return 0; fi
+  command -v plutil >/dev/null 2>&1 || { DM_NOTE="no plutil to read its output-metadata.json"; return 0; }
+  if [ "$(metadata_field "$meta" applicationId)" != "$PACKAGE" ] || [ "$(metadata_field "$meta" variantName)" != "release" ] ||
+    [ "$(metadata_field "$meta" elementType)" != "File" ] || [ "$(metadata_field "$meta" elements)" != "1" ] ||
+    [ "$(metadata_field "$meta" elements.0.outputFile)" != "$base" ] ||
+    [ "$(metadata_field "$meta" elements.0.versionCode)" != "$code" ]; then
+    DM_NOTE="the output-metadata.json beside it describes another build"
+    return 0
+  fi
+  real_dir="$(cd "$dir" && pwd -P)" || { DM_NOTE="can't read its folder"; return 0; }
+  count="$(metadata_field "$meta" baselineProfiles)"
+  case "$count" in "" | *[!0-9]*) count=0 ;; esac
+  i=0
+  while [ "$i" -lt "$count" ]; do
+    min="$(metadata_field "$meta" "baselineProfiles.$i.minApi")"
+    max="$(metadata_field "$meta" "baselineProfiles.$i.maxApi")"
+    n="$(metadata_field "$meta" "baselineProfiles.$i.baselineProfiles")"
+    path="$(metadata_field "$meta" "baselineProfiles.$i.baselineProfiles.0")"
+    i=$((i + 1))
+    case "$min$max" in "" | *[!0-9]*) continue ;; esac
+    [ "$n" = "1" ] || continue
+    # A path inside the APK's folder, named like a profile: never absolute, never climbing.
+    case "$path" in "" | /* | *..* | *[!A-Za-z0-9._/-]*) continue ;; esac
+    case "$path" in *.dm) ;; *) continue ;; esac
+    file="$dir/$path"
+    [ -f "$file" ] && [ ! -L "$file" ] || continue
+    file_dir="$(cd "$(dirname "$file")" && pwd -P)" || continue
+    case "$file_dir/" in "$real_dir"/*) ;; *) continue ;; esac
+    copy="$TMP/$number-$i.dm"
+    cp "$file" "$copy" || continue
+    bytes="$(wc -c <"$copy" | tr -d ' ')"
+    case "$bytes" in "" | *[!0-9]*) continue ;; esac
+    [ "$bytes" -le "$MAX_DM_BYTES" ] || continue
+    # A profile and nothing else: primary.prof (ART's profile, "pro\0") and its metadata.
+    entries="$(zipinfo -1 "$copy" 2>/dev/null | sort | tr '\n' ' ')" || continue
+    case "$entries" in "primary.prof " | "primary.prof primary.profm ") ;; *) continue ;; esac
+    unzip -p "$copy" primary.prof >"$TMP/$number-$i.prof" 2>/dev/null || continue
+    magic="$(od -An -tx1 -N4 "$TMP/$number-$i.prof" | tr -d ' \n')"
+    [ "$magic" = "70726f00" ] || continue
+    DMS="$DMS$min $max $copy
+"
+  done
+  [ -n "$DMS" ] || DM_NOTE="no usable profile listed in its output-metadata.json"
 }
 
 inspect_apk() { # <apk> <copy number>
@@ -196,13 +262,20 @@ inspect_apk() { # <apk> <copy number>
     FACE_APK="$apk"; FACE_COPY="$copy"; FACE_VERSION="$version"; FACE_CODE="$code"; FACE_MIN_SDK="$min_sdk"; FACE_SHA="$sha"
   elif [ "$kind" = "watch" ]; then
     [ -z "$WATCH_APK" ] || die "two watch builds given ($WATCH_APK and $apk)"
-    WATCH_APK="$apk"; WATCH_COPY="$copy"; WATCH_VERSION="$version"; WATCH_CODE="$code"; WATCH_MIN_SDK="$min_sdk"; WATCH_SHA="$sha"
+    inspect_profiles "$apk" "$2" "$code"
+    WATCH_APK="$apk"; WATCH_COPY="$copy"; WATCH_VERSION="$version"; WATCH_CODE="$code"; WATCH_MIN_SDK="$min_sdk"; WATCH_SHA="$sha"; WATCH_DMS="$DMS"; WATCH_DM_NOTE="$DM_NOTE"
   else
     [ -z "$PHONE_APK" ] || die "two phone builds given ($PHONE_APK and $apk)"
-    PHONE_APK="$apk"; PHONE_COPY="$copy"; PHONE_VERSION="$version"; PHONE_CODE="$code"; PHONE_MIN_SDK="$min_sdk"; PHONE_SHA="$sha"
+    inspect_profiles "$apk" "$2" "$code"
+    PHONE_APK="$apk"; PHONE_COPY="$copy"; PHONE_VERSION="$version"; PHONE_CODE="$code"; PHONE_MIN_SDK="$min_sdk"; PHONE_SHA="$sha"; PHONE_DMS="$DMS"; PHONE_DM_NOTE="$DM_NOTE"
   fi
-  if [ "$kind" = "face" ]; then label="watch face"; else label="$kind build"; fi
-  say "  $label: $apk ($version, code $code), release key, not debuggable"
+  if [ "$kind" = "face" ]; then
+    say "  watch face: $apk ($version, code $code), release key, not debuggable"
+  elif [ -n "$DMS" ]; then
+    say "  $kind build: $apk ($version, code $code), release key, not debuggable, with its profile"
+  else
+    say "  $kind build: $apk ($version, code $code), release key, not debuggable; no profile: $DM_NOTE"
+  fi
 }
 
 say "The APKs:"
@@ -235,15 +308,15 @@ prop() { "$ADB" -s "$1" shell getprop "$2" </dev/null 2>/dev/null | tr -d '\r'; 
 # A watch takes the watch build, then the face.
 plan_build() { # <serial> <model> <device's API level> <device kind> <build: phone | watch | face>
   local serial="$1" model="$2" sdk="$3" kind="$4" build="$5"
-  local apk copy code version min_sdk sha package launcher other_launcher what
+  local apk copy code version min_sdk sha package launcher other_launcher what dms dm dm_min dm_max dm_copy
   local packages dump now_sha now_version now_code line
   case "$build" in
     phone) apk="$PHONE_APK"; copy="$PHONE_COPY"; code="$PHONE_CODE"; version="$PHONE_VERSION"; min_sdk="$PHONE_MIN_SDK"; sha="$PHONE_SHA"
-      package="$PACKAGE"; launcher="/.MainActivity"; other_launcher="/.wear.MainActivity"; what="the phone build" ;;
+      package="$PACKAGE"; launcher="/.MainActivity"; other_launcher="/.wear.MainActivity"; what="the phone build"; dms="$PHONE_DMS" ;;
     watch) apk="$WATCH_APK"; copy="$WATCH_COPY"; code="$WATCH_CODE"; version="$WATCH_VERSION"; min_sdk="$WATCH_MIN_SDK"; sha="$WATCH_SHA"
-      package="$PACKAGE"; launcher="/.wear.MainActivity"; other_launcher="/.MainActivity"; what="the watch build" ;;
+      package="$PACKAGE"; launcher="/.wear.MainActivity"; other_launcher="/.MainActivity"; what="the watch build"; dms="$WATCH_DMS" ;;
     face) apk="$FACE_APK"; copy="$FACE_COPY"; code="$FACE_CODE"; version="$FACE_VERSION"; min_sdk="$FACE_MIN_SDK"; sha="$FACE_SHA"
-      package="$FACE_PACKAGE"; launcher=""; other_launcher=""; what="the watch face" ;;
+      package="$FACE_PACKAGE"; launcher=""; other_launcher=""; what="the watch face"; dms="" ;;
     *) die "plan_build: unknown build $build" ;;
   esac
   if [ -z "$apk" ]; then
@@ -286,13 +359,27 @@ plan_build() { # <serial> <model> <device's API level> <device kind> <build: pho
   else
     line="$serial ($model, a $kind): $what not installed yet -> $version (a first install), from $apk"
   fi
-  PLAN_SERIALS+=("$serial"); PLAN_COPIES+=("$copy"); PLAN_CODES+=("$code"); PLAN_LABELS+=("$serial ($model): $what"); PLAN_LINES+=("$line"); PLAN_PACKAGES+=("$package")
+  # The profile for this device's Android version, when the build has one.
+  dm=""
+  while read -r dm_min dm_max dm_copy; do
+    [ -n "$dm_copy" ] || continue
+    if [ -n "$sdk" ] && [ "$sdk" -ge "$dm_min" ] 2>/dev/null && [ "$sdk" -le "$dm_max" ] 2>/dev/null; then dm="$dm_copy"; break; fi
+  done <<DMS_EOF
+$dms
+DMS_EOF
+  if [ -n "$dm" ]; then
+    line="$line, with its profile"
+  elif [ "$build" != "face" ]; then
+    line="$line, without a profile"
+  fi
+  PLAN_SERIALS+=("$serial"); PLAN_COPIES+=("$copy"); PLAN_DMS+=("$dm"); PLAN_CODES+=("$code"); PLAN_LABELS+=("$serial ($model): $what"); PLAN_LINES+=("$line"); PLAN_PACKAGES+=("$package")
   say "  $serial ($model): a $kind, $what planned"
   return 0
 }
 
 PLAN_SERIALS=()
 PLAN_COPIES=()
+PLAN_DMS=()
 PLAN_CODES=()
 PLAN_LABELS=()
 PLAN_LINES=()
@@ -412,21 +499,57 @@ if [ "$YES" != "1" ]; then
 fi
 
 # --- install -------------------------------------------------------------------
+# An APK and its profile go as one install, named alike (Android pairs a .dm with the APK of its
+# name). A profile Android refuses leaves nothing installed: the APK then goes alone, as before.
+install_build() { # <index>: adb's answer in INSTALL_OUTPUT, its status returned
+  local i="$1" pair status
+  if [ -n "${PLAN_DMS[$i]}" ]; then
+    pair="$TMP/pair$i"
+    mkdir "$pair" && cp "${PLAN_COPIES[$i]}" "$pair/build.apk" && cp "${PLAN_DMS[$i]}" "$pair/build.dm" || {
+      INSTALL_OUTPUT="couldn't stage the APK with its profile"
+      return 1
+    }
+    status=0
+    INSTALL_OUTPUT="$("$ADB" -s "${PLAN_SERIALS[$i]}" install-multiple -r "$pair/build.apk" "$pair/build.dm" </dev/null 2>&1)" || status=$?
+    case "$status:$INSTALL_OUTPUT" in
+      0:*) return 0 ;;
+      *DEX_METADATA*) say "  Android refused its profile ($(printf '%s\n' "$INSTALL_OUTPUT" | sed -n '$p')): the APK alone" ;;
+      *) return "$status" ;;
+    esac
+  fi
+  status=0
+  INSTALL_OUTPUT="$("$ADB" -s "${PLAN_SERIALS[$i]}" install -r "${PLAN_COPIES[$i]}" </dev/null 2>&1)" || status=$?
+  return "$status"
+}
+
+# What Android compiled at install: "speed-profile (install-dm)" once it used the profile.
+compiled_state() { # <serial> <package>
+  "$ADB" -s "$1" shell pm art dump "$2" </dev/null 2>/dev/null | tr -d '\r' |
+    sed -n 's/^.*\[status=\([a-z-]*\)\] \[reason=\([a-z-]*\)\].*$/\1 (\2)/p' | sort -u | tr '\n' ' ' | sed 's/ $//' || true
+}
+
 i=0
 while [ "$i" -lt "${#PLAN_SERIALS[@]}" ]; do
   serial="${PLAN_SERIALS[$i]}"
   say "Installing on ${PLAN_LABELS[$i]}…"
-  if output="$("$ADB" -s "$serial" install -r "${PLAN_COPIES[$i]}" </dev/null 2>&1)"; then
+  INSTALL_OUTPUT=""
+  if install_build "$i"; then
+    output="$INSTALL_OUTPUT"
     dump="$("$ADB" -s "$serial" shell dumpsys package "${PLAN_PACKAGES[$i]}" </dev/null 2>/dev/null | tr -d '\r' || true)"
     now_code="$(printf '%s\n' "$dump" | sed -n 's/^ *versionCode=\([0-9]*\).*/\1/p' | sed -n '1p')"
     now_version="$(printf '%s\n' "$dump" | sed -n 's/^ *versionName=\([^ ]*\).*/\1/p' | sed -n '1p')"
     if [ "$now_code" = "${PLAN_CODES[$i]}" ]; then
       say "  done: now $now_version (code $now_code)"
+      if [ -n "${PLAN_DMS[$i]}" ]; then
+        compiled="$(compiled_state "$serial" "${PLAN_PACKAGES[$i]}")"
+        [ -z "$compiled" ] || say "  compiled at install: $compiled"
+      fi
     else
       say "  adb said it installed, but the device reports code '${now_code:-none}', not ${PLAN_CODES[$i]}: check it by hand"
       exit 1
     fi
   else
+    output="$INSTALL_OUTPUT"
     say "  NOT installed: $(printf '%s\n' "$output" | sed -n '$p')"
     case "$output" in
       *INSTALL_FAILED_UPDATE_INCOMPATIBLE*)

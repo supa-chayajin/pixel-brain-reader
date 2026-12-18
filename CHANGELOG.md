@@ -102,6 +102,13 @@ The int8 encoder waits, without a date.
   `[`, `]`, `|`, `:` and the like), so "Sprint #12 review" makes "2026-12-18 Sprint 12 review" and
   the links to it work in Obsidian and follow a move. A note already named with a `#` still opens on a
   tap.
+- **The install script installs each build's profile** (15.0's CS; the owner's answer of 18 December):
+  `scripts/install-release.sh` installs the phone's and the watch's builds with the profile Android
+  Studio writes beside each APK (the `.dm` in `<module>/release/baselineProfiles/`), so Android
+  compiles the app at install instead of the first night after an update. Only the one the build's
+  `output-metadata.json` lists for that very APK and the device's Android version goes, a zip holding
+  ART's profile and nothing else; anything in doubt, or a profile Android refuses, and the APK goes
+  alone, as before. A line then says what Android compiled.
 
 ### Fixed
 

@@ -88,6 +88,15 @@ says yes only for what it recognises, and anything else stops it or skips that d
   version; two phones or two watches need `-s <serial>` to name the one; a watch gets the
   watch build, then the face, and a device in doubt (the other build installed there, another
   key, no answer) gets nothing more;
+- the phone and watch builds go with their profile (15.0): the `.dm` Android Studio writes
+  beside each APK, in `<module>/release/baselineProfiles/`, so Android compiles the app at
+  install instead of the first night. Only the one the build's `output-metadata.json` lists for
+  that very APK (its file name and version) and the device's Android version goes, a zip
+  holding ART's profile and nothing else, copied with the APK; anything in doubt and the APK
+  goes alone, with a line saying why. A profile Android refuses leaves nothing installed, and
+  the APK then goes alone. After the install, a line says what Android compiled:
+  `speed-profile (install-dm)` once it used the profile. Keep each `<module>/release/` folder
+  as Android Studio writes it;
 - it installs a copy of each APK taken before the checks, asks first (`-y` doesn't), reads
   the version back after each install, and never uninstalls: an install refused for its key
   says so and stops, and nothing after it is installed.
