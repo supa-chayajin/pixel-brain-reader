@@ -121,8 +121,12 @@ object Workshop {
 
     fun cardsIn(draft: Draft, column: Column): List<Card> = draft.cards.filter { it.column == column.key }
 
-    /** The synthesis note's path: beside the meeting note. */
-    fun synthesisPath(meetingPath: String): String = meetingPath.removeSuffix(".md") + " (synthèse).md"
+    /** The synthesis note's path: beside the meeting note, named after it without what Obsidian refuses in a name. */
+    fun synthesisPath(meetingPath: String): String {
+        val folder = meetingPath.substringBeforeLast('/', "")
+        val name = MeetingFormat.fileTitle(meetingPath.substringAfterLast('/').removeSuffix(".md"))
+        return (if (folder.isEmpty()) "" else "$folder/") + "$name (synthèse).md"
+    }
 
     /** Nano's French prompt for the summary: the board, never more than [PROMPT_BUDGET] characters of it. */
     fun summaryPrompt(draft: Draft): String = buildString {

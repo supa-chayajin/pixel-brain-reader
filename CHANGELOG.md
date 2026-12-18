@@ -56,6 +56,11 @@ The int8 encoder waits, without a date.
   detection finds them; the move itself doesn't make it "changed", nor does a frontmatter edit made
   with it (Inbox filing). Every "last changed" the app shows follows, Connections, Wrapped, Focus and
   the leave briefings included.
+- **Meeting notes' names** (the owner's answer of 2026-12-18, after 15.0's MV check): a new meeting
+  note, and a workshop's synthesis, leave out the characters Obsidian refuses in a name (`#`, `^`,
+  `[`, `]`, `|`, `:` and the like), so "Sprint #12 review" makes "2026-12-18 Sprint 12 review" and
+  the links to it work in Obsidian and follow a move. A note already named with a `#` still opens on a
+  tap.
 
 ### Fixed
 

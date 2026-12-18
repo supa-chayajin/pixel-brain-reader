@@ -70,6 +70,11 @@ class WorkshopTest {
         draft = Workshop.next(draft, 25 * 60_000L)
         val path = Workshop.synthesisPath(draft.notePath)
         assertEquals("20_Projects/X/Réunions/2026-11-15 Atelier (synthèse).md", path)
+        // A meeting named with a sharp sign before 15.0 gets a synthesis named without it.
+        assertEquals(
+            "20_Projects/X/Réunions/2026-12-18 Sprint 12 review (synthèse).md",
+            Workshop.synthesisPath("20_Projects/X/Réunions/2026-12-18 Sprint #12 review.md")
+        )
 
         val note = Workshop.synthesis(draft, path, LocalDate.parse("2026-11-15"), "Un résumé court.")
 

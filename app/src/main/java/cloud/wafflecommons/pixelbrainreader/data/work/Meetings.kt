@@ -56,13 +56,21 @@ object MeetingFormat {
     private val OWNER = Regex("""(?<![\p{L}\p{N}_])@([\p{L}\p{N}_.\-]+)""")
     private val DATE_PREFIX = Regex("""^(\d{4}-\d{2}-\d{2})""")
     private val SPACES = Regex("""\s+""")
+    private val REFUSED_IN_NAMES = Regex("""[:*?"<>|\[\]#^]""")
 
     fun isMeeting(note: WorkNote): Boolean = note.tags.any { it.lowercase().removePrefix("#") in MEETING_TAGS }
 
     fun defaultFolder(workFolders: List<String>): String = workFolders.firstOrNull()?.let { "$it/Réunions" } ?: "30_Areas/Réunions"
 
-    fun path(folder: String, date: LocalDate, title: String): String =
-        "${folder.trim('/')}/$date ${title.trim().replace('/', '-').replace('\\', '-')}.md"
+    fun path(folder: String, date: LocalDate, title: String): String = "${folder.trim('/')}/$date ${fileTitle(title)}.md"
+
+    /**
+     * [title] as a note's name: a slash becomes a dash, and what Obsidian refuses in a name a space, since in a
+     * link `#` starts a heading and `^` a block ("Sprint #12 review" makes "Sprint 12 review", so the links to
+     * it work in Obsidian and follow a move); "Réunion" when nothing is left.
+     */
+    fun fileTitle(title: String): String = title.replace('/', '-').replace('\\', '-').replace(REFUSED_IN_NAMES, " ")
+        .replace(SPACES, " ").trim().trimEnd('.', ' ').ifEmpty { "Réunion" }
 
     /** A new meeting note: R1 frontmatter (tag `reunion`, `duration_min`), the agenda, notes, decisions and actions sections. */
     fun newMeeting(path: String, title: String, date: LocalDate, start: LocalTime?, durationMinutes: Int?, participants: String?, today: LocalDate): String = buildString {

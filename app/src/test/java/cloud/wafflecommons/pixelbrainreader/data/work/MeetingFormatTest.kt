@@ -14,6 +14,15 @@ class MeetingFormatTest {
     private val today = LocalDate.of(2026, 10, 18)
 
     @Test
+    fun `a new meeting note's name leaves out what Obsidian refuses in a name`() {
+        val date = LocalDate.of(2026, 12, 18)
+
+        assertEquals("30_Areas/Réunions/2026-12-18 Sprint 12 review.md", MeetingFormat.path("30_Areas/Réunions", date, "Sprint #12 review"))
+        assertEquals("30_Areas/Réunions/2026-12-18 Point A-B sync weekly.md", MeetingFormat.path("30_Areas/Réunions", date, "Point A/B: sync [weekly]?"))
+        assertEquals("30_Areas/Réunions/2026-12-18 Réunion.md", MeetingFormat.path("30_Areas/Réunions", date, " #|^ "))
+    }
+
+    @Test
     fun `a new meeting note has the template and reads back as a meeting`() {
         val path = MeetingFormat.path("20_Projects/Projet/Réunions/", LocalDate.of(2026, 10, 16), "Point / hebdo")
         assertEquals("20_Projects/Projet/Réunions/2026-10-16 Point - hebdo.md", path)
