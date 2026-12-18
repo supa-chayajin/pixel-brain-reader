@@ -67,6 +67,12 @@ brings the desktop's changes in before the monthly reports, written right after,
 weekly review it also fed went in 14.1, Q88). It dates
 from April 2026; the July change that made sync manual missed it, and 14.1 found it.
 
+**Vault pings (owner, 2026-12-18, 15.0's VP):** a check every 15 minutes may fetch from GitHub in
+the background, to tell the owner what the desktop left them (a new Claude report, a new or
+reworded `@moi` line, a hand-off ticked on the desktop). It never pulls, never rebases and never
+touches the vault's files, Room or today's board: only git's own refs and objects. It only posts
+notices; the owner's tap runs the sync. Asked for on 2026-11-27, placed first in 15.0 on 2026-12-17.
+
 ## 7. The daily note round-trips losslessly
 
 Whatever Room holds for the daily board must survive `MarkdownBurner.burn` →
@@ -182,6 +188,11 @@ Knowledge vault page lets a read-only device embed the notes and the days into i
 never the vault, so Days like this and the brain map are tuned on real notes before a signed
 build. Gemini Nano, Chat and Coach stay off there, private notes never enter it, the switch never
 makes the device a writer, and a release build neither offers nor honours it.
+
+*Vault pings* (15.0's VP, the owner's answer of 2026-12-18): the read-only tablet runs the same
+fetch-only check as the phone (decision 6). It writes nothing to the vault and pushes nothing; its
+fetch moves only git's own refs and objects, as its manual pull already does, and it repeats every
+ping the phone shows (accepted).
 
 ## 19. Every tag has a GitHub release
 
