@@ -317,6 +317,7 @@ class MainViewModelTest {
 
     @Test
     fun onWikiLinkClick_OpensTheNoteOfALinkToAHeading() = runTest {
+        coEvery { fileRepository.resolveLink("Plan#Goals") } returns null
         coEvery { fileRepository.resolveLink("Plan") } returns
             FileEntity(path = "30_Areas/Plan.md", name = "Plan.md", type = "file", downloadUrl = null)
 
@@ -327,6 +328,21 @@ class MainViewModelTest {
             withTimeout(5_000) { viewModel.uiState.first { it.selectedFilePath == "30_Areas/Plan.md" } }
         }
         assertEquals("30_Areas/Plan.md", state.selectedFilePath)
-        coVerify(exactly = 1) { fileRepository.resolveLink(any()) }
+        // The whole name first, then the note before the heading; "#Goals" alone asks nothing.
+        coVerify(exactly = 2) { fileRepository.resolveLink(any()) }
+    }
+
+    @Test
+    fun onWikiLinkClick_OpensANoteWhoseNameHoldsAHash() = runTest {
+        coEvery { fileRepository.resolveLink("2026-12-18 Sprint #12 review") } returns
+            FileEntity(path = "21_Work/Réunions/2026-12-18 Sprint #12 review.md", name = "2026-12-18 Sprint #12 review.md", type = "file", downloadUrl = null)
+
+        viewModel.onWikiLinkClick("[[2026-12-18 Sprint #12 review]]")
+
+        val state = withContext(Dispatchers.Default) {
+            withTimeout(5_000) { viewModel.uiState.first { it.selectedFilePath != null } }
+        }
+        assertEquals("21_Work/Réunions/2026-12-18 Sprint #12 review.md", state.selectedFilePath)
+        coVerify(exactly = 0) { fileRepository.resolveLink("2026-12-18 Sprint") }
     }
 }

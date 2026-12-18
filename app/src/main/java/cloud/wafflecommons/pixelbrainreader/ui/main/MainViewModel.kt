@@ -1161,29 +1161,38 @@ class MainViewModel @Inject constructor(
     }
 
     fun onWikiLinkClick(linkText: String) {
+        val whole = linkText.replace(WIKI_LINK_BRACKETS, "").split("|")[0].trim().removeSuffix("/")
         // `[[Note#Heading]]` and `[[Note#^block]]` open the note: what follows `#` is a place in it.
-        val cleanTarget = linkText.replace(WIKI_LINK_BRACKETS, "").split("|")[0].substringBefore('#').trim().removeSuffix("/")
+        // A name holding `#` itself ("Sprint #12 review") is tried whole first.
+        val beforeHeading = whole.substringBefore('#').trim().removeSuffix("/")
         // `[[#Heading]]` names a place in the note already open.
-        if (cleanTarget.isEmpty()) return
+        if (beforeHeading.isEmpty()) return
 
         viewModelScope.launch {
-            val allFolders = repository.getAllFolders()
-            val matchingFolder = allFolders.find { it.equals(cleanTarget, ignoreCase = true) || it.endsWith("/$cleanTarget", ignoreCase = true) }
-            if (matchingFolder != null) {
-                loadFolder(matchingFolder)
-                _userMessage.value = "📂 Opened ${matchingFolder.substringAfterLast("/")}"
-                return@launch
+            val targets = listOf(whole, beforeHeading).distinct()
+            for (target in targets) {
+                if (openLinkTarget(target)) return@launch
             }
-            val entity = repository.resolveLink(cleanTarget)
-            if (entity != null) {
-                if (entity.type == "dir") {
-                    loadFolder(entity.path)
-                    _userMessage.value = "📂 Opened ${entity.name}"
-                } else loadFile(entity.toDto())
-                return@launch
-            }
-            _userMessage.value = "Target '$cleanTarget' not found"
+            _userMessage.value = "Target '$beforeHeading' not found"
         }
+    }
+
+    /** Opens the folder or the file [target] names; false when nothing answers to it. */
+    private suspend fun openLinkTarget(target: String): Boolean {
+        val matchingFolder = repository.getAllFolders().find { it.equals(target, ignoreCase = true) || it.endsWith("/$target", ignoreCase = true) }
+        if (matchingFolder != null) {
+            loadFolder(matchingFolder)
+            _userMessage.value = "📂 Opened ${matchingFolder.substringAfterLast("/")}"
+            return true
+        }
+        val entity = repository.resolveLink(target) ?: return false
+        if (entity.type == "dir") {
+            loadFolder(entity.path)
+            _userMessage.value = "📂 Opened ${entity.name}"
+        } else {
+            loadFile(entity.toDto())
+        }
+        return true
     }
 
     /** A chat answer as an inbox note, with the notes the model saw as a `## Sources` section (E13). */
