@@ -159,10 +159,14 @@ class NoteMoves @Inject constructor(
         // Room's board is rewritten row by row: a failure inside it may have changed some rows already.
         var boardStarted = false
         var linked = 0
+        // A save writes the file, then indexes it: one that fails in the index has written already.
+        var editing: String? = null
+        var saving: RewrittenNote? = null
         try {
             if (edit != null && original != null) {
                 val text = edit(original)
                 if (text != original) {
+                    editing = text
                     noteRepository.saveNote(to, text)
                     edited = true
                 }
@@ -177,14 +181,20 @@ class NoteMoves @Inject constructor(
                 val text = fileRepository.readFile(candidate) ?: continue
                 if (MirrorNotes.isGenerated(candidate, text)) continue
                 val result = rewrite(text) ?: continue
+                val rewriting = RewrittenNote(candidate, if (candidate == to && original != null) original else text, result)
+                saving = rewriting
                 noteRepository.saveNote(candidate, result)
-                rewritten += RewrittenNote(candidate, if (candidate == to && original != null) original else text, result)
+                saving = null
+                rewritten += rewriting
                 linked++
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "A move stopped halfway: ${e.javaClass.simpleName}")
+            // The save that failed counts as written when its file holds what it was writing.
+            if (!edited && editing != null && landed(to, editing)) edited = true
+            saving?.let { if (landed(it.path, it.after)) { rewritten += it; linked++ } }
             // Nothing written but the move and its own edit: put both back, as if refused.
             if (rewritten.isEmpty() && board != true && !boardStarted && putBack(to, from, original.takeIf { edited })) {
                 return MoveOutcome.Refused("Couldn't move it: ${e.message ?: e.javaClass.simpleName}")
@@ -199,6 +209,18 @@ class NoteMoves @Inject constructor(
 
         val record = MoveRecord(from, to, moves, rewritten, linked, today, board == true || boardStarted, pathsBefore, pathsAfter)
         return commit(record, message(from, to, linked))
+    }
+
+    /**
+     * Whether a save that failed had written [text] at [path] first ([NoteRepository.saveNote] writes the file,
+     * then indexes it): the file holds it, or can't be read, so it may have.
+     */
+    private suspend fun landed(path: String, text: String): Boolean = try {
+        fileRepository.readFile(path) == text
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        true
     }
 
     /**
@@ -244,6 +266,7 @@ class NoteMoves @Inject constructor(
             if (dayEnded) listOf(dailyNotePath(record.today) to null) else emptyList()
         var board = false
         var boardStarted = false
+        var saving: RewrittenNote? = null
         try {
             for ((written, note) in notes) {
                 val path = backTo[written] ?: written
@@ -251,8 +274,11 @@ class NoteMoves @Inject constructor(
                 // Untouched since the move: its text before, whole; changed since: only the links go back.
                 val restored = if (note != null && text == note.after) note.before else rewrite(text)
                 if (restored != null && restored != text) {
+                    val undoing = RewrittenNote(path, text, restored)
+                    saving = undoing
                     noteRepository.saveNote(path, restored)
-                    undone += RewrittenNote(path, text, restored)
+                    saving = null
+                    undone += undoing
                 }
             }
             if (record.todayRewritten && !dayEnded) {
@@ -264,6 +290,7 @@ class NoteMoves @Inject constructor(
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "An undo stopped halfway: ${e.javaClass.simpleName}")
+            saving?.let { if (landed(it.path, it.after)) undone += it }
             if (undone.isEmpty() && !boardStarted && putBack(record.from, record.to, null)) {
                 return MoveOutcome.Refused("Couldn't move it back: ${e.message ?: e.javaClass.simpleName}")
             }

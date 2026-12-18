@@ -327,6 +327,49 @@ class NoteMovesTest {
     }
 
     @Test
+    fun `an edit whose save wrote the file before the index failed is put back too`() = runBlocking {
+        val original = "---\nstatus: inbox\n---\n# Idea"
+        disk["00_Inbox/Idea.md"] = original
+        disk["30_Areas/Hub.md"] = "See [[00_Inbox/Idea]]."
+        // The file is written, then the index update fails; the save that puts it back goes through.
+        var saves = 0
+        coEvery { noteRepository.saveNote("30_Areas/Idea.md", any()) } answers {
+            disk[firstArg()] = secondArg()
+            if (saves++ == 0) throw java.io.IOException("database or disk is full")
+        }
+
+        val outcome = noteMoves.relocate("00_Inbox/Idea.md", "30_Areas/Idea.md") { it.replace("status: inbox", "status: filed") }
+
+        assertTrue(outcome is MoveOutcome.Refused)
+        assertEquals(original, disk["00_Inbox/Idea.md"])
+        assertNull(disk["30_Areas/Idea.md"])
+        assertEquals("See [[00_Inbox/Idea]].", disk["30_Areas/Hub.md"])
+        coVerify(exactly = 0) { git.commit(any()) }
+    }
+
+    @Test
+    fun `a link rewrite whose save wrote the file before the index failed counts as written, in a move and its Undo`() = runBlocking {
+        disk["00_Inbox/Plan.md"] = "# Plan"
+        disk["30_Areas/A.md"] = "See [[00_Inbox/Plan]]."
+        // Every save of A writes the file, then the index update fails.
+        coEvery { noteRepository.saveNote("30_Areas/A.md", any()) } answers {
+            disk[firstArg()] = secondArg()
+            throw java.io.IOException("database or disk is full")
+        }
+
+        val record = (noteMoves.relocate("00_Inbox/Plan.md", "20_Projects/Plan.md") as MoveOutcome.Done).record
+        assertEquals("# Plan", disk["20_Projects/Plan.md"])
+        assertEquals("See [[20_Projects/Plan]].", disk["30_Areas/A.md"])
+        assertEquals(listOf("30_Areas/A.md"), record.rewritten.map { it.path })
+        coVerify(exactly = 1) { git.commit("Move 00_Inbox/Plan.md to 20_Projects/Plan.md (links updated in 1 note)") }
+
+        noteMoves.undo(record)
+        assertEquals("# Plan", disk["00_Inbox/Plan.md"])
+        assertNull(disk["20_Projects/Plan.md"])
+        assertEquals("See [[00_Inbox/Plan]].", disk["30_Areas/A.md"])
+    }
+
+    @Test
     fun `an Undo once the move's day has ended puts the links back in its note, never re-burning the board`() = runBlocking {
         disk["00_Inbox/Plan.md"] = "# Plan"
         coEvery { board.rewriteText(today, any()) } returns true // the day's board linked to it
