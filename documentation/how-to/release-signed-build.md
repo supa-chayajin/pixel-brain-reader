@@ -26,11 +26,13 @@ signing, start the minified app on the emulator:
 ```bash
 # The Fold_Emulator has a lock-screen PIN: unlock it once after a cold boot,
 # or apps (and instrumented tests) can't start.
-./gradlew :app:connectedDebugAndroidTest              # device-side tests (ICU regex…)
+# PHONE = the phone emulator's serial (adb devices -l: its model is sdk_gphone…), never the
+# watch emulator's: it holds the watch app, which carries the phone's application id.
+ANDROID_SERIAL=$PHONE ./gradlew :app:connectedDebugAndroidTest   # device-side tests (ICU regex…)
 ./gradlew :app:assembleRelease                        # debug-signed: keys absent from local.properties
-adb -s emulator-5554 install -r app/build/outputs/apk/release/app-release.apk
-adb -s emulator-5554 shell monkey -p cloud.wafflecommons.pixelbrainreader 1
-adb -s emulator-5554 logcat -b crash -d               # must stay empty
+adb -s $PHONE install -r app/build/outputs/apk/release/app-release.apk
+adb -s $PHONE shell monkey -p cloud.wafflecommons.pixelbrainreader 1
+adb -s $PHONE logcat -b crash -d                      # must stay empty
 ```
 
 **`connectedDebugAndroidTest` uninstalls the app when it finishes**, which wipes the
