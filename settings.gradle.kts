@@ -27,3 +27,5 @@ include(":wear")
 include(":wearbridge")
 // The watch face, resource only (v14, WF; the owner's Q29, Q31).
 include(":watchface")
+// The app's start-up profile, generated and measured on the phone emulator (15.0's CS).
+include(":baselineprofile")

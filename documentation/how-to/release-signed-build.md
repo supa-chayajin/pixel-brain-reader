@@ -47,6 +47,37 @@ uninstall): the emulator is the place to catch release-only bugs. v10.0.0's
 frozen-widgets bug (stripped WorkManager `InputMerger` constructor) was the
 first one caught this way.
 
+## 1a. Refresh the start-up profile (from 15.0)
+
+The app ships its own start-up profile, `app/src/main/generated/baselineProfiles/`: what a start
+to Daily and the first screens run, which Android compiles ahead of time, and which R8 lays out
+first in the APK. Refresh it on the phone emulator when the start's code changed (a new block on
+Daily, a library update), then commit it on its own:
+
+```bash
+# The emulator must be logged in: the walk stops with "Daily didn't show" on the login screen.
+ANDROID_SERIAL=$PHONE ./gradlew :app:generateBaselineProfile \
+    -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true
+git diff --stat app/src/main/generated/baselineProfiles
+```
+
+To measure a cold start without the profile and with it (the emulator's numbers compare the two,
+never a device's):
+
+```bash
+ANDROID_SERIAL=$PHONE ./gradlew :baselineprofile:connectedBenchmarkReleaseAndroidTest \
+    -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.enabledRules=Macrobenchmark \
+    -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true
+```
+
+Each takes about half an hour on the Mac. Both install the plugin's builds over the emulator's
+debug app, signed with the debug key, so its data (the sandbox login) stays; `ANDROID_SERIAL` keeps
+them off every other device, and the property keeps the app installed after the run. The app's
+install over itself needs about 1.6 GB free on the emulator: the measure's traces, once Gradle has
+copied them, can go from `/sdcard/Android/media/cloud.wafflecommons.pixelbrainreader.baselineprofile/`,
+and the test app with `adb uninstall cloud.wafflecommons.pixelbrainreader.baselineprofile`. Put the
+debug build back afterwards: `ANDROID_SERIAL=$PHONE ./gradlew :app:installDebug`.
+
 ## 2. Produce the signed APKs
 
 Build them in **Android Studio** (Build → Generate Signed App Bundle / APK → APK →
