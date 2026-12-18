@@ -101,6 +101,11 @@ class PrivateJournalActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 15.0's SD6: the private journal and People stay the phone's.
+        if (VaultWriteGate.secondDevice) {
+            finish()
+            return
+        }
         // 14.1 (WO7): the vault reminder opened here, so the watch's copy goes.
         if (savedInstanceState == null) watchCopies.onOpened(intent)
         

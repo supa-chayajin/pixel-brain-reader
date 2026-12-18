@@ -105,7 +105,9 @@ class MissionLogRepository @Inject constructor(
         }
     }
 
+    /** A month's entries; none on a second device, where the mission log stays the phone's (15.0's SD6). */
     suspend fun entries(month: YearMonth): List<LogEntry> = withContext(Dispatchers.IO) {
+        if (VaultWriteGate.secondDevice) return@withContext emptyList()
         read(MissionLogFormat.pathFor(currentSettings(), month))?.let(MissionLogFormat::parse).orEmpty()
     }
 

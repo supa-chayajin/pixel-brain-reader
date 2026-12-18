@@ -46,7 +46,7 @@ fun NanoSettingsScreen(onBack: () -> Unit, viewModel: NanoSettingsViewModel = hi
                 // LocalAiManager is off on a read-only device (settled decision #18).
                 row {
                     SettingsNote(
-                        "The AI is off on this read-only device.",
+                        "The AI is off on this ${VaultWriteGate.roleName}.",
                         modifier = Modifier.settingsAnchor(SettingsAnchors.MODEL)
                     )
                 }

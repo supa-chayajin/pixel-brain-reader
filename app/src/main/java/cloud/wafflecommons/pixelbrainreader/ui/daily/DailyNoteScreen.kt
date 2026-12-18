@@ -306,7 +306,8 @@ fun DailyNoteScreen(
                 },
                 actions = {
                     val context = androidx.compose.ui.platform.LocalContext.current
-                    FilledTonalIconButton(
+                    // 15.0's SD6: the private journal stays the phone's; a second device has no way in.
+                    if (!VaultWriteGate.secondDevice) FilledTonalIconButton(
                         onClick = {
                             val intent = android.content.Intent(context, cloud.wafflecommons.pixelbrainreader.ui.privatevault.PrivateJournalActivity::class.java)
                             context.startActivity(intent)

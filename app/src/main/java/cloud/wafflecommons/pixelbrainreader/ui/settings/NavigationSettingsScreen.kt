@@ -91,7 +91,7 @@ fun NavigationSettingsScreen(onBack: () -> Unit, viewModel: NavigationSettingsVi
                     TabLine(
                         label = tab.label,
                         icon = tab.icon,
-                        note = if (key == Screen.Chat && readOnly) "Off on this read-only device" else null,
+                        note = if (key == Screen.Chat && readOnly) "Off on this ${VaultWriteGate.roleName}" else null,
                         shown = shownIn(config, key),
                         appearance = appearance,
                         readOnly = readOnly,

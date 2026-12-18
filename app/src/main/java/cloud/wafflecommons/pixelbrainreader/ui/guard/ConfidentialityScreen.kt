@@ -108,7 +108,7 @@ fun ConfidentialityScreen(
     val scope = rememberCoroutineScope()
     val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken -> viewModel.readPhoto(taken) }
     // This device's word for itself in the page's lines (15.0's SD4).
-    val here = if (VaultWriteGate.secondDevice) "this device" else "this phone"
+    val here = VaultWriteGate.thisDevice
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { viewModel.messages.collect { snackbarHostState.showSnackbar(it) } }

@@ -72,7 +72,7 @@ class PsnAccount @Inject constructor(
     /** Signs in with what the owner pasted (the NPSSO, or the page's whole answer). */
     suspend fun connect(pasted: String, now: Long = System.currentTimeMillis()): Result<Unit> {
         if (VaultWriteGate.refuses()) {
-            return Result.failure(PsnException(PsnException.Kind.NOT_CONFIGURED, "Read-only device: connect PlayStation on your phone."))
+            return Result.failure(PsnException(PsnException.Kind.NOT_CONFIGURED, VaultWriteGate.onYourPhone("connect PlayStation on your phone.")))
         }
         val npsso = PsnClient.cleanNpsso(pasted)
         if (npsso == null) {

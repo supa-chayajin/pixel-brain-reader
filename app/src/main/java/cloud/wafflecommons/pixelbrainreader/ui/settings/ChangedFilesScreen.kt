@@ -125,7 +125,7 @@ fun ChangedFilesScreen(
                 Box(Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) { LoadingIndicator() }
             }
             state.unreadable -> item(key = "unreadable") {
-                SettingsNote("This phone's copy of the vault couldn't be read.", shape = segmentShape(0, 1))
+                SettingsNote((if (VaultWriteGate.secondDevice) "This device" else "This phone") + "'s copy of the vault couldn't be read.", shape = segmentShape(0, 1))
             }
             files.isEmpty() -> item(key = "empty") {
                 SettingsNote(changedFilesEmptyLine(readOnly), shape = segmentShape(0, 1))
@@ -147,12 +147,12 @@ fun ChangedFilesScreen(
  */
 internal fun changedFilesSummaryLine(readOnly: Boolean): String =
     if (readOnly) "A read-only device never changes the vault: nothing waits here, and each sync brings GitHub's changes in."
-    else "Saved on this phone, not on GitHub yet. Push now sends them and never brings GitHub's changes in."
+    else "Saved on ${VaultWriteGate.thisDevice}, not on GitHub yet. Push now sends them and never brings GitHub's changes in."
 
 /** The empty list's line; a read-only device saved nothing, so it never says it did. */
 internal fun changedFilesEmptyLine(readOnly: Boolean): String =
     if (readOnly) "Nothing waiting: this device holds nothing GitHub doesn't have."
-    else "Nothing waiting: GitHub has everything this phone saved."
+    else "Nothing waiting: GitHub has everything ${VaultWriteGate.thisDevice} saved."
 
 private fun waitingTitle(count: Int?): String = when (count) {
     null -> "Reading the changes…"
@@ -170,8 +170,8 @@ private fun outcomeTitle(outcome: PushNowOutcome): String = when (outcome) {
 }
 
 private fun outcomeLine(outcome: PushNowOutcome): String = when (outcome) {
-    PushNowOutcome.PUSHED -> "GitHub has everything this phone saved."
-    PushNowOutcome.HELD -> "A change holds a protected name or a secret: it stays on this phone until you review it."
+    PushNowOutcome.PUSHED -> "GitHub has everything ${VaultWriteGate.thisDevice} saved."
+    PushNowOutcome.HELD -> "A change holds a protected name or a secret: it stays on ${VaultWriteGate.thisDevice} until you review it."
     PushNowOutcome.REJECTED -> "Sync first (pull to refresh on Daily), then push what's left."
     PushNowOutcome.READ_ONLY -> "A read-only device pushes nothing."
     PushNowOutcome.FAILED -> "Check the network, then try again."

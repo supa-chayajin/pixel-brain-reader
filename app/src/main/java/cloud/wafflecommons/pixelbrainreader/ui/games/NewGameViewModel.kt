@@ -3,6 +3,7 @@ package cloud.wafflecommons.pixelbrainreader.ui.games
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.games.GamePageCreation
 import cloud.wafflecommons.pixelbrainreader.data.games.GameState
 import cloud.wafflecommons.pixelbrainreader.data.games.GameTemplate
@@ -58,7 +59,7 @@ internal object NewGameLines {
             pageTitle = result.page.title,
             anyway = true
         )
-        NewGameResult.ReadOnly -> NewGameRefusal("Read-only device: add games on your phone.")
+        NewGameResult.ReadOnly -> NewGameRefusal(VaultWriteGate.onYourPhone("add games on your phone."))
         NewGameResult.Failed -> NewGameRefusal("The page couldn't be written.")
         is NewGameResult.Refused -> refusal(result.why)
     }

@@ -198,7 +198,7 @@ class XboxAccount @Inject constructor(
         return fresh
     }
 
-    private fun readOnly() = XboxException(XboxException.Kind.NOT_CONFIGURED, "Read-only device: connect Xbox on your phone.")
+    private fun readOnly() = XboxException(XboxException.Kind.NOT_CONFIGURED, VaultWriteGate.onYourPhone("connect Xbox on your phone."))
 
     private fun expired() = XboxException(XboxException.Kind.SIGN_IN_EXPIRED, "The code expired: Connect again.")
 

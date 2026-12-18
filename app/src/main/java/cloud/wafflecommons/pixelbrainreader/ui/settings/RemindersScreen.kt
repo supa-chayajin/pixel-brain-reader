@@ -88,7 +88,7 @@ fun RemindersScreen(
 
     SettingsPageScaffold(page = SettingsPage.REMINDERS, onBack = onBack) {
         if (VaultWriteGate.readOnly) {
-            SettingsGroup { row { SettingsNote("Reminders don't run on a read-only device; vault pings do.") } }
+            SettingsGroup { row { SettingsNote("Reminders don't run on a ${VaultWriteGate.roleName}; vault pings do.") } }
         }
 
         // --- Evening check-in ---

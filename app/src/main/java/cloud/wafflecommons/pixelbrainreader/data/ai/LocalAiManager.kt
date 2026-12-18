@@ -101,7 +101,7 @@ class LocalAiManager @Inject constructor(
         // No AI on a read-only device (DeviceRole): no probe, no download, no pre-load, and every
         // generation fails fast on this state.
         if (VaultWriteGate.readOnly) {
-            _nanoState.value = NanoState.Unavailable(READ_ONLY_REASON)
+            _nanoState.value = NanoState.Unavailable("the AI is off on this ${VaultWriteGate.roleName}")
             return@withContext
         }
         if (_nanoState.value is NanoState.Downloading) return@withContext
@@ -480,7 +480,6 @@ class LocalAiManager @Inject constructor(
     }
 
     private companion object {
-        const val READ_ONLY_REASON = "the AI is off on this read-only device"
         // Generous — the first inference after a fresh (re)download reloads the model into
         // memory and can take a while. Chat streaming uses its own tighter budget.
         const val INFERENCE_TIMEOUT_MS = 120_000L

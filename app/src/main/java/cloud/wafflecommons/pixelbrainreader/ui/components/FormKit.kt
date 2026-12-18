@@ -232,6 +232,15 @@ const val SECOND_DEVICE_NOTICE = "Change this on your phone."
 /** The notice for this device's role. */
 fun readOnlyNotice(): String = if (VaultWriteGate.secondDevice) SECOND_DEVICE_NOTICE else READ_ONLY_NOTICE
 
+/**
+ * A page this device leaves to the phone (15.0's SD6: a second device has no mission log): its name
+ * and one line, and nothing read.
+ */
+@Composable
+fun PhoneOnlyPage(title: String, icon: ImageVector, line: String, onBack: () -> Unit) {
+    FormScaffold(title = title, onBack = onBack, icon = icon) { EmptyHint(line) }
+}
+
 /** A short centered message for empty lists. */
 @Composable
 fun EmptyHint(text: String, modifier: Modifier = Modifier) {

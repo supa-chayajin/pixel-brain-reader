@@ -7,11 +7,14 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 
 /**
- * Thrown when a read-only device is asked to change the vault. An [IOException], so the code that
- * already handles a failed write handles this one too.
+ * Thrown when a read-only device is asked to change the vault, or a second device what stays the
+ * phone's (15.0's SD6: the default message says which). An [IOException], so the code that already
+ * handles a failed write handles this one too.
  */
 class ReadOnlyDeviceException(
-    message: String = "This device is read-only: it never changes the vault."
+    message: String =
+        if (VaultWriteGate.secondDevice) VaultWriteGate.SECOND_DEVICE_REFUSAL
+        else "This device is read-only: it never changes the vault."
 ) : IOException(message)
 
 /**
@@ -64,6 +67,21 @@ object VaultWriteGate {
     /** What the screens say when a write is refused, for this device's role. */
     val refusalMessage: String
         get() = if (secondDevice) SECOND_DEVICE_REFUSAL else REFUSAL_MESSAGE
+
+    /**
+     * A line for what this device leaves to the phone (15.0's SD6): "Read-only device: [line]" on the
+     * read-only device, [line] with a capital on a second device, which writes, only not this.
+     */
+    fun onYourPhone(line: String): String =
+        if (secondDevice) line.replaceFirstChar { it.uppercaseChar() } else "Read-only device: $line"
+
+    /** This device's role in a line both kinds read (15.0's SD6): "second device", else "read-only device". */
+    val roleName: String
+        get() = if (secondDevice) "second device" else "read-only device"
+
+    /** What a line calls the device the app runs on, where a second device reads it too (15.0's SD6). */
+    val thisDevice: String
+        get() = if (secondDevice) "this device" else "this phone"
 
     /**
      * For writers that report failures by exception: throws [ReadOnlyDeviceException] on a

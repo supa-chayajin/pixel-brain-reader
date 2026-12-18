@@ -75,7 +75,7 @@ class PsnSync @Inject constructor(
         writeClock: () -> Long = System::currentTimeMillis
     ): Result<PsnSyncSummary> {
         if (VaultWriteGate.readOnly) {
-            return Result.failure(PsnException(PsnException.Kind.NOT_CONFIGURED, "Read-only device: PlayStation syncs on your phone."))
+            return Result.failure(PsnException(PsnException.Kind.NOT_CONFIGURED, VaultWriteGate.onYourPhone("PlayStation syncs on your phone.")))
         }
         if (!account.configured || !account.isConnected()) {
             return Result.failure(PsnException(PsnException.Kind.NOT_CONFIGURED, "PlayStation isn't connected."))

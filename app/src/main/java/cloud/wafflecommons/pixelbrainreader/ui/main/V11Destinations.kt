@@ -1,12 +1,15 @@
 package cloud.wafflecommons.pixelbrainreader.ui.main
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.EventNote
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material.icons.rounded.ViewKanban
 import androidx.compose.runtime.LaunchedEffect
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavGraphBuilder
+import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
+import cloud.wafflecommons.pixelbrainreader.ui.components.PhoneOnlyPage
 import cloud.wafflecommons.pixelbrainreader.ui.review.ReviewNoteViewModel
 import cloud.wafflecommons.pixelbrainreader.ui.components.HubEmptyPane
 import cloud.wafflecommons.pixelbrainreader.ui.components.HubListDetail
@@ -253,11 +256,21 @@ fun NavGraphBuilder.v11Destinations(navController: NavHostController, openNote: 
         V11Routes.MISSION_LOG,
         arguments = listOf(navArgument("add") { type = NavType.BoolType; defaultValue = false })
     ) { entry ->
-        MissionLogScreen(
-            startWithAdd = entry.arguments?.getBoolean("add") ?: false,
-            onBack = { navController.popBackStack() },
-            onOpenNote = openNote
-        )
+        // 15.0's SD6: the mission log stays the phone's; a second device reads none.
+        if (VaultWriteGate.secondDevice) {
+            PhoneOnlyPage(
+                title = "Mission log",
+                icon = Icons.AutoMirrored.Rounded.EventNote,
+                line = "The mission log stays on your phone.",
+                onBack = { navController.popBackStack() }
+            )
+        } else {
+            MissionLogScreen(
+                startWithAdd = entry.arguments?.getBoolean("add") ?: false,
+                onBack = { navController.popBackStack() },
+                onOpenNote = openNote
+            )
+        }
     }
     // 13.4: the Settings pages added with the new map (the Modes hub's short pages, Games, Privacy
     // & safety, Vault & device).

@@ -74,7 +74,7 @@ class XboxSync @Inject constructor(
         writeClock: () -> Long = System::currentTimeMillis
     ): Result<XboxSyncSummary> {
         if (VaultWriteGate.readOnly) {
-            return Result.failure(XboxException(XboxException.Kind.NOT_CONFIGURED, "Read-only device: Xbox syncs on your phone."))
+            return Result.failure(XboxException(XboxException.Kind.NOT_CONFIGURED, VaultWriteGate.onYourPhone("Xbox syncs on your phone.")))
         }
         if (!account.configured || !account.isConnected()) {
             return Result.failure(XboxException(XboxException.Kind.NOT_CONFIGURED, "Xbox isn't connected."))

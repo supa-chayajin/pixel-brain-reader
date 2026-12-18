@@ -27,6 +27,9 @@ fun PrivateJournalSettingsScreen(onBack: () -> Unit, viewModel: PrivateJournalSe
     val context = LocalContext.current
 
     SettingsPageScaffold(page = SettingsPage.PRIVATE_JOURNAL, onBack = onBack) {
+        if (VaultWriteGate.secondDevice) {
+            SettingsGroup { row { SettingsNote("The private journal and People stay on your phone: this device never opens them.") } }
+        }
         SettingsGroup {
             row {
                 SettingsChoiceRow(
@@ -45,7 +48,7 @@ fun PrivateJournalSettingsScreen(onBack: () -> Unit, viewModel: PrivateJournalSe
                     checked = privateNotesInAi,
                     onCheckedChange = viewModel::setPrivateNotesInAi,
                     description = when {
-                        readOnly -> "The AI is off on this read-only device."
+                        readOnly -> "The AI is off on this ${VaultWriteGate.roleName}."
                         privateNotesInAi -> "On: while the private journal is unlocked, its notes are embedded and Chat reads them."
                         else -> "Off: your private vault is never embedded, and Chat never reads it."
                     },
@@ -58,7 +61,7 @@ fun PrivateJournalSettingsScreen(onBack: () -> Unit, viewModel: PrivateJournalSe
                 SettingsRow(
                     title = "Change password",
                     description = if (readOnly) {
-                        "Read-only device: change it on your phone."
+                        VaultWriteGate.onYourPhone("change it on your phone.")
                     } else {
                         "In the journal's menu, once it's unlocked"
                     },

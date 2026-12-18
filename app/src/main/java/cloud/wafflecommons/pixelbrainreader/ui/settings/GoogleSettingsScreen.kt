@@ -64,7 +64,7 @@ fun GoogleSettingsScreen(onBack: () -> Unit, viewModel: GoogleSettingsViewModel 
             }
             row { SettingsNote("The app imports your events and tasks and never changes them.") }
             if (readOnly) {
-                row { SettingsNote("Calendar and tasks aren't imported on a read-only device.") }
+                row { SettingsNote("Calendar and tasks aren't imported on a ${VaultWriteGate.roleName}.") }
             }
         }
     }

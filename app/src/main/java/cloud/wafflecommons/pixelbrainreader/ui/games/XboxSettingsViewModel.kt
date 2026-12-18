@@ -119,7 +119,7 @@ class XboxSettingsViewModel @Inject constructor(
     fun connect() {
         if (connecting?.isActive == true || _state.value.busy) return
         if (VaultWriteGate.refuses()) {
-            _state.update { it.copy(readOnly = true, code = null, message = READ_ONLY_MESSAGE) }
+            _state.update { it.copy(readOnly = true, code = null, message = VaultWriteGate.onYourPhone("connect Xbox on your phone.")) }
             return
         }
         connecting = launchAction {
@@ -222,7 +222,6 @@ class XboxSettingsViewModel @Inject constructor(
         /** Microsoft's refresh token lasts 90 days, renewed at each use (each sync). */
         const val REFRESH_LIFETIME_MS = 90L * 86_400_000L
 
-        const val READ_ONLY_MESSAGE = "Read-only device: connect Xbox on your phone."
 
         /** Once Microsoft answered, while the first sync runs. */
         const val SIGNED_IN_MESSAGE = "Signed in. The first sync is reading your Xbox games…"

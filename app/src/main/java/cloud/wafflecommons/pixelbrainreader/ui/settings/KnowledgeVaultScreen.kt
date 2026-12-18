@@ -53,7 +53,7 @@ fun KnowledgeVaultScreen(onBack: () -> Unit, viewModel: KnowledgeVaultViewModel 
             if (ReadOnlyIndexing.offered) {
                 row {
                     SettingsSwitchRow(
-                        title = "Index on this read-only device",
+                        title = "Index on this ${VaultWriteGate.roleName}",
                         checked = readOnlyIndexing,
                         onCheckedChange = viewModel::setReadOnlyIndexing,
                         description = "Debug builds only: embeds the notes and the days into this device's own database, the days first, for Days like this. Gemini Nano, Chat and Coach stay off, private notes stay out, and nothing is written to the vault.",
@@ -65,8 +65,8 @@ fun KnowledgeVaultScreen(onBack: () -> Unit, viewModel: KnowledgeVaultViewModel 
                 SettingsNote(
                     when {
                         !readOnly -> "Notes are embedded on this phone in the background each time the app starts, only the passages that changed. Tap below to start now."
-                        indexes -> "The debug switch is on: this read-only device embeds the notes and the days into its own database. The vault is never written."
-                        else -> "The AI is off on this read-only device: the vault is not embedded. Search and the link check still work."
+                        indexes -> "The debug switch is on: this ${VaultWriteGate.roleName} embeds the notes and the days into its own database. The vault is never written."
+                        else -> "The AI is off on this ${VaultWriteGate.roleName}: the vault is not embedded. Search and the link check still work."
                     }
                 )
             }

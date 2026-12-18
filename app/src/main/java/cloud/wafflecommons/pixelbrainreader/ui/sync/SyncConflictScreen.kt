@@ -188,7 +188,7 @@ fun SyncConflictScreen(onBack: () -> Unit, viewModel: SyncConflictViewModel = hi
         if (pushed != null) {
             Text(
                 if (pushed) "Resolved and pushed to GitHub. A sync is bringing the app up to date."
-                else "Resolved on this phone. GitHub changed again meanwhile: the sync starting now sends it.",
+                else "Resolved on ${VaultWriteGate.thisDevice}. GitHub changed again meanwhile: the sync starting now sends it.",
                 style = MaterialTheme.typography.bodyLarge
             )
             Button(onClick = onBack, shapes = ButtonDefaults.shapes()) { Text("Done") }
@@ -213,7 +213,7 @@ fun SyncConflictScreen(onBack: () -> Unit, viewModel: SyncConflictViewModel = hi
             return@SettingsPageScaffold
         }
         Text(
-            "These files changed both on this phone and on GitHub. Choose what each becomes: the result is one commit on top of GitHub's, and syncing resumes.",
+            "These files changed both on ${VaultWriteGate.thisDevice} and on GitHub. Choose what each becomes: the result is one commit on top of GitHub's, and syncing resumes.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -332,9 +332,9 @@ private fun ConflictDiff(theirs: String?, mine: String?) {
     }
     val sideBySide = isMediumOrWider()
     when {
-        mine == null -> DiffLabel("Deleted on this phone.")
+        mine == null -> DiffLabel("Deleted on ${VaultWriteGate.thisDevice}.")
         theirs == null -> DiffLabel("Deleted on GitHub.")
-        !sideBySide -> DiffLabel("− GitHub · + this phone")
+        !sideBySide -> DiffLabel("− GitHub · + ${VaultWriteGate.thisDevice}")
     }
     val shown = rows ?: return
     Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerLowest, modifier = Modifier.fillMaxWidth()) {
@@ -344,7 +344,7 @@ private fun ConflictDiff(theirs: String?, mine: String?) {
                 Row(Modifier.fillMaxWidth()) {
                     DiffLabel("GitHub", Modifier.weight(1f))
                     Spacer(Modifier.width(8.dp))
-                    DiffLabel("This phone", Modifier.weight(1f))
+                    DiffLabel(if (VaultWriteGate.secondDevice) "This device" else "This phone", Modifier.weight(1f))
                 }
                 sides.take(DIFF_ROWS).forEach { SideBySideRow(it) }
                 sides.size
@@ -411,7 +411,7 @@ private fun EditConflictDialog(name: String, text: String, onTextChange: (String
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "Each disagreement shows this phone's lines, then GitHub's, between markers: keep what you want and delete the rest, markers included.",
+                    "Each disagreement shows ${VaultWriteGate.thisDevice}'s lines, then GitHub's, between markers: keep what you want and delete the rest, markers included.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

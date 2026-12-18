@@ -26,6 +26,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.ui.games.syncedLabel
 import java.time.LocalDate
 
@@ -76,7 +77,7 @@ fun GamesSettingsScreen(onBack: () -> Unit, onOpen: (String) -> Unit, viewModel:
                     below = {
                         when {
                             state.readOnly -> Text(
-                                "Game sessions don't start on a read-only device.",
+                                "Game sessions don't start on a ${VaultWriteGate.roleName}.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

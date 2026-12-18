@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.games.GameMaps
 import cloud.wafflecommons.pixelbrainreader.data.games.MapEditResult
 
@@ -101,6 +102,6 @@ fun MapEditResult.message(saved: String): String = when (this) {
     MapEditResult.NOT_PUBLIC_HTTPS -> "Only a public https address can be a map."
     MapEditResult.ALREADY_THERE -> "That map is already on this game's page."
     MapEditResult.GONE -> "The page or the map changed meanwhile: look again."
-    MapEditResult.READ_ONLY -> "Read-only device: change maps on your phone."
+    MapEditResult.READ_ONLY -> VaultWriteGate.onYourPhone("change maps on your phone.")
     MapEditResult.FAILED -> "The game's page couldn't be saved."
 }

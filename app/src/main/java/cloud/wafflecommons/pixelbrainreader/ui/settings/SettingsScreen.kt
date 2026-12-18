@@ -228,7 +228,7 @@ private fun homeDescription(entry: SettingsEntry, appearance: ModeAppearance, pe
         (if (files == 1) "1 file" else "$files files") + " changed both here and on GitHub: syncing waits for your choice"
     } ?: SettingsIndex.text(entry.description, appearance)
     SettingsIndex.DEVICE -> "Pixel Brain Reader ${BuildConfig.VERSION_NAME} · " +
-        (if (VaultWriteGate.readOnly) "read-only device" else "this device writes the vault")
+        (if (VaultWriteGate.readOnly) VaultWriteGate.roleName else "this device writes the vault")
     else -> SettingsIndex.text(entry.description, appearance)
 }
 

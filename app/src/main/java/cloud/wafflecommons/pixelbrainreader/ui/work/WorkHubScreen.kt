@@ -1,6 +1,7 @@
 package cloud.wafflecommons.pixelbrainreader.ui.work
 
 import androidx.compose.ui.Modifier
+import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.ui.components.CardGrid
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -151,7 +152,8 @@ fun WorkHubScreen(
             )
         }
         if (!visibility.hideWork && !visibility.hideHealth) overload?.let { OverloadCard(it, breakdown) }
-        SectionCard(
+        // 15.0's SD6: the mission log stays the phone's.
+        if (!VaultWriteGate.secondDevice) SectionCard(
             title = "Mission log",
             icon = Icons.AutoMirrored.Rounded.EventNote,
             subtitle = when {
@@ -168,8 +170,10 @@ fun WorkHubScreen(
                 OutlinedButton(onClick = { onOpenLog(false) }, shapes = ButtonDefaults.shapes()) { Text("Open") }
             }
         }
-        val pinnedTools = HubTool.entries.filter { it.id in pinned }
-        val otherTools = HubTool.entries.filter { it.id !in pinned }
+        // People lives in the private journal, which a second device never opens (15.0's SD6).
+        val offered = HubTool.entries.filterNot { it == HubTool.PEOPLE && VaultWriteGate.secondDevice }
+        val pinnedTools = offered.filter { it.id in pinned }
+        val otherTools = offered.filter { it.id !in pinned }
         // Two per row on a wide window (CardGrid), pinned first as always.
         CardGrid(pinnedTools) { tool, cardModifier ->
             HubCard(tool, pinned = true, onPin = { viewModel.setPinned(tool, it) }, onClick = { open(tool) }, modifier = cardModifier)

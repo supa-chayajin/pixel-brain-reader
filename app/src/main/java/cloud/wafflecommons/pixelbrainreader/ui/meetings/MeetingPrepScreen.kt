@@ -128,6 +128,7 @@ class MeetingPrepViewModel @Inject constructor(
         val eventId = (prep as? PrepState.Ready)?.prep?.entry?.googleEventId ?: return@combine PersonState.None
         val link = PersonLinks.of(PersonLinks.decode(links), eventId)
         when {
+            VaultWriteGate.secondDevice -> PersonState.None // People stays the phone's (15.0's SD6)
             VaultWriteGate.readOnly && link == null -> PersonState.None
             !unlocked -> PersonState.Locked
             list == null -> PersonState.Reading

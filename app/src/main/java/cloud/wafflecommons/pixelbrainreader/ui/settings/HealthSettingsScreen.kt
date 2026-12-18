@@ -121,7 +121,7 @@ fun HealthSettingsScreen(onBack: () -> Unit, viewModel: HealthSettingsViewModel 
                 }
             }
             if (readOnly) {
-                row { SettingsNote("Health Connect isn't read on a read-only device: your phone writes the day's figures.") }
+                row { SettingsNote("Health Connect isn't read on a ${VaultWriteGate.roleName}: your phone writes the day's figures.") }
             }
         }
     }

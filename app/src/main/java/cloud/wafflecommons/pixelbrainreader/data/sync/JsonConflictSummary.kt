@@ -1,5 +1,6 @@
 package cloud.wafflecommons.pixelbrainreader.data.sync
 
+import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -19,13 +20,14 @@ object JsonConflictSummary {
     }
 
     fun of(mine: String?, theirs: String?): String {
-        if (mine == null) return "Deleted on this phone, kept on GitHub."
-        if (theirs == null) return "Deleted on GitHub, kept on this phone."
-        val a = parse(mine) ?: return "This phone's copy isn't valid JSON."
+        val here = VaultWriteGate.thisDevice // "this device" on a second device (15.0's SD6)
+        if (mine == null) return "Deleted on $here, kept on GitHub."
+        if (theirs == null) return "Deleted on GitHub, kept on $here."
+        val a = parse(mine) ?: return here.replaceFirstChar { it.uppercaseChar() } + "'s copy isn't valid JSON."
         val b = parse(theirs) ?: return "GitHub's copy isn't valid JSON."
         val counts = compare(a, b)
         val parts = listOfNotNull(
-            counts.onlyMine.takeIf { it > 0 }?.let { "${entries(it)} only on this phone" },
+            counts.onlyMine.takeIf { it > 0 }?.let { "${entries(it)} only on $here" },
             counts.onlyTheirs.takeIf { it > 0 }?.let { "${entries(it)} only on GitHub" },
             counts.changed.takeIf { it > 0 }?.let { "${entries(it)} changed" }
         )
