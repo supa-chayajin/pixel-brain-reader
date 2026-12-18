@@ -54,7 +54,8 @@ import cloud.wafflecommons.pixelbrainreader.ui.work.HubTool
 enum class EntryKind { PAGE, SWITCH, ACTION }
 
 /** When an entry exists. */
-enum class EntryShown { ALWAYS, WRITING_DEVICE, PSN_BUILD, XBOX_BUILD, CONFLICT_PENDING }
+/** Where an entry shows. INDEXING_DEVICE: wherever this device embeds (a read-only one under IX's debug switch, 15.0). */
+enum class EntryShown { ALWAYS, WRITING_DEVICE, INDEXING_DEVICE, PSN_BUILD, XBOX_BUILD, CONFLICT_PENDING }
 
 /** One setting the home and the search know (13.4, S1 and S6). [title]/[description] may hold {work}, {personal}, {off}, {toolkit}. */
 data class SettingsEntry(
@@ -82,7 +83,9 @@ data class SettingsContext(
     val readOnly: Boolean = false,
     val psn: Boolean = false,
     val xbox: Boolean = false,
-    val conflictPending: Boolean = false
+    val conflictPending: Boolean = false,
+    /** This device embeds notes (IX, 15.0): a writing device, or a read-only one under its debug switch. */
+    val indexes: Boolean = !readOnly
 )
 
 /**
@@ -274,12 +277,12 @@ object SettingsIndex {
     private val KNOWLEDGE: List<SettingsEntry> = listOf(
         on(
             SettingsPage.KNOWLEDGE, "knowledge.index", "Index the vault", "Embeds the passages that changed since the last run, on this phone",
-            Icons.Rounded.Memory, SettingsAnchors.INDEX, shown = EntryShown.WRITING_DEVICE
+            Icons.Rounded.Memory, SettingsAnchors.INDEX, shown = EntryShown.INDEXING_DEVICE
         ),
         on(SettingsPage.KNOWLEDGE, "knowledge.hybrid", "Hybrid search", "Notes found by meaning rank higher when they share your question's words", Icons.Rounded.TravelExplore, SettingsAnchors.HYBRID),
         on(
             SettingsPage.KNOWLEDGE, "knowledge.measure", "Measure retrieval", "Runs the golden set: how often meaning, words or both find the right notes",
-            Icons.Rounded.Science, SettingsAnchors.MEASURE, shown = EntryShown.WRITING_DEVICE
+            Icons.Rounded.Science, SettingsAnchors.MEASURE, shown = EntryShown.INDEXING_DEVICE
         ),
         on(SettingsPage.KNOWLEDGE, "knowledge.related", "Related notes while writing", "The notes closest to the paragraph you're writing, beside the text", Icons.Rounded.Lightbulb, SettingsAnchors.RELATED)
     )
@@ -317,6 +320,7 @@ object SettingsIndex {
     fun shown(entry: SettingsEntry, context: SettingsContext): Boolean = when (entry.shown) {
         EntryShown.ALWAYS -> true
         EntryShown.WRITING_DEVICE -> !context.readOnly
+        EntryShown.INDEXING_DEVICE -> context.indexes
         EntryShown.PSN_BUILD -> context.psn
         EntryShown.XBOX_BUILD -> context.xbox
         EntryShown.CONFLICT_PENDING -> context.conflictPending

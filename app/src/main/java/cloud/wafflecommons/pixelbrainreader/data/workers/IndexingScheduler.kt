@@ -16,6 +16,14 @@ import javax.inject.Singleton
 class IndexingScheduler @Inject constructor(
     @param:ApplicationContext private val context: Context
 ) {
+    /**
+     * Stops the run in progress and its hand-overs: a login stops it before the copy is reset (it would
+     * write the old copy's vectors into a cleared database) or when it turns IX's switch off (15.0).
+     */
+    fun cancel() {
+        WorkManager.getInstance(context).cancelUniqueWork(IndexingWorker.UNIQUE_WORK_NAME)
+    }
+
     /** Unless a run is already queued or running (it carries on). Never on a read-only device: no AI there. */
     fun start() {
         if (VaultWriteGate.readOnly) return

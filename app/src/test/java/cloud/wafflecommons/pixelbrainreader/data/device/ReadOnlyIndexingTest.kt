@@ -1,5 +1,7 @@
 package cloud.wafflecommons.pixelbrainreader.data.device
 
+import android.content.Context
+import io.mockk.mockk
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -19,6 +21,25 @@ class ReadOnlyIndexingTest {
     fun `only a debug build on a read-only device with the switch on indexes under it`() {
         for (debug in listOf(false, true)) for (readOnly in listOf(false, true)) for (on in listOf(false, true)) {
             assertEquals("debug=$debug readOnly=$readOnly on=$on", debug && readOnly && on, ReadOnlyIndexing.allows(debug, readOnly, on))
+        }
+    }
+
+    @Test
+    fun `only a debug build on a read-only device offers the switch`() {
+        assertTrue(ReadOnlyIndexing.offeredIn(debugBuild = true, readOnly = true))
+        assertFalse(ReadOnlyIndexing.offeredIn(debugBuild = false, readOnly = true))
+        assertFalse(ReadOnlyIndexing.offeredIn(debugBuild = true, readOnly = false))
+        assertFalse(ReadOnlyIndexing.offeredIn(debugBuild = false, readOnly = false))
+    }
+
+    @Test
+    fun `a login turns the switch off, whatever the role`() {
+        val role = DeviceRole(mockk<Context>(relaxed = true))
+        for (readOnly in listOf(true, false)) {
+            ReadOnlyIndexing.switchedOn = true
+            role.apply(readOnly)
+            assertFalse(ReadOnlyIndexing.switchedOn)
+            assertEquals(readOnly, VaultWriteGate.readOnly)
         }
     }
 

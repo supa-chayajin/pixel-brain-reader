@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import cloud.wafflecommons.pixelbrainreader.data.auth.GitHubDeviceAuthRepository
 import cloud.wafflecommons.pixelbrainreader.data.device.DeviceRole
 import cloud.wafflecommons.pixelbrainreader.data.device.LocalCopyReset
+import cloud.wafflecommons.pixelbrainreader.data.device.ReadOnlyIndexing
 import cloud.wafflecommons.pixelbrainreader.data.local.security.SecretManager
 import cloud.wafflecommons.pixelbrainreader.data.repository.DailyDashboardRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.FileRepository
@@ -201,6 +202,9 @@ class LoginViewModel @Inject constructor(
                 }
             }
             discardConfirmed = false
+            // A run in flight stops here: a fresh clone clears its database, and the login turns IX's debug
+            // switch off (15.0). A writing login starts a run again below.
+            if (freshClone || ReadOnlyIndexing.switchedOn) indexingScheduler.cancel()
             if (freshClone) {
                 try {
                     localCopyReset.reset()

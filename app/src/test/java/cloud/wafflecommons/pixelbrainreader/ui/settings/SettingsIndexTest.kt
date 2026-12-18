@@ -185,12 +185,21 @@ class SettingsIndexTest {
 
         val writingOnly = SettingsIndex.ENTRIES.filter { it.shown == EntryShown.WRITING_DEVICE }
         assertEquals(
-            setOf("nano.self_test", "knowledge.index", "knowledge.measure", "repair.write_back", "health.older_history"),
+            setOf("nano.self_test", "repair.write_back", "health.older_history"),
             writingOnly.map { it.key }.toSet()
         )
         writingOnly.forEach { row ->
             assertFalse(row.key, SettingsIndex.shown(row, SettingsContext(readOnly = true)))
             assertTrue(row.key, SettingsIndex.shown(row, SettingsContext(readOnly = false)))
+        }
+        // IX (15.0): Index the vault and Measure retrieval show wherever this device embeds, a read-only
+        // device under its debug switch included.
+        val indexingOnly = SettingsIndex.ENTRIES.filter { it.shown == EntryShown.INDEXING_DEVICE }
+        assertEquals(setOf("knowledge.index", "knowledge.measure"), indexingOnly.map { it.key }.toSet())
+        indexingOnly.forEach { row ->
+            assertTrue(row.key, SettingsIndex.shown(row, SettingsContext()))
+            assertFalse(row.key, SettingsIndex.shown(row, SettingsContext(readOnly = true)))
+            assertTrue(row.key, SettingsIndex.shown(row, SettingsContext(readOnly = true, indexes = true)))
         }
         // The home itself is the same on a read-only device: its pages say what doesn't run there.
         assertEquals(homeKeys(SettingsContext()), homeKeys(SettingsContext(readOnly = true)))

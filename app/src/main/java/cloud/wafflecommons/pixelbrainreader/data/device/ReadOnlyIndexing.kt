@@ -34,7 +34,10 @@ object ReadOnlyIndexing {
 
     /** The switch is offered: a debug build on a read-only device. */
     val offered: Boolean
-        get() = BuildConfig.DEBUG && VaultWriteGate.readOnly
+        get() = offeredIn(BuildConfig.DEBUG, VaultWriteGate.readOnly)
+
+    /** The rule behind [offered], pure: a release build never offers the switch. */
+    fun offeredIn(debugBuild: Boolean, readOnly: Boolean): Boolean = debugBuild && readOnly
 
     /**
      * Private notes may enter the index or the days (#20: the owner's switch), never on a read-only

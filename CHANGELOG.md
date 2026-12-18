@@ -15,7 +15,8 @@ The int8 encoder waits, without a date.
   Settings › Knowledge vault lets a read-only device embed the notes and the days into its own
   database, the days first, so Days like this works on real notes before a signed build. Gemini
   Nano, Chat and Coach stay off, private notes stay out, nothing is written to the vault, and a
-  release build never offers it.
+  release build never offers it. A login turns it off and stops a run in progress; Settings search
+  finds Index the vault and Measure retrieval while it is on.
 
 ### Fixed
 

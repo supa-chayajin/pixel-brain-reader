@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cloud.wafflecommons.pixelbrainreader.BuildConfig
+import cloud.wafflecommons.pixelbrainreader.data.device.ReadOnlyIndexing
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModeAppearance
 import cloud.wafflecommons.pixelbrainreader.data.sync.PendingConflict
@@ -79,7 +80,8 @@ fun SettingsScreen(
             readOnly = VaultWriteGate.readOnly,
             psn = BuildConfig.PSN_CLIENT_ID.isNotBlank(),
             xbox = BuildConfig.XBOX_CLIENT_ID.isNotBlank(),
-            conflictPending = conflictPending
+            conflictPending = conflictPending,
+            indexes = ReadOnlyIndexing.indexes
         )
     }
 
