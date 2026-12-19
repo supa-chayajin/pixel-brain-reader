@@ -22,6 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
+import cloud.wafflecommons.pixelbrainreader.data.device.ReadOnlyIndexing
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.ui.theme.LocalNavRail
 import cloud.wafflecommons.pixelbrainreader.ui.theme.railBottomClearance
@@ -51,6 +52,10 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.composable
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ScatterPlot
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import cloud.wafflecommons.pixelbrainreader.ui.brainmap.BrainMapPane
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloseFullscreen
@@ -568,6 +573,16 @@ fun MainScreen(
                 
                 val canNavigateBack = navigator.canNavigateBack()
                 val isSubFolder = uiState.currentPath.isNotEmpty()
+                // The brain map (15.0's BM) in the list pane's place; Back returns to the list. Only on a
+                // device that indexes (none without an index). The folder it was opened over: a folder
+                // loaded meanwhile (a note header's folder line, a [[link]] to a folder) closes it, so
+                // the folder shows; the map itself never changes the folder.
+                var showMap by rememberSaveable { mutableStateOf(false) }
+                var mapFolder by rememberSaveable { mutableStateOf("") }
+                val mapShown = showMap && ReadOnlyIndexing.indexes
+                LaunchedEffect(uiState.currentPath, mapShown) {
+                    if (mapShown && uiState.currentPath != mapFolder) showMap = false
+                }
 
                 if (uiState.showCreateFileDialog) {
                     cloud.wafflecommons.pixelbrainreader.ui.components.NewFileBottomSheet(
@@ -579,12 +594,13 @@ fun MainScreen(
                 }
 
                 // Back Handler for Home Logic
-                val isBackHandlerEnabled = uiState.isFocusMode || canNavigateBack || isSubFolder
+                val isBackHandlerEnabled = uiState.isFocusMode || canNavigateBack || mapShown || isSubFolder
                 
                 BackHandler(enabled = isBackHandlerEnabled) {
                     when {
                         uiState.isFocusMode -> viewModel.toggleFocusMode()
                         canNavigateBack -> scope.launch { navigator.navigateBack() }
+                        mapShown -> showMap = false
                         isSubFolder -> viewModel.navigateUp()
                     }
                 }
@@ -675,6 +691,9 @@ fun MainScreen(
                                              }
                                         }
                                     )
+                                } else if (mapShown) {
+                                    // A note opened from the map shows beside it or over it: the map is where it came from.
+                                    Text("Brain map")
                                 } else {
                                     // VIEW MODE: Breadcrumbs
                                     cloud.wafflecommons.pixelbrainreader.ui.components.BreadcrumbBar(
@@ -756,15 +775,32 @@ fun MainScreen(
                                         }
 
                                     } else {
-                                        // Search Trigger
-                                        FilledTonalIconButton(
-                                            onClick = { isSearching = true }, shapes = IconButtonDefaults.shapes(),
-                                            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        ) {
-                                            Icon(Icons.Rounded.Search, "Search")
+                                        // Search Trigger, and the brain map beside it (15.0's BM); the map has its own search.
+                                        if (!mapShown) {
+                                            FilledTonalIconButton(
+                                                onClick = { isSearching = true }, shapes = IconButtonDefaults.shapes(),
+                                                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            ) {
+                                                Icon(Icons.Rounded.Search, "Search")
+                                            }
+                                            if (ReadOnlyIndexing.indexes) {
+                                                FilledTonalIconButton(
+                                                    onClick = {
+                                                        mapFolder = uiState.currentPath
+                                                        showMap = true
+                                                    },
+                                                    shapes = IconButtonDefaults.shapes(),
+                                                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                ) {
+                                                    Icon(Icons.Rounded.ScatterPlot, "Brain map")
+                                                }
+                                            }
                                         }
 
                                         // Browser Actions
@@ -874,9 +910,18 @@ fun MainScreen(
                                                 }
                                             )
                                         }
+                                        // The map and the list each keep their state while the other shows (the list its scroll).
+                                        val listOrMap = rememberSaveableStateHolder()
                                         Row(modifier = Modifier.fillMaxSize()) {
                                             Box(modifier = Modifier.weight(1f)) {
-                                                FileListPane(
+                                                if (mapShown) {
+                                                    listOrMap.SaveableStateProvider("brain_map") {
+                                                        BrainMapPane(
+                                                            onOpenNote = { path -> viewModel.openNoteInPlace(path) },
+                                                            onShowList = { showMap = false }
+                                                        )
+                                                    }
+                                                } else listOrMap.SaveableStateProvider("file_list") { FileListPane(
                                                     files = uiState.files,
                                                     isLoading = uiState.isLoading,
                                                     isRefreshing = uiState.isRefreshing,
@@ -912,7 +957,7 @@ fun MainScreen(
                                                             navigateToTab(Screen.Chat)
                                                         }
                                                     }
-                                                )
+                                                ) }
                                             }
                                             
                                             // Resizable Handle (Only Large Screen)
@@ -964,6 +1009,7 @@ fun MainScreen(
                                             // pane (a phone, and a medium window such as a portrait tablet: 600 dp is not
                                             // yet two panes), step back to the list, or the tap changes nothing in sight.
                                             onOpenFolder = { folder ->
+                                                showMap = false
                                                 viewModel.loadFolder(folder)
                                                 if (uiState.isFocusMode) viewModel.toggleFocusMode()
                                                 if (baseDirective.maxHorizontalPartitions < 2 && navigator.canNavigateBack()) {

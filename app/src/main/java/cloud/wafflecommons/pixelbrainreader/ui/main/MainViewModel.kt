@@ -471,23 +471,38 @@ class MainViewModel @Inject constructor(
             return
         }
         viewModelScope.launch {
-            // The disk first: a note just written may not be indexed yet.
-            val target = if (repository.fileExists(path)) {
-                path
-            } else {
-                repository.resolveLink(path)?.takeIf { it.type == "file" }?.path ?: path
-            }
-            val dto = GithubFileDto(
-                name = target.substringAfterLast('/'),
-                path = target,
-                type = "file",
-                downloadUrl = null,
-                sha = null,
-                lastModified = System.currentTimeMillis()
-            )
-            loadFile(dto)
+            loadFile(fileAt(path))
             _navigationTrigger.value = "home"
         }
+    }
+
+    /**
+     * Open a vault note from the notes tab itself (the brain map, 15.0's BM): as [openVaultFile], a
+     * gone path opening where its note went, then the detail pane, without the round trip through
+     * the tab's navigation.
+     */
+    fun openNoteInPlace(path: String) {
+        viewModelScope.launch {
+            loadFile(fileAt(path))
+            _openDetailEvent.tryEmit(Unit)
+        }
+    }
+
+    /** The note at [path], read from the disk first (a note just written may not be indexed yet), else where git says it went. */
+    private suspend fun fileAt(path: String): GithubFileDto {
+        val target = if (repository.fileExists(path)) {
+            path
+        } else {
+            repository.resolveLink(path)?.takeIf { it.type == "file" }?.path ?: path
+        }
+        return GithubFileDto(
+            name = target.substringAfterLast('/'),
+            path = target,
+            type = "file",
+            downloadUrl = null,
+            sha = null,
+            lastModified = System.currentTimeMillis()
+        )
     }
 
     fun closeFile() {

@@ -74,8 +74,10 @@ class LocalCopyReset @Inject constructor(
     }
 
     companion object {
-        /** Files in `filesDir` computed from the clone (see GitFileAges, SyncDigest, WidgetSnapshotManager). */
-        private val DERIVED_CACHES = listOf("git_file_ages.json", "sync_digest.json", "widget_snapshot.json", "pulled_moves.json")
+        /** Files in `filesDir` computed from the clone (see GitFileAges, SyncDigest, WidgetSnapshotManager, BrainMapCache). */
+        private val DERIVED_CACHES = listOf(
+            "git_file_ages.json", "sync_digest.json", "widget_snapshot.json", "pulled_moves.json", "brain_map.json", "brain_map.json.tmp"
+        )
 
         /** The same repository, whatever the spelling (case, trailing slash, `.git`). */
         fun sameRepository(a: String?, b: String?): Boolean {

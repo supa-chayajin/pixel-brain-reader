@@ -81,6 +81,20 @@ The int8 encoder waits, without a date.
   device or a desktop, once pulled, has its links rewritten in the phone's notes and today's board,
   and what the phone's files name follows it (the echoes, the games, the Projects tab, the modes, the
   boards and the rest), as after a move made on the phone. A stop mid-way finishes at the next start.
+- **The brain map** (15.0's BM; the owner's answers of 18 December): the notes tab's Map button,
+  beside Search, shows the notes as points placed by meaning, the notes that say alike things side by
+  side, in groups named from the folder most of their notes share (a project's group by the project)
+  and the words their titles use most ("Garden · bed, raised"), worked out on the phone, the same
+  each time, with no AI. A tap opens the note (beside the map on a wide window), touch and hold draws
+  lines to its five closest notes and a small card (Open, and the five in one row), the note brought
+  up above the card when it would hide it; a pinch zooms; the search field finds a note by its title
+  and frames what it finds, the notes changed in the last 7 days stand out, and a chip per top folder
+  shows or hides it. Daily notes (live or archived), the desktop's worklogs and the files of hidden
+  folders (".claude/") aren't on it, private and People notes never are, and work notes only in Work
+  mode (a note the mode hides never names a group). It is drawn from the search vectors already on
+  the phone, kept until the index changes, and drawn again from where its notes were, so it stays
+  recognisable; a group with few links to the rest stays near the others instead of drifting off to
+  the edge. A device that doesn't index has none.
 
 ### Changed
 

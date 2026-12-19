@@ -1,5 +1,7 @@
 package cloud.wafflecommons.pixelbrainreader.data.ai
 
+import cloud.wafflecommons.pixelbrainreader.data.brainmap.BrainMapBuilder
+import cloud.wafflecommons.pixelbrainreader.data.brainmap.NoteVector
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 import ai.djl.huggingface.tokenizers.HuggingFaceTokenizer
@@ -88,7 +90,7 @@ class VectorSearchEngine @Inject constructor(
     }
 
     /** Parsed vectors, valid while the embeddings table keeps the same [signature]. */
-    private class ChunkIndex(val signature: EmbeddingTableSignature, val chunks: List<IndexedChunk>)
+    private class ChunkIndex(val signature: EmbeddingTableSignature, val chunks: List<IndexedChunk>, val paths: Set<String>)
 
     @Volatile private var engine: Engine? = null
     @Volatile private var multilingualProbeDone = false
@@ -445,10 +447,16 @@ class VectorSearchEngine @Inject constructor(
      * A reload runs to its end even when the search that asked for it is cancelled: Related while
      * writing (K5) restarts its search at each pause in the typing, and a reload thrown away each
      * time would never finish on a large vault. The next search then finds the index ready.
+     *
+     * [embedded], when given, is the notes the table holds now (the brain map asks with it): a move
+     * keeps the table's signature (the note's time is kept, its passages come back under the new
+     * path), so an index that still names a note the table no longer holds is read again.
      */
-    private suspend fun loadChunkIndex(): List<IndexedChunk> = withContext(NonCancellable) { chunkIndexMutex.withLock {
+    private suspend fun loadChunkIndex(embedded: Set<String>? = null): List<IndexedChunk> = withContext(NonCancellable) { chunkIndexMutex.withLock {
         val signature = embeddingDao.signature()
-        chunkIndex?.takeIf { it.signature == signature }?.let { return@withLock it.chunks }
+        chunkIndex
+            ?.takeIf { it.signature == signature && (embedded == null || embedded.containsAll(it.paths)) }
+            ?.let { return@withLock it.chunks }
 
         chunkIndex = null
         val chunks = ArrayList<IndexedChunk>(signature.count)
@@ -469,9 +477,24 @@ class VectorSearchEngine @Inject constructor(
             after = page.last().rowId
         }
         if (unreadable > 0) Log.w("RAG_DEBUG", "loadChunkIndex: $unreadable stored vector(s) unreadable, left out")
-        chunkIndex = ChunkIndex(signature, chunks)
+        chunkIndex = ChunkIndex(signature, chunks, paths.keys)
         chunks
     } }
+
+    /**
+     * Each note's meaning for the brain map (15.0's BM): the normalised mean of its passages, read
+     * from the index the search uses (loaded once while the table is unchanged and still names only
+     * the notes in [embedded], the ones the table holds now); private passages never, the notes
+     * [accept] refuses left out, sorted by path. No model is loaded.
+     */
+    suspend fun noteMeans(accept: (String) -> Boolean, embedded: Set<String>): List<NoteVector> {
+        // loadChunkIndex runs where it is called: the index is parsed off the main thread.
+        val chunks = withContext(Dispatchers.IO) {
+            ensureSchemaVersion()
+            loadChunkIndex(embedded)
+        }
+        return withContext(Dispatchers.Default) { BrainMapBuilder.means(chunks, accept) }
+    }
 
     /**
      * Search for relevant notes using cosine similarity.
