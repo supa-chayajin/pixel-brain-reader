@@ -16,6 +16,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import javax.inject.Inject
@@ -54,6 +55,9 @@ class PlaceRecorder @Inject constructor(
     @param:ApplicationScope private val appScope: CoroutineScope
 ) {
     private val lock = Mutex()
+
+    /** Held while a look adds its place and while one is removed: a look never adds back a place being removed. */
+    private val dayLock = Mutex()
 
     /** No look before this `elapsedRealtime`: Daily's fields call [onDailyWrite] at each keystroke. */
     @Volatile
@@ -117,8 +121,13 @@ class PlaceRecorder @Inject constructor(
         // The day, the mode or the switch may have moved while the phone looked.
         val after = PlaceRules.decide(conditions(date).copy(lastLookMillis = 0L))
         if (after != PlaceRules.Decision.LOOK) return PlaceOutcome.Skipped(after)
-        if (DayPlaces.removedKey(date, name) in preferences.placesRemoved.first()) return PlaceOutcome.RemovedToday(name)
-        return if (dashboardRepository.addPlace(date, name)) PlaceOutcome.Recorded(name) else PlaceOutcome.AlreadyThere(name)
+        return dayLock.withLock {
+            when {
+                DayPlaces.removedKey(date, name) in preferences.placesRemoved.first() -> PlaceOutcome.RemovedToday(name)
+                dashboardRepository.addPlace(date, name) -> PlaceOutcome.Recorded(name)
+                else -> PlaceOutcome.AlreadyThere(name)
+            }
+        }
     }
 
     /**
@@ -127,8 +136,10 @@ class PlaceRecorder @Inject constructor(
      */
     suspend fun removeFromDay(date: LocalDate, name: String): Boolean {
         if (VaultWriteGate.readOnly) return false
-        preferences.rememberPlaceRemoved(date, DayPlaces.removedKey(date, name))
-        return dashboardRepository.removePlace(date, name)
+        return dayLock.withLock {
+            preferences.rememberPlaceRemoved(date, DayPlaces.removedKey(date, name))
+            dashboardRepository.removePlace(date, name)
+        }
     }
 
     private suspend fun conditions(date: LocalDate): PlaceRules.Conditions {

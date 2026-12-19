@@ -15,6 +15,8 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -214,6 +216,33 @@ class PlaceRecorderTest {
 
         assertEquals(PlaceOutcome.RemovedToday("Paris · Le Marais"), recorder.recordIfDue(today))
         coVerify(exactly = 0) { dashboard.addPlace(any(), any()) }
+    }
+
+    @Test
+    fun `a place removed while the phone records it is gone, never added back`() = runTest {
+        val board = mutableSetOf<String>()
+        val adding = CompletableDeferred<Unit>()
+        coEvery { dashboard.addPlace(today, any()) } coAnswers {
+            adding.await()
+            board.add(secondArg())
+        }
+        coEvery { dashboard.removePlace(today, any()) } answers {
+            val name = secondArg<String>()
+            board.removeAll { DayPlaces.same(it, name) }
+        }
+        val recorder = recorder(this)
+
+        val look = async { recorder.recordIfDue(today) }
+        testScheduler.advanceUntilIdle()
+        // The look waits in the board's write: the removal waits for it, never slipping in between.
+        val removal = async { recorder.removeFromDay(today, "Paris · Le Marais") }
+        testScheduler.advanceUntilIdle()
+        assertEquals(emptySet<String>(), removed.value)
+
+        adding.complete(Unit)
+        assertEquals(PlaceOutcome.Recorded("Paris · Le Marais"), look.await())
+        assertEquals(true, removal.await())
+        assertEquals(emptySet<String>(), board)
     }
 
     @Test
