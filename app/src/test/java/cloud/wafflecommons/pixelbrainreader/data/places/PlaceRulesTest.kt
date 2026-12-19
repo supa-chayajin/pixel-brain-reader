@@ -88,6 +88,10 @@ class PlaceRulesTest {
 
         assertEquals("Marseille · Le Panier", PlaceName.of(parts, precise = true))
         assertEquals("Marseille", PlaceName.of(parts, precise = false))
+
+        // Capped like the day's places, never splitting a letter written as two chars.
+        val long = PlaceParts(locality = "x".repeat(70), subLocality = "yyyyyy\uD83C\uDF0Az")
+        assertEquals("x".repeat(70) + " · yyyyyy", PlaceName.of(long, precise = true))
     }
 
     @Test

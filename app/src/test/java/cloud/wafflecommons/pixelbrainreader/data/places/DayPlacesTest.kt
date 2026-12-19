@@ -32,6 +32,12 @@ class DayPlacesTest {
 
         val long = DayPlaces.added(emptyList(), "x".repeat(200)).single()
         assertEquals(DayPlaces.MAX_LENGTH, long.length)
+        // A face across the limit goes whole, never half of it; one that fits stays.
+        val wave = "\uD83C\uDF0A"
+        val across = "x".repeat(DayPlaces.MAX_LENGTH - 1) + wave
+        assertEquals("x".repeat(DayPlaces.MAX_LENGTH - 1), DayPlaces.added(emptyList(), across).single())
+        val fits = "x".repeat(DayPlaces.MAX_LENGTH - 2) + wave
+        assertEquals(fits, DayPlaces.cut(fits + "x"))
     }
 
     @Test

@@ -129,7 +129,7 @@ object PlaceName {
             precise && !DayPlaces.same(it, city) && (street == null || !DayPlaces.same(it, street)) && !looksLikeAnAddress(it)
         }
         val name = if (neighbourhood == null) city else city + SEPARATOR + neighbourhood
-        return name.take(DayPlaces.MAX_LENGTH).trim()
+        return DayPlaces.cut(name).trim()
     }
 
     private val SPACES = Regex("\\s+")

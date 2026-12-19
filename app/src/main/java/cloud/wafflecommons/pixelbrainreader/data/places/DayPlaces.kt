@@ -71,8 +71,15 @@ object DayPlaces {
         return names.mapNotNull(::cleanName).filter { seen.add(key(it)) }
     }
 
+    /** At most [MAX_LENGTH] characters, never splitting a letter or a face written as two chars. */
+    fun cut(name: String): String {
+        if (name.length <= MAX_LENGTH) return name
+        val end = if (name[MAX_LENGTH - 1].isHighSurrogate()) MAX_LENGTH - 1 else MAX_LENGTH
+        return name.substring(0, end)
+    }
+
     private fun cleanName(name: String): String? =
-        name.replace(SPACES, " ").trim().take(MAX_LENGTH).trim().takeIf { it.isNotEmpty() }
+        cut(name.replace(SPACES, " ").trim()).trim().takeIf { it.isNotEmpty() }
 
     private fun key(name: String): String = name.replace(SPACES, " ").trim().lowercase(Locale.ROOT)
 }
