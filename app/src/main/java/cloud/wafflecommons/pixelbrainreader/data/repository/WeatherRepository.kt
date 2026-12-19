@@ -12,7 +12,6 @@ import androidx.core.content.edit
 import cloud.wafflecommons.pixelbrainreader.data.remote.OpenMeteoResponse
 import cloud.wafflecommons.pixelbrainreader.data.remote.OpenMeteoService
 import com.google.android.gms.location.LocationServices
-import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -78,6 +77,9 @@ private data class CachedWeather(
  * geocoder callback's `onError` was not implemented (a no-op default), so any geocoding error
  * (typically a network blip right after the app resumed) suspended the weather fetch FOREVER and
  * the card stopped refreshing.
+ *
+ * The weather asks for an approximate fix whatever the grant ([WeatherLocation]): since 15.0 the
+ * day's places may hold the precise location, which Open-Meteo and the geocoder never get.
  */
 @Singleton
 class WeatherRepository @Inject constructor(
@@ -218,13 +220,11 @@ class WeatherRepository @Inject constructor(
         // Stops the active request if it outlives its timeout (await() alone doesn't cancel the Task).
         val cancellation = CancellationTokenSource()
         return try {
-            // Step 1: the cheap cached fix — bounded, a Play-services Task can take arbitrarily long.
-            withTimeoutOrNull(LAST_LOCATION_TIMEOUT_MS) { fusedLocationClient.lastLocation.await() }
-                // Step 2: no cached fix (fresh install, location was off…): one active BALANCED request.
+            // Step 1: the cheap cached fix, coarsened — bounded, a Play-services Task can take arbitrarily long.
+            withTimeoutOrNull(LAST_LOCATION_TIMEOUT_MS) { fusedLocationClient.getLastLocation(WeatherLocation.last()).await() }
+                // Step 2: no cached fix (fresh install, location was off…): one active BALANCED request, coarsened.
                 ?: withTimeoutOrNull(ACTIVE_FIX_TIMEOUT_MS) {
-                    fusedLocationClient
-                        .getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, cancellation.token)
-                        .await()
+                    fusedLocationClient.getCurrentLocation(WeatherLocation.current(), cancellation.token).await()
                 }.also { if (it == null) Log.w(TAG, "Active location fix timed out or returned null") }
         } catch (e: CancellationException) {
             throw e
