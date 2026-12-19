@@ -26,7 +26,7 @@ class WrappedVisibilityTest {
 
     @Test
     fun `screen-share safe leaves the places card out too`() {
-        val places = Wrapped.Card.Places(days = 6, cities = 2, top = listOf(Wrapped.Count("Rouen", 4), Wrapped.Count("Paris", 2)))
+        val places = Wrapped.Card.Places(days = 6, cities = 2, top = listOf(Wrapped.Count("Tokyo", 4), Wrapped.Count("Paris", 2)))
         val withPlaces = listOf(opening, body, places, games, Wrapped.Card.Closing)
 
         assertEquals(listOf(opening, games, Wrapped.Card.Closing), WrappedVisibility.shown(withPlaces, hideHealth = true, hidePlaces = true))

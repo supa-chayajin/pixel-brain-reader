@@ -8,10 +8,10 @@ import java.util.Locale
 
 /**
  * Chat's place questions (15.0's EC, the owner's R44): "what was I thinking in Tokyo?", "qu'est-ce
- * que j'ai fait à Rouen ?" read the days the daily notes spent in that place. A question is one when
- * it names a place the notes list, a city or a neighbourhood ("Rouen · Rive Gauche" gives both), right
+ * que j'ai fait à Lyon ?" read the days the daily notes spent in that place. A question is one when
+ * it names a place the notes list, a city or a neighbourhood ("Marseille · Le Panier" gives both), right
  * after a word that puts someone there ("in", "at", "à", "en", "au", "dans"…), an article allowed
- * between ("au Havre", "in the Marais"), case, accents and hyphens aside. The boundaries are explicit,
+ * between ("au Mans", "in the Marais"), case, accents and hyphens aside. The boundaries are explicit,
  * so the JVM's tests and Android's ICU engine agree (never `\b` nor `(?U)`). The context and the
  * prompt are French (settled decision #5). Pure.
  */
@@ -107,7 +107,7 @@ object PlaceQuestion {
             .replace(SPACES, " ")
             .trim()
 
-    /** A folded name without its leading article ("le havre" → "havre"): the question may say "au Havre". */
+    /** A folded name without its leading article ("le mans" → "mans"): the question may say "au Mans". */
     private fun bare(folded: String): String =
         ARTICLES.firstOrNull { folded.startsWith(it) && folded.length > it.length }?.let { folded.removePrefix(it).trim() } ?: folded
 }

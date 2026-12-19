@@ -24,7 +24,7 @@ import java.time.LocalDate
 class PlaceRecorderTest {
 
     private val today = LocalDate.of(2026, 12, 19)
-    private val home = HomeSpot(49.4431, 1.0993, accuracyMeters = 15f)
+    private val home = HomeSpot(45.0, 5.0, accuracyMeters = 15f)
     private val paris = PlaceFix(48.8566, 2.3522, accuracyMeters = 30f)
 
     private var clock = 1_800_000_000_000L
@@ -87,7 +87,7 @@ class PlaceRecorderTest {
 
     @Test
     fun `at home nothing is recorded, and the next look waits its 15 minutes`() = runTest {
-        locator.fix = PlaceFix(49.4440, 1.0990, 10f)
+        locator.fix = PlaceFix(45.0009, 4.9997, 10f)
         val recorder = recorder(this)
 
         assertEquals(PlaceOutcome.AtHome, recorder.recordIfDue(today))

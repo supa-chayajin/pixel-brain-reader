@@ -6,7 +6,7 @@ import java.util.Locale
 
 /**
  * A day's places (15.0's EC, the owner's R38–R45): the names of the places the owner wrote on Daily
- * from that day, in the order first seen, each once ("Rouen · Rive Gauche", then "Paris"). Room's
+ * from that day, in the order first seen, each once ("Marseille · Le Panier", then "Paris"). Room's
  * board holds them joined by a line break (a name is one line); the daily note's frontmatter holds
  * them as a block list under [KEY], which the burn writes and the parser reads back (#7). A name is
  * never a street, a number or coordinates.
@@ -53,7 +53,7 @@ object DayPlaces {
         return FrontmatterLines.setListLines(note, KEY, names.map { "  - " + VaultSchema.doubleQuoted(it) })
     }
 
-    /** The city a place names: "Rouen · Rive Gauche" is Rouen (the part before [PlaceName.SEPARATOR]). */
+    /** The city a place names: "Marseille · Le Panier" is Marseille (the part before [PlaceName.SEPARATOR]). */
     fun cityOf(name: String): String = cleanName(name.substringBefore(PlaceName.SEPARATOR.trim())).orEmpty()
 
     /** The key two spellings of one place share (case and spaces aside). */

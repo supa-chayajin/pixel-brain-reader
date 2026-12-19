@@ -15,7 +15,7 @@ class PlaceQuestionTest {
     private val d3 = LocalDate.of(2026, 5, 3)
     private val known = mapOf(
         d1 to listOf("Tokyo · Shibuya"),
-        d2 to listOf("Rouen · Saint-Sever", "Le Havre"),
+        d2 to listOf("Lyon · Saint-Jean", "Le Mans"),
         d3 to listOf("Tokyo", "Montréal", "Paris · Le Marais")
     )
 
@@ -23,19 +23,19 @@ class PlaceQuestionTest {
     fun `a place the notes list, after a word that puts someone there, in English or French`() {
         assertEquals(PlaceQuestion.Match("Tokyo", listOf(d3, d1), mapOf(d3 to known.getValue(d3), d1 to known.getValue(d1))),
             PlaceQuestion.match("What was I thinking in Tokyo?", known))
-        assertEquals("Rouen", PlaceQuestion.match("Qu'est-ce que j'ai fait à Rouen ?", known)?.place)
-        // "à" typed without its accent, a city typed without its accent.
-        assertEquals("Rouen", PlaceQuestion.match("qu'ai-je pensé a rouen", known)?.place)
+        assertEquals("Lyon", PlaceQuestion.match("Qu'est-ce que j'ai fait à Lyon ?", known)?.place)
+        // "à" typed without its accent, a city typed in lower case.
+        assertEquals("Lyon", PlaceQuestion.match("qu'ai-je pensé a lyon", known)?.place)
         assertEquals("Montréal", PlaceQuestion.match("what did I eat in Montreal?", known)?.place)
-        assertEquals(listOf(d2), PlaceQuestion.match("je suis allé où, à Rouen ?", known)?.days)
+        assertEquals(listOf(d2), PlaceQuestion.match("je suis allé où, à Lyon ?", known)?.days)
     }
 
     @Test
     fun `an article between, a neighbourhood, a hyphen typed as a space`() {
-        assertEquals("Le Havre", PlaceQuestion.match("Mes journées au Havre ?", known)?.place)
-        assertEquals("Le Havre", PlaceQuestion.match("anything at Le Havre?", known)?.place)
+        assertEquals("Le Mans", PlaceQuestion.match("Mes journées au Mans ?", known)?.place)
+        assertEquals("Le Mans", PlaceQuestion.match("anything at Le Mans?", known)?.place)
         assertEquals("Le Marais", PlaceQuestion.match("What did I do in the Marais?", known)?.place)
-        assertEquals("Saint-Sever", PlaceQuestion.match("et à saint sever ?", known)?.place)
+        assertEquals("Saint-Jean", PlaceQuestion.match("et à saint jean ?", known)?.place)
         assertEquals("Shibuya", PlaceQuestion.match("une idée vers Shibuya", known)?.place)
     }
 

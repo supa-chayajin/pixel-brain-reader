@@ -196,9 +196,9 @@ object Wrapped {
     }
 
     /**
-     * The places card (15.0's EC, R44): each city counted once a day ("Rouen · Rive Gauche" and "Rouen"
-     * are one Rouen), named as first written, the most days first, then A to Z. Left out without a day
-     * that has a place.
+     * The places card (15.0's EC, R44): each city counted once a day ("Marseille · Le Panier" and
+     * "Marseille" are one Marseille), named as first written, the most days first, then A to Z. Left out
+     * without a day that has a place.
      */
     fun places(byDay: Map<LocalDate, List<String>>): Card.Places? {
         val names = HashMap<String, String>()

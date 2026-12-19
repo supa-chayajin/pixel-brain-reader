@@ -566,22 +566,22 @@ class MarkdownBurnerRoundTripTest {
 
     @Test
     fun `the day's places are burned into the frontmatter and parsed back in order`() {
-        val withPlaces = dashboard.copy(places = "Rouen · Rive Gauche\nParis")
+        val withPlaces = dashboard.copy(places = "Marseille · Le Panier\nParis")
 
         val md = MarkdownBurner.burn(withPlaces, timeline, tasks, scraps, gratitudes, "")
 
-        assertTrue(md.startsWith("---\ndate: $dateStr\nplaces:\n  - \"Rouen · Rive Gauche\"\n  - \"Paris\"\n---\n"))
+        assertTrue(md.startsWith("---\ndate: $dateStr\nplaces:\n  - \"Marseille · Le Panier\"\n  - \"Paris\"\n---\n"))
         val parsed = DailyMarkdownParser.parse(date, md)
-        assertEquals(listOf("Rouen · Rive Gauche", "Paris"), parsed.places)
+        assertEquals(listOf("Marseille · Le Panier", "Paris"), parsed.places)
         // The places never bleed into a section of the board.
-        assertFalse(parsed.notes.contains("Rouen"))
-        assertFalse(parsed.ideas.contains("Rouen"))
+        assertFalse(parsed.notes.contains("Marseille"))
+        assertFalse(parsed.ideas.contains("Marseille"))
     }
 
     @Test
     fun `burn parse burn with places and a user's own keys is byte-identical`() {
         val frontmatter = "date: $dateStr\ntags:\n  - daily\ncustom_key: kept"
-        val burn1 = MarkdownBurner.burn(dashboard.copy(places = "Rouen · Rive Gauche"), timeline, tasks, scraps, gratitudes, frontmatter)
+        val burn1 = MarkdownBurner.burn(dashboard.copy(places = "Marseille · Le Panier"), timeline, tasks, scraps, gratitudes, frontmatter)
         val parsed = DailyMarkdownParser.parse(date, burn1)
 
         // Rebuilt as rehydrateTodayFromDiskIfEmpty rebuilds it, the frontmatter read back from the file.
@@ -605,7 +605,7 @@ class MarkdownBurnerRoundTripTest {
 
     @Test
     fun `a day whose places were all removed loses the key, every other key kept`() {
-        val frontmatter = "date: $dateStr\nplaces:\n  - \"Rouen\"\ncustom_key: kept"
+        val frontmatter = "date: $dateStr\nplaces:\n  - \"Marseille\"\ncustom_key: kept"
 
         val md = MarkdownBurner.burn(dashboard, timeline, tasks, scraps, gratitudes, frontmatter)
 

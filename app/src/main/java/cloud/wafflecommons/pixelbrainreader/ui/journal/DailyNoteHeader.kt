@@ -252,7 +252,7 @@ fun DailyNoteHeader(
 
 /**
  * The day's places (15.0's EC, the owner's R44): a pin, then each place on a tonal pill in the order
- * first seen ("Rouen · Rive Gauche", then "Paris"). With [onRemove], a long-press on a pill (or
+ * first seen ("Marseille · Le Panier", then "Paris"). With [onRemove], a long-press on a pill (or
  * TalkBack's "Remove from today's places") asks before taking it out; without, the pills only show.
  */
 @OptIn(ExperimentalLayoutApi::class)

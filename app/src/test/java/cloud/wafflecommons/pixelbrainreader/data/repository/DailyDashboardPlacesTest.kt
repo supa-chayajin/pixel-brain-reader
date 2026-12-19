@@ -55,22 +55,22 @@ class DailyDashboardPlacesTest {
 
     @Test
     fun `the first place of a day creates its board, a second one joins it, a repeat changes nothing`() = runTest {
-        assertTrue(repository.addPlace(day, "Rouen · Rive Gauche"))
+        assertTrue(repository.addPlace(day, "Marseille · Le Panier"))
         assertTrue(repository.addPlace(day, "Paris"))
-        assertFalse(repository.addPlace(day, "rouen · rive gauche"))
+        assertFalse(repository.addPlace(day, "marseille · le panier"))
 
         coVerify(exactly = 1) { dashboardDao.insertDashboard(DailyDashboardEntity(date = day)) }
-        assertTrue(board?.places == "Rouen · Rive Gauche\nParis")
+        assertTrue(board?.places == "Marseille · Le Panier\nParis")
     }
 
     @Test
     fun `a wrong place is removed by its name, and an unknown one changes nothing`() = runTest {
-        board = DailyDashboardEntity(date = day, places = "Rouen · Rive Gauche\nParis")
+        board = DailyDashboardEntity(date = day, places = "Marseille · Le Panier\nParis")
 
         assertTrue(repository.removePlace(day, "Paris"))
         assertFalse(repository.removePlace(day, "Lyon"))
 
-        assertTrue(board?.places == "Rouen · Rive Gauche")
+        assertTrue(board?.places == "Marseille · Le Panier")
     }
 
     @Test
@@ -84,7 +84,7 @@ class DailyDashboardPlacesTest {
         VaultWriteGate.readOnly = true
         board = DailyDashboardEntity(date = day, places = "Paris")
 
-        assertFalse(repository.addPlace(day, "Rouen"))
+        assertFalse(repository.addPlace(day, "Marseille"))
         assertFalse(repository.removePlace(day, "Paris"))
 
         coVerify(exactly = 0) { dashboardDao.updatePlaces(any(), any()) }

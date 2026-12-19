@@ -63,31 +63,31 @@ class PlaceRulesTest {
 
     @Test
     fun `the home zone reaches 300 m, widened by both fixes' uncertainty`() {
-        val home = HomeSpot(49.4431, 1.0993)
+        val home = HomeSpot(45.0, 5.0)
         // About 450 m north.
-        val near = PlaceFix(49.4471, 1.0993, accuracyMeters = 20f)
+        val near = PlaceFix(45.004, 5.0, accuracyMeters = 20f)
 
         assertFalse(HomeZone.mayBeHome(home, near))
         assertTrue(HomeZone.mayBeHome(home, near.copy(accuracyMeters = 200f)))
         assertTrue(HomeZone.mayBeHome(home.copy(accuracyMeters = 200f), near))
         assertTrue("an uncertainty that isn't a number is home", HomeZone.mayBeHome(home, near.copy(accuracyMeters = Float.NaN)))
-        assertTrue(HomeZone.mayBeHome(home, PlaceFix(49.4440, 1.0990, 10f)))
+        assertTrue(HomeZone.mayBeHome(home, PlaceFix(45.0009, 4.9997, 10f)))
     }
 
     @Test
     fun `distances are great-circle metres`() {
-        // Rouen to Paris, about 112 km.
-        val d = HomeZone.distanceMeters(49.4431, 1.0993, 48.8566, 2.3522)
-        assertTrue(d in 110_000.0..114_000.0)
+        // Paris to Lyon, about 392 km.
+        val d = HomeZone.distanceMeters(48.8566, 2.3522, 45.7640, 4.8357)
+        assertTrue(d in 389_000.0..394_000.0)
         assertEquals(0.0, HomeZone.distanceMeters(1.0, 2.0, 1.0, 2.0), 1e-6)
     }
 
     @Test
     fun `a name is the city, and its neighbourhood with the precise grant`() {
-        val parts = PlaceParts(locality = "Rouen", subLocality = "Rive Gauche", adminArea = "Normandie", thoroughfare = "Rue Lafayette")
+        val parts = PlaceParts(locality = "Marseille", subLocality = "Le Panier", adminArea = "Provence-Alpes-Côte d'Azur", thoroughfare = "Rue de la République")
 
-        assertEquals("Rouen · Rive Gauche", PlaceName.of(parts, precise = true))
-        assertEquals("Rouen", PlaceName.of(parts, precise = false))
+        assertEquals("Marseille · Le Panier", PlaceName.of(parts, precise = true))
+        assertEquals("Marseille", PlaceName.of(parts, precise = false))
     }
 
     @Test
@@ -95,14 +95,14 @@ class PlaceRulesTest {
         assertEquals("Paris", PlaceName.of(PlaceParts(locality = "Paris", subLocality = "Paris"), precise = true))
         assertEquals("Paris", PlaceName.of(PlaceParts(locality = "Paris", subLocality = "Rue de Rivoli", thoroughfare = "Rue de Rivoli"), precise = true))
         assertEquals("Paris", PlaceName.of(PlaceParts(locality = "Paris", subLocality = "12 bis"), precise = true))
-        assertEquals("Seine-Maritime", PlaceName.of(PlaceParts(locality = "76000", subAdminArea = "Seine-Maritime"), precise = true))
+        assertEquals("Bouches-du-Rhône", PlaceName.of(PlaceParts(locality = "13002", subAdminArea = "Bouches-du-Rhône"), precise = true))
     }
 
     @Test
     fun `without a city the name falls back to the area, then the country, then nothing`() {
-        assertEquals("Seine-Maritime", PlaceName.of(PlaceParts(subAdminArea = "Seine-Maritime", adminArea = "Normandie"), precise = true))
+        assertEquals("Bouches-du-Rhône", PlaceName.of(PlaceParts(subAdminArea = "Bouches-du-Rhône", adminArea = "Provence-Alpes-Côte d'Azur"), precise = true))
         assertEquals("Japon", PlaceName.of(PlaceParts(countryName = "Japon"), precise = true))
-        assertNull(PlaceName.of(PlaceParts(thoroughfare = "Rue Lafayette"), precise = true))
+        assertNull(PlaceName.of(PlaceParts(thoroughfare = "Rue de la République"), precise = true))
         assertNull(PlaceName.of(PlaceParts(locality = "  "), precise = true))
     }
 }

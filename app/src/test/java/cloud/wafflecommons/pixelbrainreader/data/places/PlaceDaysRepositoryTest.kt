@@ -47,7 +47,7 @@ class PlaceDaysRepositoryTest {
             PathContent("10_Journal/2026-03-01.md", note("Tokyo · Shibuya")),
             // A day archived AND live: the live note wins (R21).
             PathContent("90_Archives/91_Journal/2026/04/2026-04-02.md", note("Nantes")),
-            PathContent("10_Journal/2026-04-02.md", note("Rouen")),
+            PathContent("10_Journal/2026-04-02.md", note("Kyoto")),
             // A note that only mentions the word, and today's stale note.
             PathContent("20_Projects/Trip.md", "places: everywhere"),
             PathContent("10_Journal/2026-12-19.md", note("Lyon"))
@@ -68,7 +68,7 @@ class PlaceDaysRepositoryTest {
         assertEquals(
             mapOf(
                 LocalDate.of(2026, 3, 1) to listOf("Tokyo · Shibuya"),
-                LocalDate.of(2026, 4, 2) to listOf("Rouen"),
+                LocalDate.of(2026, 4, 2) to listOf("Kyoto"),
                 today to listOf("Paris", "Paris · Le Marais")
             ),
             repository.placesByDay(null, today, today, Visibility())
@@ -76,7 +76,7 @@ class PlaceDaysRepositoryTest {
         // A range leaves the other days out; a day without a board keeps its note's places.
         every { dashboard.getDashboard(today) } returns flowOf(null)
         assertEquals(
-            mapOf(LocalDate.of(2026, 4, 2) to listOf("Rouen"), today to listOf("Lyon")),
+            mapOf(LocalDate.of(2026, 4, 2) to listOf("Kyoto"), today to listOf("Lyon")),
             repository.placesByDay(LocalDate.of(2026, 4, 1), today, today, Visibility())
         )
     }

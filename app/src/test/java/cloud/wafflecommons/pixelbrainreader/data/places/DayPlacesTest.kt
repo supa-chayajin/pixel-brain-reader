@@ -9,26 +9,26 @@ class DayPlacesTest {
 
     @Test
     fun `a day's places are stored one per line and read back in order`() {
-        val places = listOf("Rouen · Rive Gauche", "Paris")
+        val places = listOf("Marseille · Le Panier", "Paris")
 
-        assertEquals("Rouen · Rive Gauche\nParis", DayPlaces.stored(places))
+        assertEquals("Marseille · Le Panier\nParis", DayPlaces.stored(places))
         assertEquals(places, DayPlaces.of(DayPlaces.stored(places)))
         assertEquals(emptyList<String>(), DayPlaces.of(""))
     }
 
     @Test
     fun `a place is added once, case and spaces aside, at the end`() {
-        val day = listOf("Rouen · Rive Gauche")
+        val day = listOf("Marseille · Le Panier")
 
-        assertEquals(listOf("Rouen · Rive Gauche", "Paris"), DayPlaces.added(day, "Paris"))
-        assertEquals(day, DayPlaces.added(day, "  rouen  ·   rive gauche "))
+        assertEquals(listOf("Marseille · Le Panier", "Paris"), DayPlaces.added(day, "Paris"))
+        assertEquals(day, DayPlaces.added(day, "  marseille  ·   le panier "))
         assertEquals(day, DayPlaces.added(day, "   "))
     }
 
     @Test
     fun `a name is one line, trimmed and capped`() {
-        val added = DayPlaces.added(emptyList(), "Rouen\n·  Rive Gauche")
-        assertEquals(listOf("Rouen · Rive Gauche"), added)
+        val added = DayPlaces.added(emptyList(), "Marseille\n·  Le Panier")
+        assertEquals(listOf("Marseille · Le Panier"), added)
 
         val long = DayPlaces.added(emptyList(), "x".repeat(200)).single()
         assertEquals(DayPlaces.MAX_LENGTH, long.length)
@@ -36,9 +36,9 @@ class DayPlacesTest {
 
     @Test
     fun `a place is removed by its name, case aside`() {
-        val day = listOf("Rouen · Rive Gauche", "Paris")
+        val day = listOf("Marseille · Le Panier", "Paris")
 
-        assertEquals(listOf("Rouen · Rive Gauche"), DayPlaces.removed(day, "paris"))
+        assertEquals(listOf("Marseille · Le Panier"), DayPlaces.removed(day, "paris"))
         assertEquals(day, DayPlaces.removed(day, "Lyon"))
     }
 
@@ -46,18 +46,18 @@ class DayPlacesTest {
     fun `the places go under their key, every other line of the frontmatter as written`() {
         val note = "---\ndate: 2026-12-19\ntags:\n  - daily\n---\n\n# 2026-12-19\n"
 
-        val written = DayPlaces.intoNote(note, listOf("Rouen · Rive Gauche", "Paris"))
+        val written = DayPlaces.intoNote(note, listOf("Marseille · Le Panier", "Paris"))
 
         assertEquals(
-            "---\ndate: 2026-12-19\ntags:\n  - daily\nplaces:\n  - \"Rouen · Rive Gauche\"\n  - \"Paris\"\n---\n\n# 2026-12-19\n",
+            "---\ndate: 2026-12-19\ntags:\n  - daily\nplaces:\n  - \"Marseille · Le Panier\"\n  - \"Paris\"\n---\n\n# 2026-12-19\n",
             written
         )
-        assertEquals(listOf("Rouen · Rive Gauche", "Paris"), DayPlaces.fromNote(written))
+        assertEquals(listOf("Marseille · Le Panier", "Paris"), DayPlaces.fromNote(written))
     }
 
     @Test
     fun `new places replace the key in its place, and no place removes it`() {
-        val note = "---\ndate: 2026-12-19\nplaces:\n  - \"Rouen\"\ncustom: kept\n---\nbody\n"
+        val note = "---\ndate: 2026-12-19\nplaces:\n  - \"Marseille\"\ncustom: kept\n---\nbody\n"
 
         val replaced = DayPlaces.intoNote(note, listOf("Paris"))
         assertEquals("---\ndate: 2026-12-19\nplaces:\n  - \"Paris\"\ncustom: kept\n---\nbody\n", replaced)

@@ -230,17 +230,17 @@ class WrappedTest {
     fun `the places card counts each city once a day, the most days first, named as first written`() {
         val card = Wrapped.places(
             mapOf(
-                LocalDate.of(2026, 3, 2) to listOf("Rouen · Rive Gauche", "Rouen · Saint-Sever"),
-                LocalDate.of(2026, 3, 1) to listOf("Rouen", "Paris · Le Marais"),
-                LocalDate.of(2026, 3, 3) to listOf("rouen  · Rive Droite", "Lyon"),
+                LocalDate.of(2026, 3, 2) to listOf("Tokyo · Shibuya", "Tokyo · Shinjuku"),
+                LocalDate.of(2026, 3, 1) to listOf("Tokyo", "Paris · Le Marais"),
+                LocalDate.of(2026, 3, 3) to listOf("tokyo  · Asakusa", "Lyon"),
                 LocalDate.of(2026, 3, 4) to listOf("Paris"),
                 LocalDate.of(2026, 3, 5) to emptyList()
             )
         )
 
-        // Four days with a place; Rouen three times (once a day), Paris twice, Lyon once.
+        // Four days with a place; Tokyo three times (once a day), Paris twice, Lyon once.
         assertEquals(
-            Wrapped.Card.Places(days = 4, cities = 3, top = listOf(Wrapped.Count("Rouen", 3), Wrapped.Count("Paris", 2), Wrapped.Count("Lyon", 1))),
+            Wrapped.Card.Places(days = 4, cities = 3, top = listOf(Wrapped.Count("Tokyo", 3), Wrapped.Count("Paris", 2), Wrapped.Count("Lyon", 1))),
             card
         )
         assertEquals(null, Wrapped.places(emptyMap()))

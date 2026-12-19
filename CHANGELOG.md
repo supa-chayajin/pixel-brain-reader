@@ -99,7 +99,7 @@ The int8 encoder waits, without a date.
   day › Places turned on (off until you turn it on, asking for the precise location), writing on
   today's Daily page (the Add box, the + dialogs, Ideas and Notes) lets the phone look where it is,
   at most every 15 minutes, and add the city and neighbourhood to the day's note, each place once and
-  in the order seen ("Rouen · Rive Gauche", then "Paris"), as a `places:` list in its frontmatter:
+  in the order seen ("Marseille · Le Panier", then "Paris"), as a `places:` list in its frontmatter:
   names only, never a street, a number or coordinates, and in git's history for good. Nothing is
   recorded until "Home is here" set your home (kept encrypted on the phone, never in the vault), and
   never at home (about 300 m around it), in Work mode, on a day with the child, on a second or a
@@ -108,7 +108,7 @@ The int8 encoder waits, without a date.
   header shows today's places (touch and hold one to remove it: that day's next looks leave it out),
   a daily note in the reader shows its own, and Wrapped has a Places card (each city once a day, the
   most days first); screen-share safe hides them all. Chat answers a question naming a place the
-  notes list ("what was I thinking in Tokyo?", "qu'est-ce que j'ai fait à Rouen ?") from the days
+  notes list ("what was I thinking in Tokyo?", "qu'est-ce que j'ai fait à Lyon ?") from the days
   spent there, the latest first, each day a source. Days like this leaves places out.
 - **Precise location on the Permissions page** (15.0's EC): its own row, asked with the approximate
   location as Android requires.
