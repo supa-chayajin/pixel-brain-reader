@@ -8,6 +8,7 @@ import cloud.wafflecommons.pixelbrainreader.data.model.HabitStatus
 import cloud.wafflecommons.pixelbrainreader.data.modes.CustodySchedule
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodMix
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodQuadrant
+import cloud.wafflecommons.pixelbrainreader.data.places.DayPlaces
 import cloud.wafflecommons.pixelbrainreader.data.remote.FileHistory
 import cloud.wafflecommons.pixelbrainreader.data.repository.MoodEntry
 import cloud.wafflecommons.pixelbrainreader.data.review.WeeklyActivity
@@ -71,6 +72,9 @@ object Wrapped {
         /** [top]'s count is minutes. */
         data class Games(val minutes: Int, val sessions: Int, val top: Count?) : Card
 
+        /** The year's places (15.0's EC, R44): [days] with a place, in [cities] cities, the most days first. */
+        data class Places(val days: Int, val cities: Int, val top: List<Count>) : Card
+
         data class Xp(val level: Int, val total: Int, val className: String) : Card
 
         data object Closing : Card
@@ -81,6 +85,7 @@ object Wrapped {
 
     private const val TOP_FOLDERS = 3
     private const val TOP_TAGS = 5
+    private const val TOP_PLACES = 5
 
     /** Everything the cards are made of, read by WrappedRepository. */
     data class Facts(
@@ -102,7 +107,9 @@ object Wrapped {
         val gameSessions: List<GameSessionRecord>,
         val level: Int,
         val totalXp: Int,
-        val className: String
+        val className: String,
+        /** Each daily note's places, as its frontmatter lists them (15.0's EC). */
+        val placesByDay: Map<LocalDate, List<String>> = emptyMap()
     )
 
     fun cards(facts: Facts): List<Card> {
@@ -115,6 +122,7 @@ object Wrapped {
             moodQuadrants(facts.moodCheckIns),
             habits(facts),
             body(facts.healthDays),
+            places(facts.placesByDay.filterKeys { !it.isBefore(facts.from) && !it.isAfter(facts.to) }),
             games(facts.gameSessions),
             Card.Xp(facts.level, facts.totalXp, facts.className).takeIf { it.total > 0 },
             Card.Closing
@@ -185,6 +193,31 @@ object Wrapped {
             placed = mix.placed,
             checkIns = mix.checkIns
         )
+    }
+
+    /**
+     * The places card (15.0's EC, R44): each city counted once a day ("Rouen · Rive Gauche" and "Rouen"
+     * are one Rouen), named as first written, the most days first, then A to Z. Left out without a day
+     * that has a place.
+     */
+    fun places(byDay: Map<LocalDate, List<String>>): Card.Places? {
+        val names = HashMap<String, String>()
+        val days = HashMap<String, Int>()
+        var placed = 0
+        byDay.toSortedMap().forEach { (_, places) ->
+            val cities = places.map(DayPlaces::cityOf).filter { it.isNotEmpty() }.distinctBy(DayPlaces::keyOf)
+            if (cities.isEmpty()) return@forEach
+            placed++
+            cities.forEach { city ->
+                val key = DayPlaces.keyOf(city)
+                names.putIfAbsent(key, city)
+                days[key] = (days[key] ?: 0) + 1
+            }
+        }
+        if (placed == 0) return null
+        val ranked = days.map { (key, count) -> Count(names.getValue(key), count) }
+            .sortedWith(compareByDescending<Count> { it.count }.thenBy { it.name.lowercase(java.util.Locale.ROOT) })
+        return Card.Places(days = placed, cities = ranked.size, top = ranked.take(TOP_PLACES))
     }
 
     /** [part] of [whole] as a whole percent rounded down, so never more than it is; 0 of nothing is 0. */

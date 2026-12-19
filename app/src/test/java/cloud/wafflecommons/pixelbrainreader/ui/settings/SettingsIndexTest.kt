@@ -22,7 +22,8 @@ class SettingsIndexTest {
     @Test
     fun `the home lists the approved map, in order`() {
         val expected = listOf(
-            SettingsTopic.YOUR_DAY to listOf("daily_screen", "navigation", "reminders", "sound_effects"),
+            // 15.0's EC: Places joined the end of Your day, nothing moved.
+            SettingsTopic.YOUR_DAY to listOf("daily_screen", "navigation", "reminders", "sound_effects", "places"),
             SettingsTopic.MODES to listOf("modes", "screen_share_safe"),
             SettingsTopic.LIFE_OS to listOf("habits", "home_chores", "moods", "rpg"),
             SettingsTopic.TOOLKIT to listOf("mission_log", "meetings", "boards", "projects", "pinned_tools"),
@@ -35,7 +36,7 @@ class SettingsIndexTest {
         val home = SettingsIndex.home(SettingsContext(conflictPending = true))
 
         assertEquals(expected, home.map { (topic, rows) -> topic to rows.map { it.key } })
-        assertEquals(31, home.sumOf { (_, rows) -> rows.size })
+        assertEquals(32, home.sumOf { (_, rows) -> rows.size })
         // The two device switches and the two actions act in place; every other row is a link.
         val inPlace = home.flatMap { (_, rows) -> rows }.filter { it.kind != EntryKind.PAGE }
         assertEquals(
@@ -53,7 +54,7 @@ class SettingsIndexTest {
     @Test
     fun `every home row has a title, a one-line description and an icon`() {
         val rows = SettingsIndex.ENTRIES.filter { it.onHome }
-        assertEquals(31, rows.size)
+        assertEquals(32, rows.size)
         rows.forEach { row ->
             assertTrue(row.key, row.title.isNotBlank())
             assertTrue(row.key, row.description.isNotBlank())
@@ -142,7 +143,7 @@ class SettingsIndexTest {
         val opened = SettingsIndex.ENTRIES.filter { it.onHome && it.kind == EntryKind.PAGE }
             .mapNotNull { row -> SettingsPage.entries.firstOrNull { it.route == row.route }?.let { row to it } }
         // Every home link but the toolkit's five (they open their features) opens a Settings page.
-        assertEquals(22, opened.size)
+        assertEquals(23, opened.size)
         opened.forEach { (row, page) ->
             assertEquals(row.key, page.title, row.title)
             assertEquals(row.key, page.icon, row.icon)
@@ -187,7 +188,8 @@ class SettingsIndexTest {
 
         val writingOnly = SettingsIndex.ENTRIES.filter { it.shown == EntryShown.WRITING_DEVICE }
         assertEquals(
-            setOf("nano.self_test", "repair.write_back", "health.older_history"),
+            // 15.0's EC: the Places page's rows are this phone's own, never offered on another device.
+            setOf("nano.self_test", "repair.write_back", "health.older_history", "places.switch", "places.location", "places.home"),
             writingOnly.map { it.key }.toSet()
         )
         writingOnly.forEach { row ->

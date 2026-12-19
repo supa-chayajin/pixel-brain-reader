@@ -13,6 +13,9 @@ import cloud.wafflecommons.pixelbrainreader.ui.modes.WorkFoldersScreen
 /** The Settings pages added in 13.4 (S-c to S-i), one group per concern. */
 fun NavGraphBuilder.settingsPageDestinations(navController: NavHostController) {
     val back: () -> Unit = { navController.popBackStack() }
+    // 15.0's EC, Your day
+    composable(SettingsRoutes.PLACES) { PlacesSettingsScreen(onBack = back) }
+
     // S-c, Modes
     composable(SettingsRoutes.MODES_NAMES) { ModesNamesScreen(onBack = back) }
     composable(SettingsRoutes.MODES_WORK) { WorkFoldersScreen(onBack = back) }

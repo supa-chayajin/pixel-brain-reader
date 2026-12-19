@@ -18,6 +18,7 @@ import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.ButtonDefaults
@@ -58,9 +59,10 @@ fun PermissionsScreen(onBack: () -> Unit, viewModel: PermissionsViewModel = hilt
     // The runtime permissions the system no longer asks for (refused twice): their button opens the app's page.
     var systemStopsAsking by rememberSaveable { mutableStateOf(listOf<String>()) }
     var asking by remember { mutableStateOf<AppPermission?>(null) }
-    val runtimeLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+    val runtimeLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { answers ->
         val permission = asking
         asking = null
+        val allowed = permission != null && permission.manifest.all { answers[it] == true }
         if (!allowed && permission != null && activity != null &&
             permission.manifest.none { ActivityCompat.shouldShowRequestPermissionRationale(activity, it) }
         ) {
@@ -104,7 +106,7 @@ fun PermissionsScreen(onBack: () -> Unit, viewModel: PermissionsViewModel = hilt
                                                         open(context, appDetails(context))
                                                     } else {
                                                         asking = permission
-                                                        runtimeLauncher.launch(permission.manifest.first())
+                                                        runtimeLauncher.launch((permission.manifest + permission.askedWith).distinct().toTypedArray())
                                                     }
                                                 PermissionKind.PROMOTED -> open(context, promotionSettings(context))
                                                 PermissionKind.NOTIFICATION_POLICY -> open(context, Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
@@ -162,6 +164,7 @@ private fun iconOf(permission: AppPermission): ImageVector = when (permission.ke
     "live_updates" -> Icons.Rounded.Bolt
     "dnd" -> Icons.Rounded.DoNotDisturbOn
     "location" -> Icons.Rounded.LocationOn
+    "precise_location" -> Icons.Rounded.MyLocation
     "microphone" -> Icons.Rounded.Mic
     "health" -> Icons.Rounded.HealthAndSafety
     "internet" -> Icons.Rounded.Language

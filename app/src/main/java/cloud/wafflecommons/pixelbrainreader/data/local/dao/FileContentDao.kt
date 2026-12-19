@@ -23,6 +23,10 @@ interface FileContentDao {
     @Query("SELECT path FROM file_contents WHERE instr(content, :needle) > 0")
     suspend fun pathsContaining(needle: String): List<String>
 
+    /** The notes whose text holds [needle], with their text (15.0's EC: the daily notes listing places). */
+    @Query("SELECT path, content FROM file_contents WHERE instr(content, :needle) > 0")
+    suspend fun contentsContaining(needle: String): List<PathContent>
+
     /** Changes whenever a row under [prefix] is added, removed or rewritten: a cheap cache key. */
     @Query(
         "SELECT COUNT(*) || ':' || COALESCE(MAX(lastSyncedAt), 0) || ':' || COALESCE(SUM(LENGTH(content)), 0) " +

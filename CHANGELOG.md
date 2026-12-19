@@ -95,6 +95,23 @@ The int8 encoder waits, without a date.
   the phone, kept until the index changes, and drawn again from where its notes were, so it stays
   recognisable and a zoom stays where it was left; a group with few links to the rest stays near the
   others instead of drifting off to the edge. A device that doesn't index has none.
+- **The day's places** (15.0's EC; the owner's answers of 19 December, R38–R45): with Settings › Your
+  day › Places turned on (off until you turn it on, asking for the precise location), writing on
+  today's Daily page (the Add box, the + dialogs, Ideas and Notes) lets the phone look where it is,
+  at most every 15 minutes, and add the city and neighbourhood to the day's note, each place once and
+  in the order seen ("Rouen · Rive Gauche", then "Paris"), as a `places:` list in its frontmatter:
+  names only, never a street, a number or coordinates, and in git's history for good. Nothing is
+  recorded until "Home is here" set your home (kept encrypted on the phone, never in the vault), and
+  never at home (about 300 m around it), in Work mode, on a day with the child, on a second or a
+  read-only device, nor from a widget, the watch or a notification. Android's Geocoder, which names
+  the place, sends the location to Google; the privacy ledger can't see it, and says so. Daily's
+  header shows today's places (touch and hold one to remove it: that day's next looks leave it out),
+  a daily note in the reader shows its own, and Wrapped has a Places card (each city once a day, the
+  most days first); screen-share safe hides them all. Chat answers a question naming a place the
+  notes list ("what was I thinking in Tokyo?", "qu'est-ce que j'ai fait à Rouen ?") from the days
+  spent there, the latest first, each day a source. Days like this leaves places out.
+- **Precise location on the Permissions page** (15.0's EC): its own row, asked with the approximate
+  location as Android requires.
 
 ### Changed
 

@@ -1,5 +1,6 @@
 package cloud.wafflecommons.pixelbrainreader.data.utils
 
+import cloud.wafflecommons.pixelbrainreader.data.places.DayPlaces
 import cloud.wafflecommons.pixelbrainreader.data.local.entity.DailyTaskEntity
 import cloud.wafflecommons.pixelbrainreader.data.local.entity.TimelineEntryEntity
 import java.time.LocalDate
@@ -22,7 +23,9 @@ object DailyMarkdownParser {
         val notes: String,
         val scraps: List<String>,
         val gratitude: List<String>,
-        val mantra: String = ""
+        val mantra: String = "",
+        /** 15.0's EC: the frontmatter's `places`, as the burn writes them. */
+        val places: List<String> = emptyList()
     )
 
     private enum class Section { HEADER, TIMELINE, JOURNAL, IDEAS, NOTES, SCRAPS, GRATITUDE, HEALTH }
@@ -181,7 +184,8 @@ object DailyMarkdownParser {
             notes = notes.toString().trim(),
             scraps = scraps,
             gratitude = gratitude,
-            mantra = mantra
+            mantra = mantra,
+            places = DayPlaces.fromNote(content)
         )
     }
 

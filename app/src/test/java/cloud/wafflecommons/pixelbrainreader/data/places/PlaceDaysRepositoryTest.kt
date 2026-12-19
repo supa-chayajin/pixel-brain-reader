@@ -1,0 +1,121 @@
+package cloud.wafflecommons.pixelbrainreader.data.places
+
+import cloud.wafflecommons.pixelbrainreader.data.days.DayFacts
+import cloud.wafflecommons.pixelbrainreader.data.days.DayFactsReader
+import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
+import cloud.wafflecommons.pixelbrainreader.data.local.dao.FileContentDao
+import cloud.wafflecommons.pixelbrainreader.data.local.dao.PathContent
+import cloud.wafflecommons.pixelbrainreader.data.local.entity.DailyDashboardEntity
+import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
+import cloud.wafflecommons.pixelbrainreader.data.modes.Visibility
+import cloud.wafflecommons.pixelbrainreader.data.repository.DailyDashboardRepository
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.time.LocalDate
+
+/** The days spent in each place (15.0's EC): read from the daily notes and today's board, for Wrapped and Chat. */
+class PlaceDaysRepositoryTest {
+
+    private val today = LocalDate.of(2026, 12, 19)
+    private val contents: FileContentDao = mockk()
+    private val dashboard: DailyDashboardRepository = mockk()
+    private val facts: DayFactsReader = mockk()
+    private val modes: ModesRepository = mockk()
+    private val visibility = MutableStateFlow(Visibility())
+
+    private fun note(vararg places: String) =
+        "---\ndate: x\nplaces:\n" + places.joinToString("") { "  - \"$it\"\n" } + "---\n\n# Day\n"
+
+    private val repository = PlaceDaysRepository(contents, dashboard, facts, modes)
+
+    @Before
+    fun setUp() {
+        VaultWriteGate.readOnly = false
+        every { modes.visibility } returns visibility
+        coEvery { contents.contentsContaining("places:") } returns listOf(
+            PathContent("10_Journal/2026-03-01.md", note("Tokyo · Shibuya")),
+            // A day archived AND live: the live note wins (R21).
+            PathContent("90_Archives/91_Journal/2026/04/2026-04-02.md", note("Nantes")),
+            PathContent("10_Journal/2026-04-02.md", note("Rouen")),
+            // A note that only mentions the word, and today's stale note.
+            PathContent("20_Projects/Trip.md", "places: everywhere"),
+            PathContent("10_Journal/2026-12-19.md", note("Lyon"))
+        )
+        coEvery { contents.pathsUnder("10_Journal/") } returns
+            listOf("10_Journal/2026-03-01.md", "10_Journal/2026-04-02.md", "10_Journal/2026-05-05.md", "10_Journal/2026-12-19.md")
+        coEvery { contents.pathsUnder("90_Archives/91_Journal/") } returns listOf("90_Archives/91_Journal/2026/04/2026-04-02.md")
+        every { dashboard.getDashboard(today) } returns flowOf(DailyDashboardEntity(date = today, places = "Paris\nParis · Le Marais"))
+    }
+
+    @After
+    fun tearDown() {
+        VaultWriteGate.readOnly = false
+    }
+
+    @Test
+    fun `each day's places from its daily note, the live one first, and today's from the board`() = runTest {
+        assertEquals(
+            mapOf(
+                LocalDate.of(2026, 3, 1) to listOf("Tokyo · Shibuya"),
+                LocalDate.of(2026, 4, 2) to listOf("Rouen"),
+                today to listOf("Paris", "Paris · Le Marais")
+            ),
+            repository.placesByDay(null, today, today, Visibility())
+        )
+        // A range leaves the other days out; a day without a board keeps its note's places.
+        every { dashboard.getDashboard(today) } returns flowOf(null)
+        assertEquals(
+            mapOf(LocalDate.of(2026, 4, 2) to listOf("Rouen"), today to listOf("Lyon")),
+            repository.placesByDay(LocalDate.of(2026, 4, 1), today, today, Visibility())
+        )
+    }
+
+    @Test
+    fun `a place removed from today's board is gone before the burn`() = runTest {
+        every { dashboard.getDashboard(today) } returns flowOf(DailyDashboardEntity(date = today, places = ""))
+        assertTrue(today !in repository.placesByDay(null, today, today, Visibility()))
+    }
+
+    @Test
+    fun `no place question under screen-share safe, nor on a device whose AI is off`() = runTest {
+        assertEquals("Tokyo", repository.match("what was I thinking in Tokyo?", today)?.place)
+
+        visibility.value = Visibility(screenShareSafe = true)
+        assertNull(repository.match("what was I thinking in Tokyo?", today))
+
+        visibility.value = Visibility()
+        VaultWriteGate.readOnly = true
+        assertNull(repository.match("what was I thinking in Tokyo?", today))
+        coVerify(exactly = 1) { contents.contentsContaining(any()) }
+    }
+
+    @Test
+    fun `the context reads the latest days, today from its board, and keeps their notes as the sources`() = runTest {
+        val match = repository.match("Mes journées à Paris ?", today)!!
+        val march = LocalDate.of(2026, 3, 1)
+        coEvery { facts.factsFor(emptyList()) } returns emptyMap()
+        coEvery { facts.todayFacts(today) } returns DayFacts(today)
+
+        val found = repository.chatContext(match, today)!!
+
+        assertEquals("Paris", found.place)
+        assertEquals(listOf("10_Journal/2026-12-19.md"), found.sources)
+        assertTrue(found.context, found.context.startsWith("[Journée du samedi 19 décembre 2026 — Paris, Paris · Le Marais]"))
+
+        // A past day through its facts (an archived note is a source as it is).
+        val tokyo = repository.match("in Shibuya", today)!!
+        coEvery { facts.factsFor(listOf(march)) } returns mapOf(march to DayFacts(march, path = "90_Archives/91_Journal/2026/03/2026-03-01.md"))
+        assertEquals(listOf("90_Archives/91_Journal/2026/03/2026-03-01.md"), repository.chatContext(tokyo, today)?.sources)
+    }
+}

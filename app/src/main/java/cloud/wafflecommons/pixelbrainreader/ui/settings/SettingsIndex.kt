@@ -19,6 +19,7 @@ import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Lightbulb
@@ -29,9 +30,11 @@ import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Mood
+import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Password
 import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Sell
@@ -127,6 +130,12 @@ object SettingsIndex {
             SOUND_EFFECTS, SettingsTopic.YOUR_DAY, "Sound effects", "A short sound when you complete a habit or a task",
             Icons.AutoMirrored.Rounded.VolumeUp, EntryKind.SWITCH
         ),
+        // 15.0's EC: added after the topic's rows, nothing moved. Listed on every device, as the home is;
+        // the page says another device never asks where it is.
+        homeRow(
+            "places", SettingsPage.PLACES, "The city where you write on Daily, in the day's note; your home, where nothing is recorded",
+            keywords = words("location city neighbourhood home")
+        ),
         // Modes
         homeRow("modes", SettingsPage.MODES, "Names & icons, what counts as work, schedule, shared custody, leave & key dates"),
         SettingsEntry(
@@ -210,6 +219,22 @@ object SettingsIndex {
     private val DAILY_SCREEN: List<SettingsEntry> = listOf(
         on(SettingsPage.DAILY_LAYOUT, "daily_screen.shows_in", "Daily blocks per mode", "Which of {work}, {personal} and {off} each Daily block shows in", Icons.Rounded.Layers, SettingsAnchors.BLOCKS_SHOWS_IN),
         on(SettingsPage.DAILY_LAYOUT, "daily_screen.focus", "Focus per mode", "Which of {work}, {personal} and {off} offer a focus session", Icons.Rounded.Timer, SettingsAnchors.FOCUS_SHOWS_IN)
+    )
+
+    /** Settings › Places (15.0's EC): this phone's own, so never offered on another device. */
+    private val PLACES: List<SettingsEntry> = listOf(
+        on(
+            SettingsPage.PLACES, "places.switch", "Record the day's places", "The city where you write on Daily, in the day's note",
+            Icons.Rounded.Place, SettingsAnchors.PLACES, shown = EntryShown.WRITING_DEVICE
+        ),
+        on(
+            SettingsPage.PLACES, "places.location", "Precise location", "The neighbourhood with the city, or the city only",
+            Icons.Rounded.MyLocation, SettingsAnchors.PLACES_LOCATION, shown = EntryShown.WRITING_DEVICE
+        ),
+        on(
+            SettingsPage.PLACES, "places.home", "Home is here", "Nothing is recorded near the home you set",
+            Icons.Rounded.Home, SettingsAnchors.PLACES_HOME, shown = EntryShown.WRITING_DEVICE
+        )
     )
 
     private val NAVIGATION: List<SettingsEntry> = listOf(
@@ -312,7 +337,7 @@ object SettingsIndex {
 
     /** §5.3's table, in its order: the home's rows, then each page's. */
     val ENTRIES: List<SettingsEntry> =
-        HOME + REMINDERS + NAVIGATION + DAILY_SCREEN + MODES_HUB + MOODS + RPG + HEALTH + GAMES + NANO + KNOWLEDGE + PRIVATE_JOURNAL +
+        HOME + REMINDERS + NAVIGATION + DAILY_SCREEN + PLACES + MODES_HUB + MOODS + RPG + HEALTH + GAMES + NANO + KNOWLEDGE + PRIVATE_JOURNAL +
             permissionEntries() + REPAIR + DEVICE_PAGE
 
     /** The home: each topic in order with its rows ([SettingsEntry.onHome] entries shown in [context]). */
@@ -350,6 +375,7 @@ object SettingsIndex {
         "live_updates" -> Icons.Rounded.Timelapse
         "dnd" -> Icons.Rounded.DoNotDisturbOn
         "location" -> Icons.Rounded.LocationOn
+        "precise_location" -> Icons.Rounded.MyLocation
         "microphone" -> Icons.Rounded.Mic
         "health" -> Icons.Rounded.HealthAndSafety
         "internet" -> Icons.Rounded.Public

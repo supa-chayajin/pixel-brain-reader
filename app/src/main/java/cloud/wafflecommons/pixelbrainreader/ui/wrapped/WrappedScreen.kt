@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mood
+import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Tag
 import androidx.compose.material.icons.rounded.TaskAlt
@@ -114,11 +115,11 @@ class WrappedViewModel @Inject constructor(
  * Filtered live, so turning it on while the page is open applies at once. Pure.
  */
 internal object WrappedVisibility {
-    fun shown(cards: List<Wrapped.Card>, hideHealth: Boolean): List<Wrapped.Card> =
-        if (hideHealth) {
-            cards.filterNot { it is Wrapped.Card.Mood || it is Wrapped.Card.MoodQuadrants || it is Wrapped.Card.Body }
-        } else {
-            cards
+    /** 15.0's EC: screen-share safe ([hidePlaces]) also leaves out the places card, as Daily's header hides them. */
+    fun shown(cards: List<Wrapped.Card>, hideHealth: Boolean, hidePlaces: Boolean = false): List<Wrapped.Card> =
+        cards.filterNot { card ->
+            (hideHealth && (card is Wrapped.Card.Mood || card is Wrapped.Card.MoodQuadrants || card is Wrapped.Card.Body)) ||
+                (hidePlaces && card is Wrapped.Card.Places)
         }
 }
 
@@ -174,7 +175,9 @@ fun WrappedScreen(
             return@Scaffold
         }
         // The pager and the dots follow the cards shown: a health card leaves the moment screen-share safe is on.
-        val cards = remember(ready.cards, visibility.hideHealth) { WrappedVisibility.shown(ready.cards, visibility.hideHealth) }
+        val cards = remember(ready.cards, visibility.hideHealth, visibility.screenShareSafe) {
+            WrappedVisibility.shown(ready.cards, visibility.hideHealth, hidePlaces = visibility.screenShareSafe)
+        }
         val pager = rememberPagerState { cards.size }
         Column(Modifier.padding(padding).fillMaxSize().padding(bottom = NavBarClearance)) {
             HorizontalPager(
@@ -249,6 +252,7 @@ private fun lookOf(card: Wrapped.Card, index: Int): Look {
         is Wrapped.Card.Habits -> Look(container, content, MaterialShapes.Cookie12Sided.toShape(), Icons.Rounded.TaskAlt)
         is Wrapped.Card.Body -> Look(container, content, MaterialShapes.Pill.toShape(), Icons.Rounded.Bedtime)
         is Wrapped.Card.Games -> Look(container, content, MaterialShapes.Gem.toShape(), Icons.Rounded.SportsEsports)
+        is Wrapped.Card.Places -> Look(container, content, MaterialShapes.Cookie6Sided.toShape(), Icons.Rounded.Place)
         is Wrapped.Card.Xp -> Look(container, content, MaterialShapes.Burst.toShape(), Icons.Rounded.WorkspacePremium)
         Wrapped.Card.Closing -> Look(scheme.surfaceContainerHighest, scheme.onSurface, MaterialShapes.Cookie4Sided.toShape(), Icons.Rounded.Lock)
     }
@@ -280,6 +284,7 @@ private fun WrappedCard(card: Wrapped.Card, faces: MoodEmojiSet, index: Int, mod
                 is Wrapped.Card.Habits -> Habits(card)
                 is Wrapped.Card.Body -> Body(card)
                 is Wrapped.Card.Games -> Games(card)
+                is Wrapped.Card.Places -> Places(card)
                 is Wrapped.Card.Xp -> Xp(card)
                 Wrapped.Card.Closing -> Closing()
             }
@@ -430,6 +435,14 @@ private fun Games(card: Wrapped.Card.Games) {
     Big(hours(card.minutes))
     Line("played, in ${grouped(card.sessions)} session${if (card.sessions == 1) "" else "s"}")
     card.top?.let { Line("Most played: ${it.name}, ${hours(it.count)}") }
+}
+
+@Composable
+private fun Places(card: Wrapped.Card.Places) {
+    Kicker("Places")
+    Big(grouped(card.cities))
+    Line("${if (card.cities == 1) "city" else "cities"}, on the ${grouped(card.days)} day${if (card.days == 1) "" else "s"} you wrote on Daily away from home")
+    Ranked(card.top) { count -> if (count == 1) "1 day" else "${grouped(count)} days" }
 }
 
 @Composable

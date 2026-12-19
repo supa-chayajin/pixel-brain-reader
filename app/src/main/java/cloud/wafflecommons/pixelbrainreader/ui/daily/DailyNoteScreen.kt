@@ -576,6 +576,7 @@ fun DailyNoteScreen(
                                     // The day's top tags through the mapping (MD13, MD15): old names count as their tag.
                                     val book by moodLook.book.collectAsStateWithLifecycle()
                                     val topTags = remember(moodData, book) { book.topOf(moodData?.entries.orEmpty()) }
+                                    val dayPlaces by viewModel.places.collectAsStateWithLifecycle()
                                     // The day's quadrant and its top words (v14, MM5, the owner's Q19).
                                     val meterWords = cloud.wafflecommons.pixelbrainreader.ui.mood.LocalMeterWords.current
                                     val dayLook = remember(moodData, meterWords) {
@@ -597,7 +598,11 @@ fun DailyNoteScreen(
                                         moodHidden = hideHealth,
                                         // The halo's quadrant tone and the top words hide with the face (Q19).
                                         quadrant = if (hideHealth) null else dayLook.quadrant,
-                                        topWords = if (hideHealth) emptyList() else dayLook.topWords
+                                        topWords = if (hideHealth) emptyList() else dayLook.topWords,
+                                        // 15.0's EC (R44): today's places, hidden under screen-share safe; a long-press
+                                        // removes a wrong one on the phone.
+                                        places = if (visibility.screenShareSafe) emptyList() else dayPlaces,
+                                        onRemovePlace = if (VaultWriteGate.readOnly) null else viewModel::removePlace
                                     )
                                 }
                             }

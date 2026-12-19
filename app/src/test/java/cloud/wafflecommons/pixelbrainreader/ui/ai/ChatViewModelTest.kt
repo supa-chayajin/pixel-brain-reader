@@ -5,6 +5,7 @@ import cloud.wafflecommons.pixelbrainreader.data.ai.ChatSeed
 import cloud.wafflecommons.pixelbrainreader.data.ai.ChatScope
 import cloud.wafflecommons.pixelbrainreader.data.ai.ChatScopeRepository
 import cloud.wafflecommons.pixelbrainreader.data.ai.ChatSeedRepository
+import cloud.wafflecommons.pixelbrainreader.data.ai.PlaceQuestion
 import cloud.wafflecommons.pixelbrainreader.data.days.DaysLikeContext
 import cloud.wafflecommons.pixelbrainreader.data.days.DaysLikeRepository
 import cloud.wafflecommons.pixelbrainreader.data.ai.NoteTimeTravel
@@ -18,6 +19,8 @@ import cloud.wafflecommons.pixelbrainreader.data.ai.PromptPresetFormat
 import cloud.wafflecommons.pixelbrainreader.data.ai.PromptPresetRepository
 import cloud.wafflecommons.pixelbrainreader.data.ai.NoteRetrieval
 import cloud.wafflecommons.pixelbrainreader.data.local.entity.ChatMessageEntity
+import cloud.wafflecommons.pixelbrainreader.data.places.PlaceChatContext
+import cloud.wafflecommons.pixelbrainreader.data.places.PlaceDaysRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.ChatRepository
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -108,6 +111,7 @@ class ChatViewModelTest {
     private val scopedContext: ScopedContext = mockk()
     private val noteTimeTravel: NoteTimeTravel = mockk()
     private val daysLikeRepository: DaysLikeRepository = mockk()
+    private val placeDaysRepository: PlaceDaysRepository = mockk()
     private lateinit var fakeRepo: FakeChatRepository
 
     private lateinit var viewModel: ChatViewModel
@@ -117,6 +121,8 @@ class ChatViewModelTest {
         every { localAiManager.nanoState } returns nanoStateFlow
         // RAG default: empty hits unless a test overrides.
         coEvery { noteRetrieval.search(any(), any()) } returns emptyList()
+        // Not a place question unless a test says so (mockk's own `match` would shadow the method in a mockk block).
+        coEvery { placeDaysRepository.match(any(), any()) } returns null
         fakeRepo = FakeChatRepository()
         viewModel = ChatViewModel(
             localAiManager = localAiManager,
@@ -127,7 +133,8 @@ class ChatViewModelTest {
             chatScopeRepository = chatScopeRepository,
             scopedContext = scopedContext,
             noteTimeTravel = noteTimeTravel,
-            daysLikeRepository = daysLikeRepository
+            daysLikeRepository = daysLikeRepository,
+            placeDaysRepository = placeDaysRepository
         )
     }
 
@@ -181,6 +188,45 @@ class ChatViewModelTest {
         val answer = fakeRepo.snapshot("RAG")[1]
         assertEquals("Deux journées au jardin.", answer.content)
         assertEquals(listOf("10_Journal/2026-11-12.md"), answer.sources)
+    }
+
+    @Test
+    fun `a place question reads the days spent there, and keeps their notes as the sources`() = runTest {
+        val day = java.time.LocalDate.of(2026, 11, 12)
+        val match = PlaceQuestion.Match("Tokyo", listOf(day), mapOf(day to listOf("Tokyo · Shibuya")))
+        coEvery { placeDaysRepository.match("What was I thinking in Tokyo?", any()) } returns match
+        coEvery { placeDaysRepository.chatContext(match, any()) } returns PlaceChatContext(
+            "Tokyo",
+            "[Journée du jeudi 12 novembre 2026 — Tokyo · Shibuya]\nMoments : temple",
+            listOf("10_Journal/2026-11-12.md")
+        )
+        every {
+            localAiManager.generateAugmentedResponseStream(
+                any(),
+                match { it?.contains("Tokyo · Shibuya") == true },
+                any(),
+                match { it.contains("passées à Tokyo") && it.endsWith(AiLanguage.DIRECTIVE) }
+            )
+        } returns flowOf("Un temple, à Tokyo.")
+
+        viewModel.sendMessage("What was I thinking in Tokyo?")
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { noteRetrieval.search(any(), any()) }
+        val answer = fakeRepo.snapshot("RAG")[1]
+        assertEquals("Un temple, à Tokyo.", answer.content)
+        assertEquals(listOf("10_Journal/2026-11-12.md"), answer.sources)
+    }
+
+    @Test
+    fun `days like today come before a place question`() = runTest {
+        coEvery { daysLikeRepository.chatContext(any()) } returns null
+        every { localAiManager.generateAugmentedResponseStream(any(), null, any(), any()) } returns flowOf("Rien.")
+
+        viewModel.sendMessage("days like today?")
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { placeDaysRepository.match(any(), any()) }
     }
 
     @Test

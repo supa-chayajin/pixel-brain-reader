@@ -17,7 +17,9 @@ data class AppPermission(
     val title: String,
     val purpose: String,
     val manifest: List<String>,
-    val kind: PermissionKind
+    val kind: PermissionKind,
+    /** Asked in the same dialog (Android grants the precise location only asked with the approximate one). */
+    val askedWith: List<String> = emptyList()
 )
 
 /**
@@ -75,6 +77,14 @@ object AppPermissions {
             purpose = "The weather on Daily, from an approximate location",
             manifest = listOf("android.permission.ACCESS_COARSE_LOCATION"),
             kind = PermissionKind.RUNTIME
+        ),
+        AppPermission(
+            key = "precise_location",
+            title = "Precise location",
+            purpose = "The day's places: the neighbourhood with the city, read only while you write on Daily",
+            manifest = listOf("android.permission.ACCESS_FINE_LOCATION"),
+            kind = PermissionKind.RUNTIME,
+            askedWith = listOf("android.permission.ACCESS_COARSE_LOCATION")
         ),
         AppPermission(
             key = "microphone",

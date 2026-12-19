@@ -37,6 +37,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
+import cloud.wafflecommons.pixelbrainreader.ui.cancelAndAwait
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
@@ -143,6 +144,29 @@ class DailyNoteViewModelTest {
 
         coVerify(exactly = 0) { captures.saveQuickNote(any(), any(), any()) }
         coVerify(exactly = 0) { captures.saveVoiceNote(any(), any(), any()) }
+    }
+
+    @Test
+    fun `writing on Daily asks the place recorder about the page written on, and a read-only device never does`() = runTest(testDispatcher) {
+        val recorder = mockk<cloud.wafflecommons.pixelbrainreader.data.places.PlaceRecorder>(relaxed = true)
+        val viewModel = createViewModel(placeRecorder = recorder)
+
+        viewModel.addTimelineEntry("Café avec un ami", LocalTime.of(10, 0))
+        viewModel.addTask("Rappeler le garage")
+        viewModel.addGratitude("Le soleil")
+        viewModel.addIdea("Une idée")
+        viewModel.onNotesChanged("Une note")
+        runCurrent()
+
+        io.mockk.verify(exactly = 5) { recorder.onDailyWrite(day1) }
+
+        VaultWriteGate.follow(DeviceKind.READ_ONLY)
+        viewModel.addTimelineEntry("Encore", LocalTime.of(11, 0))
+        viewModel.onIdeasChanged("Rien")
+        runCurrent()
+
+        io.mockk.verify(exactly = 5) { recorder.onDailyWrite(any()) }
+        viewModel.cancelAndAwait(testDispatcher.scheduler)
     }
 
     @Test
@@ -309,7 +333,8 @@ class DailyNoteViewModelTest {
     private fun createViewModel(
         captureRepository: CaptureRepository = mockk(relaxed = true),
         taskRepository: TaskRepository = mockk(relaxed = true),
-        voiceCompiler: VoiceCompiler = mockk(relaxed = true)
+        voiceCompiler: VoiceCompiler = mockk(relaxed = true),
+        placeRecorder: cloud.wafflecommons.pixelbrainreader.data.places.PlaceRecorder = mockk(relaxed = true)
     ): DailyNoteViewModel {
         val moodRepository = mockk<MoodRepository>(relaxed = true)
         every { moodRepository.getDailyMood(any()) } returns flowOf(null)
@@ -346,6 +371,7 @@ class DailyNoteViewModelTest {
             gamificationPreferences = mockk {
                 every { moodEmojiSetFlow } returns flowOf(cloud.wafflecommons.pixelbrainreader.data.mood.MoodEmojiSets.DEFAULT)
             },
+            placeRecorder = placeRecorder,
             appClock = appClock,
             appScope = kotlinx.coroutines.CoroutineScope(testDispatcher)
         )

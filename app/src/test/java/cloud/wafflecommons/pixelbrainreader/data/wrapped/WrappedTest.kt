@@ -226,6 +226,39 @@ class WrappedTest {
         assertEquals(cards, WrappedVisibility.shown(cards, hideHealth = false))
     }
 
+    @Test
+    fun `the places card counts each city once a day, the most days first, named as first written`() {
+        val card = Wrapped.places(
+            mapOf(
+                LocalDate.of(2026, 3, 2) to listOf("Rouen · Rive Gauche", "Rouen · Saint-Sever"),
+                LocalDate.of(2026, 3, 1) to listOf("Rouen", "Paris · Le Marais"),
+                LocalDate.of(2026, 3, 3) to listOf("rouen  · Rive Droite", "Lyon"),
+                LocalDate.of(2026, 3, 4) to listOf("Paris"),
+                LocalDate.of(2026, 3, 5) to emptyList()
+            )
+        )
+
+        // Four days with a place; Rouen three times (once a day), Paris twice, Lyon once.
+        assertEquals(
+            Wrapped.Card.Places(days = 4, cities = 3, top = listOf(Wrapped.Count("Rouen", 3), Wrapped.Count("Paris", 2), Wrapped.Count("Lyon", 1))),
+            card
+        )
+        assertEquals(null, Wrapped.places(emptyMap()))
+        assertEquals(null, Wrapped.places(mapOf(LocalDate.of(2026, 3, 1) to emptyList())))
+    }
+
+    @Test
+    fun `the places card sits after sleep and steps, counts only the year so far and is left out without a place`() {
+        val inYear = facts(health = listOf(HealthInsights.Day(LocalDate.of(2026, 6, 1), sleepMinutes = 420.0)))
+            .copy(placesByDay = mapOf(LocalDate.of(2026, 5, 1) to listOf("Lyon"), LocalDate.of(2025, 12, 31) to listOf("Nantes")))
+        val cards = Wrapped.cards(inYear)
+        val places = cards.filterIsInstance<Wrapped.Card.Places>().single()
+
+        assertEquals(Wrapped.Card.Places(days = 1, cities = 1, top = listOf(Wrapped.Count("Lyon", 1))), places)
+        assertEquals(cards.indexOfFirst { it is Wrapped.Card.Body } + 1, cards.indexOf(places))
+        assertTrue(Wrapped.cards(facts()).none { it is Wrapped.Card.Places })
+    }
+
     private fun log(habit: String, date: LocalDate, status: HabitStatus = HabitStatus.COMPLETED) =
         HabitLogEntry(habit, date.toString(), 1.0, status, 0L)
 

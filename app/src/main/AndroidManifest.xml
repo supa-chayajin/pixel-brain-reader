@@ -4,6 +4,8 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- 15.0's EC (the owner's R38): the day's places, a city and its neighbourhood, read only while writing on Daily. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- A focus session shows as a Live Update (12.14, D9; owner 2026-11-11): a normal permission, no prompt. -->

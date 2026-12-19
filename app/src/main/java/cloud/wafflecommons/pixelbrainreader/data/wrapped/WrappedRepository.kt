@@ -6,7 +6,9 @@ import cloud.wafflecommons.pixelbrainreader.data.gamification.GamificationReposi
 import cloud.wafflecommons.pixelbrainreader.data.health.HealthInsightsRepository
 import cloud.wafflecommons.pixelbrainreader.data.local.dao.FileContentDao
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
+import cloud.wafflecommons.pixelbrainreader.data.modes.Visibility
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodRows
+import cloud.wafflecommons.pixelbrainreader.data.places.PlaceDaysRepository
 import cloud.wafflecommons.pixelbrainreader.data.remote.FileHistory
 import cloud.wafflecommons.pixelbrainreader.data.remote.GitFileAges
 import cloud.wafflecommons.pixelbrainreader.data.repository.HabitRepository
@@ -35,7 +37,8 @@ class WrappedRepository @Inject constructor(
     private val healthInsightsRepository: HealthInsightsRepository,
     private val gamesRepository: GamesRepository,
     private val gamificationRepository: GamificationRepository,
-    private val modesRepository: ModesRepository
+    private val modesRepository: ModesRepository,
+    private val placeDaysRepository: PlaceDaysRepository
 ) {
 
     suspend fun cards(today: LocalDate, zone: ZoneId = ZoneId.systemDefault()): List<Wrapped.Card> = withContext(Dispatchers.IO) {
@@ -66,6 +69,8 @@ class WrappedRepository @Inject constructor(
             }
         }.orEmpty()
         val profile = fact("xp") { gamificationRepository.gamificationState.first().profile }
+        // 15.0's EC: the year's places, from its daily notes (one note a day, the live one first) and today's board.
+        val places = fact("places") { placeDaysRepository.placesByDay(from, today, today, Visibility.ALL) }.orEmpty()
         Wrapped.cards(
             Wrapped.Facts(
                 from = from,
@@ -83,7 +88,8 @@ class WrappedRepository @Inject constructor(
                 gameSessions = games,
                 level = profile?.level ?: 0,
                 totalXp = profile?.let { WeeklyActivity.cumulativeXp(it.level, it.currentXp) } ?: 0,
-                className = profile?.characterClass?.name?.lowercase()?.replaceFirstChar { it.uppercase() }.orEmpty()
+                className = profile?.characterClass?.name?.lowercase()?.replaceFirstChar { it.uppercase() }.orEmpty(),
+                placesByDay = places
             )
         )
     }

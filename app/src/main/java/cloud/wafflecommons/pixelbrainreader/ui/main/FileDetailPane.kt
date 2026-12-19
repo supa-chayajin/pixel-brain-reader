@@ -100,6 +100,7 @@ import cloud.wafflecommons.pixelbrainreader.data.utils.FrontmatterManager
 import cloud.wafflecommons.pixelbrainreader.data.vault.DailyNotePaths
 import cloud.wafflecommons.pixelbrainreader.ui.daily.ReaderDaysLikeCard
 import cloud.wafflecommons.pixelbrainreader.ui.journal.DailyNoteHeader
+import cloud.wafflecommons.pixelbrainreader.ui.journal.DayPlacesLine
 import cloud.wafflecommons.pixelbrainreader.ui.mood.MoodViewModel
 import cloud.wafflecommons.pixelbrainreader.ui.utils.ObsidianCalloutPlugin
 import cloud.wafflecommons.pixelbrainreader.ui.utils.ObsidianHelper
@@ -479,6 +480,10 @@ fun FileDetailPane(
                                             .centeredMaxWidth(ReadingMaxWidth)
                                     ) {
                                         val moodData = moodState.moodData
+                                        // 15.0's EC (R44): a daily note's places, from its frontmatter; never under screen-share safe.
+                                        val notePlaces = remember(content, noteDay) {
+                                            if (noteDay == null) emptyList() else cloud.wafflecommons.pixelbrainreader.data.places.DayPlaces.fromNote(content)
+                                        }.takeUnless { visibility.screenShareSafe }.orEmpty()
                                         if (moodHeaderShown && moodData != null) {
                                             // The day's top tags through the mapping: old names count as their tag.
                                             val topDailyTags = remember(moodData, moodBook) { moodBook.topOf(moodData.entries) }
@@ -497,7 +502,8 @@ fun FileDetailPane(
                                                 tagBook = moodBook,
                                                 quadrant = dayLook.quadrant,
                                                 topWords = dayLook.topWords,
-                                                isToday = noteDay == today
+                                                isToday = noteDay == today,
+                                                places = notePlaces
                                             )
                                             HorizontalDivider(
                                                 modifier = Modifier.padding(vertical = 8.dp),
@@ -505,10 +511,19 @@ fun FileDetailPane(
                                             )
                                         }
 
+                                        // A day without the mood header still shows its places (15.0's EC).
+                                        if (!(moodHeaderShown && moodData != null) && notePlaces.isNotEmpty()) {
+                                            DayPlacesLine(places = notePlaces, modifier = Modifier.padding(top = 16.dp))
+                                        }
+
                                         if (isReadOnly) MirrorNoteBanner(Modifier.padding(top = 16.dp), readOnlyDevice, isWorklog)
 
-                                        if (parsed.metadata.isNotEmpty() || parsed.tags.isNotEmpty()) {
-                                            MetadataHeader(parsed.metadata, parsed.tags)
+                                        // A daily note's places show above, never as raw metadata (nor under screen-share safe).
+                                        val shownMetadata = remember(parsed, noteDay) {
+                                            if (noteDay == null) parsed.metadata else parsed.metadata - cloud.wafflecommons.pixelbrainreader.data.places.DayPlaces.KEY
+                                        }
+                                        if (shownMetadata.isNotEmpty() || parsed.tags.isNotEmpty()) {
+                                            MetadataHeader(shownMetadata, parsed.tags)
                                         } else if (!moodHeaderShown) {
                                             Spacer(Modifier.height(16.dp))
                                         }

@@ -1,5 +1,6 @@
 package cloud.wafflecommons.pixelbrainreader.data.local.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import java.time.LocalDate
@@ -23,5 +24,11 @@ data class DailyDashboardEntity(
     
     // Second Brain / Persistent Sections
     val ideasContent: String = "", // "🧠 Ideas / Second Brain"
-    val notesContent: String = ""  // "📑 Notes / Self-care"
+    val notesContent: String = "",  // "📑 Notes / Self-care"
+
+    /**
+     * 15.0's EC: the day's places, one name per line, in the order first seen (`DayPlaces`); the burn
+     * writes them under the note's `places` key and the parser reads them back. Added in place (v38).
+     */
+    @ColumnInfo(defaultValue = "") val places: String = ""
 )

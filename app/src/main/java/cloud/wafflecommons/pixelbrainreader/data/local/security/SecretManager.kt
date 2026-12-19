@@ -46,6 +46,11 @@ class SecretManager @Inject constructor(
         private const val KEY_XBOX_ACCESS_EXPIRES_AT = "xbox_access_expires_at"
         private const val KEY_XBOX_REFRESH = "xbox_refresh_token"
         private const val KEY_XBOX_REFRESH_ISSUED_AT = "xbox_refresh_issued_at"
+
+        // 15.0's EC (R43): the home spot, on the phone only, never in the vault.
+        private const val KEY_HOME_LATITUDE = "places_home_latitude"
+        private const val KEY_HOME_LONGITUDE = "places_home_longitude"
+        private const val KEY_HOME_ACCURACY = "places_home_accuracy"
     }
 
     // Everything Keystore-backed is created on FIRST USE, never at injection. SecretManager is
@@ -289,6 +294,31 @@ class SecretManager @Inject constructor(
             refresh = refresh,
             refreshIssuedAt = encryptedPrefs.getLong(KEY_XBOX_REFRESH_ISSUED_AT, 0L)
         )
+    }
+
+    /** 15.0's EC: the home spot Settings › Places' "Home is here" took, kept encrypted on the phone. */
+    fun saveHomeSpot(home: cloud.wafflecommons.pixelbrainreader.data.places.HomeSpot) {
+        encryptedPrefs.edit(commit = true) {
+            putString(KEY_HOME_LATITUDE, home.latitude.toString())
+            putString(KEY_HOME_LONGITUDE, home.longitude.toString())
+            putFloat(KEY_HOME_ACCURACY, home.accuracyMeters)
+        }
+    }
+
+    /** Null until a home is set, or when what is kept doesn't read. */
+    fun homeSpot(): cloud.wafflecommons.pixelbrainreader.data.places.HomeSpot? {
+        val latitude = encryptedPrefs.getString(KEY_HOME_LATITUDE, null)?.toDoubleOrNull() ?: return null
+        val longitude = encryptedPrefs.getString(KEY_HOME_LONGITUDE, null)?.toDoubleOrNull() ?: return null
+        if (!latitude.isFinite() || !longitude.isFinite()) return null
+        return cloud.wafflecommons.pixelbrainreader.data.places.HomeSpot(latitude, longitude, encryptedPrefs.getFloat(KEY_HOME_ACCURACY, 0f))
+    }
+
+    fun clearHomeSpot() {
+        encryptedPrefs.edit(commit = true) {
+            remove(KEY_HOME_LATITUDE)
+            remove(KEY_HOME_LONGITUDE)
+            remove(KEY_HOME_ACCURACY)
+        }
     }
 
     fun clearXboxTokens() {

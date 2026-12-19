@@ -59,7 +59,7 @@ fun PrivacyLedgerScreen(onNavigateBack: () -> Unit) {
             "Sizes come from the phone's own count of the app's traffic while each call runs, so they " +
                 "include encryption, and calls at the same moment share what was counted. Not listed: " +
                 "what Google Play services and the system do for the app, outside it (Google sign-in, " +
-                "Gemini Nano's download).",
+                "Gemini Nano's download, the location and the Geocoder naming the weather's town and the day's places).",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

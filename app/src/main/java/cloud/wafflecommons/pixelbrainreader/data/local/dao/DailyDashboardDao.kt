@@ -37,6 +37,10 @@ interface DailyDashboardDao {
     @Query("UPDATE daily_dashboard SET notesContent = :content WHERE date = :date")
     suspend fun updateNotes(date: LocalDate, content: String)
 
+    /** 15.0's EC: the day's places as `DayPlaces.stored` joins them. */
+    @Query("UPDATE daily_dashboard SET places = :places WHERE date = :date")
+    suspend fun updatePlaces(date: LocalDate, places: String)
+
     @Query("UPDATE daily_dashboard SET aiWeatherBriefing = :weather, aiQuoteOfTheDay = :quote, lastAiGenerationTimestamp = :timestamp WHERE date = :date")
     suspend fun updateAiBriefing(date: LocalDate, weather: String, quote: String, timestamp: Long)
 
@@ -140,6 +144,7 @@ interface DailyDashboardDao {
         updateMantra(dashboard.date, dashboard.dailyMantra)
         updateIdeas(dashboard.date, dashboard.ideasContent)
         updateNotes(dashboard.date, dashboard.notesContent)
+        updatePlaces(dashboard.date, dashboard.places)
 
         clearTimeline(dashboard.date)
         clearTasks(dashboard.date)

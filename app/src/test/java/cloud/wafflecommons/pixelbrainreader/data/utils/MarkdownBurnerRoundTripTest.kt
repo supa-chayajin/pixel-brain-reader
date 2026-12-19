@@ -559,4 +559,57 @@ class MarkdownBurnerRoundTripTest {
         val md = MarkdownBurner.burn(dashboard, listOf(mine), emptyList(), derivedTimeline = gameLines)
         assertEquals(listOf("🎮 Played with a friend"), DailyMarkdownParser.parse(date, md).timeline.map { it.content })
     }
+
+    // ---------------------------------------------------------------------------------
+    // 15.0's EC: the day's places, in the frontmatter, round-trip like the board (#7)
+    // ---------------------------------------------------------------------------------
+
+    @Test
+    fun `the day's places are burned into the frontmatter and parsed back in order`() {
+        val withPlaces = dashboard.copy(places = "Rouen · Rive Gauche\nParis")
+
+        val md = MarkdownBurner.burn(withPlaces, timeline, tasks, scraps, gratitudes, "")
+
+        assertTrue(md.startsWith("---\ndate: $dateStr\nplaces:\n  - \"Rouen · Rive Gauche\"\n  - \"Paris\"\n---\n"))
+        val parsed = DailyMarkdownParser.parse(date, md)
+        assertEquals(listOf("Rouen · Rive Gauche", "Paris"), parsed.places)
+        // The places never bleed into a section of the board.
+        assertFalse(parsed.notes.contains("Rouen"))
+        assertFalse(parsed.ideas.contains("Rouen"))
+    }
+
+    @Test
+    fun `burn parse burn with places and a user's own keys is byte-identical`() {
+        val frontmatter = "date: $dateStr\ntags:\n  - daily\ncustom_key: kept"
+        val burn1 = MarkdownBurner.burn(dashboard.copy(places = "Rouen · Rive Gauche"), timeline, tasks, scraps, gratitudes, frontmatter)
+        val parsed = DailyMarkdownParser.parse(date, burn1)
+
+        // Rebuilt as rehydrateTodayFromDiskIfEmpty rebuilds it, the frontmatter read back from the file.
+        val dashboard2 = DailyDashboardEntity(
+            date = date,
+            ideasContent = parsed.ideas,
+            notesContent = parsed.notes,
+            places = cloud.wafflecommons.pixelbrainreader.data.places.DayPlaces.stored(parsed.places)
+        )
+        val frontmatter2 = FrontmatterManager.extractFrontmatterRaw(burn1)
+        val burn2 = MarkdownBurner.burn(
+            dashboard2, parsed.timeline, parsed.tasks,
+            parsed.scraps.map { ScratchNoteEntity(content = it) },
+            parsed.gratitude.map { GratitudeEntity(date = dateStr, content = it) },
+            frontmatter2
+        )
+
+        assertEquals(burn1, burn2)
+        assertTrue(burn1.contains("custom_key: kept"))
+    }
+
+    @Test
+    fun `a day whose places were all removed loses the key, every other key kept`() {
+        val frontmatter = "date: $dateStr\nplaces:\n  - \"Rouen\"\ncustom_key: kept"
+
+        val md = MarkdownBurner.burn(dashboard, timeline, tasks, scraps, gratitudes, frontmatter)
+
+        assertFalse(md.contains("places"))
+        assertTrue(md.startsWith("---\ndate: $dateStr\ncustom_key: kept\n---\n"))
+    }
 }

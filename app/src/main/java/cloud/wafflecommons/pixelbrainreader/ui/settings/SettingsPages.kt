@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mood
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.Policy
 import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material.icons.rounded.Psychology
@@ -91,6 +92,9 @@ object SettingsRoutes {
     const val KNOWLEDGE = "settings_knowledge"
     const val HEALTH = "settings_health"
     const val GOOGLE = "settings_google"
+
+    /** The day's places (15.0's EC). */
+    const val PLACES = "settings_places"
 }
 
 /** The eight topics of the home, in the owner's order (S1): nothing folded, nothing moved. */
@@ -123,6 +127,7 @@ enum class SettingsPage(
     DAILY_LAYOUT(SettingsRoutes.DAILY_LAYOUT, "Daily screen", Icons.Rounded.ViewAgenda, SettingsTopic.YOUR_DAY),
     NAVIGATION(SettingsRoutes.NAVIGATION, "Navigation", Icons.Rounded.SwapVert, SettingsTopic.YOUR_DAY),
     REMINDERS(SettingsRoutes.REMINDERS, "Reminders", Icons.Rounded.NotificationsActive, SettingsTopic.YOUR_DAY),
+    PLACES(SettingsRoutes.PLACES, "Places", Icons.Rounded.Place, SettingsTopic.YOUR_DAY),
     MODES(SettingsRoutes.MODES, "Modes", Icons.Rounded.Layers, SettingsTopic.MODES, parent = "Settings"),
     MODES_NAMES(SettingsRoutes.MODES_NAMES, "Names & icons", Icons.Rounded.Edit, SettingsTopic.MODES),
     MODES_WORK(SettingsRoutes.MODES_WORK, "What counts as work", Icons.Rounded.FolderShared, SettingsTopic.MODES),
@@ -217,4 +222,9 @@ object SettingsAnchors {
 
     /** The Health Connect page's Older history row (13.6, SM1). */
     const val OLDER_HISTORY = "older_history"
+
+    /** The Places page's rows (15.0's EC). */
+    const val PLACES = "places"
+    const val PLACES_LOCATION = "places_location"
+    const val PLACES_HOME = "places_home"
 }

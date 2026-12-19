@@ -1,5 +1,6 @@
 package cloud.wafflecommons.pixelbrainreader.data.utils
 
+import cloud.wafflecommons.pixelbrainreader.data.places.DayPlaces
 import cloud.wafflecommons.pixelbrainreader.data.local.entity.DailyDashboardEntity
 import cloud.wafflecommons.pixelbrainreader.data.local.entity.DailyTaskEntity
 import cloud.wafflecommons.pixelbrainreader.data.local.entity.TimelineEntryEntity
@@ -47,19 +48,15 @@ object MarkdownBurner {
         // WITHOUT its --- fences, so the burner must always re-fence — appending it
         // verbatim made the 2nd burn of a day emit unfenced YAML and the 3rd burn
         // (finding no fenced block) reset it, silently dropping user-added keys.
-        if (existingFrontmatter.isNotBlank()) {
+        val block = if (existingFrontmatter.isNotBlank()) {
             val fm = existingFrontmatter.trimEnd('\n')
-            if (fm.startsWith("---")) {
-                // Already a fenced block — pass through untouched.
-                sb.append(fm).append("\n")
-            } else {
-                sb.append("---\n").append(fm).append("\n---\n")
-            }
+            // Already a fenced block: passed through as it is.
+            if (fm.startsWith("---")) "$fm\n" else "---\n$fm\n---\n"
         } else {
-            sb.append("---\n")
-            sb.append("date: ${dashboard.date}\n")
-            sb.append("---\n")
+            "---\ndate: ${dashboard.date}\n---\n"
         }
+        // 15.0's EC: the board's places under `places`, every other key as written (none: no key).
+        sb.append(DayPlaces.intoNote(block, DayPlaces.of(dashboard.places)))
         sb.append("\n")
 
         // 2. Date Header

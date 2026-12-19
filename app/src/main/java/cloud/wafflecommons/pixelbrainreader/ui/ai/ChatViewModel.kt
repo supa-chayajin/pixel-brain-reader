@@ -11,6 +11,7 @@ import cloud.wafflecommons.pixelbrainreader.data.ai.ChatScope
 import cloud.wafflecommons.pixelbrainreader.data.ai.ChatScopeRepository
 import cloud.wafflecommons.pixelbrainreader.data.ai.ChatSeedRepository
 import cloud.wafflecommons.pixelbrainreader.data.ai.DaysLikeQuestion
+import cloud.wafflecommons.pixelbrainreader.data.ai.PlaceQuestion
 import cloud.wafflecommons.pixelbrainreader.data.days.DaysLikeRepository
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.ai.LocalAiManager
@@ -23,6 +24,7 @@ import cloud.wafflecommons.pixelbrainreader.data.ai.NoteTimeTravel
 import cloud.wafflecommons.pixelbrainreader.data.ai.ScopedReading
 import cloud.wafflecommons.pixelbrainreader.data.ai.ThenVsNow
 import cloud.wafflecommons.pixelbrainreader.data.ai.TimeTravelQuestion
+import cloud.wafflecommons.pixelbrainreader.data.places.PlaceDaysRepository
 import cloud.wafflecommons.pixelbrainreader.data.utils.NoteDiff
 import cloud.wafflecommons.pixelbrainreader.data.ai.ScopedContext
 import cloud.wafflecommons.pixelbrainreader.data.ai.SearchHit
@@ -188,7 +190,9 @@ class ChatViewModel @Inject constructor(
     private val scopedContext: ScopedContext,
     private val noteTimeTravel: NoteTimeTravel,
     /** "Days like today" (13.6, SB4). */
-    private val daysLikeRepository: DaysLikeRepository
+    private val daysLikeRepository: DaysLikeRepository,
+    /** "What was I thinking in Tokyo?" (15.0's EC, R44). */
+    private val placeDaysRepository: PlaceDaysRepository
 ) : ViewModel() {
 
     // --- Mode (UI-only state) ------------------------------------------------
@@ -354,8 +358,22 @@ class ChatViewModel @Inject constructor(
             // read-only device: the AI is off there.
             val daysLike = grounded && scope == null && !continuation && !VaultWriteGate.readOnly &&
                 DaysLikeQuestion.matches(asked)
+            // A place the daily notes list (15.0's EC, R44): "what was I thinking in Tokyo?" reads the days spent
+            // there. Never under screen-share safe, which hides the places, nor on a read-only device.
+            val place = if (grounded && scope == null && !continuation && !daysLike && !VaultWriteGate.readOnly) {
+                try {
+                    placeDaysRepository.match(asked, java.time.LocalDate.now())
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w("RAG_DEBUG", "Place question: ${e.javaClass.simpleName}")
+                    null
+                }
+            } else {
+                null
+            }
             // A question about the past (K4, D9): "il y a un an", "en mars 2025"… on the whole vault.
-            val travel = if (grounded && scope == null && !continuation && !daysLike) {
+            val travel = if (grounded && scope == null && !continuation && !daysLike && place == null) {
                 TimeTravelQuestion.parse(asked, java.time.LocalDate.now())
             } else {
                 null
@@ -399,6 +417,21 @@ class ChatViewModel @Inject constructor(
                     ragContext = found?.context
                     sources = found?.sources.orEmpty()
                     if (found != null) nanoQuery = DaysLikeQuestion.ask(asked)
+                }
+                place != null -> {
+                    loadingStage = "📍 Reading your days in ${place.place}…"
+                    // The days spent there, the latest first; their notes are the sources, so each chip opens its day.
+                    val found = try {
+                        placeDaysRepository.chatContext(place, java.time.LocalDate.now())
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w("RAG_DEBUG", "Place days: ${e.javaClass.simpleName}")
+                        null
+                    }
+                    ragContext = found?.context
+                    sources = found?.sources.orEmpty()
+                    if (found != null) nanoQuery = PlaceQuestion.ask(asked, found.place)
                 }
                 travel != null -> {
                     loadingStage = "🕰️ Looking back to " +

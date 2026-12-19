@@ -49,6 +49,6 @@ class AppPermissionsTest {
         assertTrue(keys.all { Regex("[a-z]+(_[a-z]+)*").matches(it) })
         assertTrue(AppPermissions.ALL.all { it.title.isNotBlank() && it.purpose.isNotBlank() && it.manifest.isNotEmpty() })
         // The approved rows, in order (S11).
-        assertEquals(listOf("notifications", "live_updates", "dnd", "location", "microphone", "health", "internet"), keys)
+        assertEquals(listOf("notifications", "live_updates", "dnd", "location", "precise_location", "microphone", "health", "internet"), keys)
     }
 }

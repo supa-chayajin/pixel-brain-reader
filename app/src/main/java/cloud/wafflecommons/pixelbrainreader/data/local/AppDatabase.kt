@@ -42,7 +42,7 @@ import cloud.wafflecommons.pixelbrainreader.data.local.entity.ChoreEntity
         cloud.wafflecommons.pixelbrainreader.data.local.entity.ChatMessageEntity::class, // Nano chat memory (RAG + CREATIVE)
         cloud.wafflecommons.pixelbrainreader.data.local.entity.DayVectorEntity::class // 13.6 Days like this
     ],
-    version = 37, // the embeddings' (fileId, lastUpdated) index (MIGRATION_36_37)
+    version = 38, // the day's places on the daily board (MIGRATION_37_38)
     exportSchema = false
 )
 @androidx.room.TypeConverters(RoomTypeConverters::class)
@@ -142,6 +142,17 @@ abstract class AppDatabase : RoomDatabase() {
         val MIGRATION_36_37 = object : Migration(36, 37) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_embeddings_fileId_lastUpdated` ON `embeddings` (`fileId`, `lastUpdated`)")
+            }
+        }
+
+        /**
+         * 37 → 38 (15.0's EC): the day's places on the daily board, a column added in place with
+         * DailyDashboardEntity's default, every board kept (today's included, which only Room holds
+         * until its burn).
+         */
+        val MIGRATION_37_38 = object : Migration(37, 38) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `daily_dashboard` ADD COLUMN `places` TEXT NOT NULL DEFAULT ''")
             }
         }
     }

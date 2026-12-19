@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import cloud.wafflecommons.pixelbrainreader.data.modes.ContextMode
 import cloud.wafflecommons.pixelbrainreader.data.notifications.NotificationModes
@@ -143,6 +144,37 @@ class UserPreferencesRepository @Inject constructor(
     suspend fun setRelatedWhileWriting(enabled: Boolean) {
         context.dataStore.edit { preferences ->
             preferences[KEY_RELATED_WHILE_WRITING] = enabled
+        }
+    }
+
+    // --- Places (15.0's EC, the owner's R41–R43): device-only, off until turned on ---
+    private val KEY_PLACES = booleanPreferencesKey("places")
+    private val KEY_PLACES_LAST_LOOK = longPreferencesKey("places_last_look")
+
+    /** Whether writing on Daily records the day's places (Settings › Your day › Places). Off by default. */
+    val places: Flow<Boolean> = setting { it[KEY_PLACES] ?: false }
+
+    suspend fun setPlaces(enabled: Boolean) {
+        context.dataStore.edit { preferences -> preferences[KEY_PLACES] = enabled }
+    }
+
+    /** The last look's wall-clock time, 0 for none: the next waits `PlaceRules.LOOK_GAP_MS`. */
+    val placesLastLook: Flow<Long> = setting { it[KEY_PLACES_LAST_LOOK] ?: 0L }
+
+    suspend fun setPlacesLastLook(millis: Long) {
+        context.dataStore.edit { preferences -> preferences[KEY_PLACES_LAST_LOOK] = millis }
+    }
+
+    private val KEY_PLACES_REMOVED = stringSetPreferencesKey("places_removed")
+
+    /** The places removed from a day on Daily (`DayPlaces.removedKey`): that day's looks leave them out. */
+    val placesRemoved: Flow<Set<String>> = setting { it[KEY_PLACES_REMOVED] ?: emptySet() }
+
+    /** Remembers [key] for [date]; another day's keys go (only today's are ever asked). */
+    suspend fun rememberPlaceRemoved(date: java.time.LocalDate, key: String) {
+        context.dataStore.edit { preferences ->
+            val kept = (preferences[KEY_PLACES_REMOVED] ?: emptySet()).filter { it.startsWith("$date|") }.toSet()
+            preferences[KEY_PLACES_REMOVED] = kept + key
         }
     }
 

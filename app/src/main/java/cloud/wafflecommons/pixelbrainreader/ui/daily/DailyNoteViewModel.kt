@@ -48,6 +48,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
@@ -114,6 +115,7 @@ class DailyNoteViewModel @Inject constructor(
     private val voiceCompiler: cloud.wafflecommons.pixelbrainreader.data.ai.VoiceCompiler,
     private val captureRepository: cloud.wafflecommons.pixelbrainreader.data.repository.CaptureRepository,
     private val gamificationPreferences: GamificationPreferences,
+    private val placeRecorder: cloud.wafflecommons.pixelbrainreader.data.places.PlaceRecorder,
     appClock: AppClock,
     @param:ApplicationScope private val appScope: CoroutineScope
 ) : ViewModel() {
@@ -418,7 +420,27 @@ class DailyNoteViewModel @Inject constructor(
 
     fun addTimelineEntry(content: String, time: LocalTime) {
         if (VaultWriteGate.refuses()) return // a read-only device changes nothing
+        wroteOnDaily()
         viewModelScope.launch { dashboardRepository.addTimelineEntry(_selectedDate.value, content, time) }
+    }
+
+    /** 15.0's EC: writing on today's page may record where the owner is (PlaceRecorder's rules decide). */
+    private fun wroteOnDaily() = placeRecorder.onDailyWrite(_selectedDate.value)
+
+    /** 15.0's EC: the page's places, in the order first seen (the board's column). */
+    val places: StateFlow<List<String>> = _selectedDate
+        .flatMapLatest { date -> dashboardRepository.getDashboard(date) }
+        .map { cloud.wafflecommons.pixelbrainreader.data.places.DayPlaces.of(it?.places.orEmpty()) }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** 15.0's EC: a wrong place taken out of the day (a long-press on the header, after a confirmation). */
+    fun removePlace(name: String) {
+        if (VaultWriteGate.refuses()) return // a read-only device changes nothing
+        val date = _selectedDate.value
+        viewModelScope.launch {
+            if (placeRecorder.removeFromDay(date, name)) _userMessage.value = "Removed from today's places"
+        }
     }
 
     fun updateTimelineEntry(entry: TimelineEntryEntity) {
@@ -428,6 +450,7 @@ class DailyNoteViewModel @Inject constructor(
 
     fun addTask(label: String, targetDate: LocalDate? = null, scheduledTime: LocalTime? = null) {
         if (VaultWriteGate.refuses()) return // a read-only device changes nothing
+        wroteOnDaily()
         viewModelScope.launch {
             taskRepository.addTask(label, targetDate ?: _selectedDate.value, scheduledTime)
         }
@@ -453,17 +476,20 @@ class DailyNoteViewModel @Inject constructor(
 
     fun addGratitude(text: String) {
         if (VaultWriteGate.refuses()) return // a read-only device changes nothing
+        wroteOnDaily()
         viewModelScope.launch { dailyNoteRepository.addGratitude(_selectedDate.value, text) }
     }
 
     fun saveScrap(content: String, color: Int = 0xFF000000.toInt()) {
         if (VaultWriteGate.refuses()) return // a read-only device changes nothing
+        wroteOnDaily()
         viewModelScope.launch { scratchRepository.saveScrap(content, color) }
     }
 
     /** Appends one line to the day's Ideas (Second Brain), saved like a typed edit. */
     fun addIdea(text: String) {
         if (VaultWriteGate.refuses()) return // a read-only device changes nothing
+        wroteOnDaily()
         val date = _selectedDate.value
         val newIdeas = if (ideasText.isBlank()) "- $text" else "${ideasText.trimEnd()}\n- $text"
         ideasText = newIdeas
@@ -507,6 +533,7 @@ class DailyNoteViewModel @Inject constructor(
         if (transcript.isBlank()) return
         if (VaultWriteGate.secondDevice) return saveVoiceNoteToInbox(transcript)
         val date = _selectedDate.value
+        wroteOnDaily()
         viewModelScope.launch {
             try {
                 val compiled = voiceCompiler.compile(transcript)
@@ -593,6 +620,7 @@ class DailyNoteViewModel @Inject constructor(
 
     fun onIdeasChanged(content: String) {
         if (VaultWriteGate.refuses()) return // a read-only device changes nothing
+        wroteOnDaily()
         ideasText = content
         _saveState.value = SaveState.UNSAVED
         _ideasEdits.value = PendingEdit(_selectedDate.value, content)
@@ -600,6 +628,7 @@ class DailyNoteViewModel @Inject constructor(
 
     fun onNotesChanged(content: String) {
         if (VaultWriteGate.refuses()) return // a read-only device changes nothing
+        wroteOnDaily()
         notesText = content
         _saveState.value = SaveState.UNSAVED
         _notesEdits.value = PendingEdit(_selectedDate.value, content)

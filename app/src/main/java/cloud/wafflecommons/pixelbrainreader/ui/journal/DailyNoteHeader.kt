@@ -7,6 +7,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,8 +20,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -70,7 +75,11 @@ fun DailyNoteHeader(
     /** The day's top words as English labels (Q19), shown with the top tags; never while [moodHidden]. */
     topWords: List<String> = emptyList(),
     /** False on a past daily note in the reader: the heading then says "Top …", not "Today's top …". */
-    isToday: Boolean = true
+    isToday: Boolean = true,
+    /** 15.0's EC: the day's places, in the order first seen; the callers pass none under screen-share safe. */
+    places: List<String> = emptyList(),
+    /** Daily on the phone: a long-press removes a wrong place, after a confirmation. Null: not removable (the reader). */
+    onRemovePlace: ((String) -> Unit)? = null
 ) {
 
     ElevatedCard(
@@ -170,6 +179,11 @@ fun DailyNoteHeader(
                             Text(shownWords.joinToString(", "), style = MaterialTheme.typography.labelLarge)
                         }
                     }
+                    // 15.0's EC: the day's places, under the tags.
+                    if (places.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        DayPlacesLine(places = places, onRemove = onRemovePlace)
+                    }
                 }
             }
 
@@ -236,3 +250,74 @@ fun DailyNoteHeader(
     }
 }
 
+/**
+ * The day's places (15.0's EC, the owner's R44): a pin, then each place on a tonal pill in the order
+ * first seen ("Rouen · Rive Gauche", then "Paris"). With [onRemove], a long-press on a pill (or
+ * TalkBack's "Remove from today's places") asks before taking it out; without, the pills only show.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun DayPlacesLine(places: List<String>, modifier: Modifier = Modifier, onRemove: ((String) -> Unit)? = null) {
+    var asking by remember { mutableStateOf<String?>(null) }
+    FlowRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        itemVerticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            Icons.Rounded.Place,
+            contentDescription = "Places",
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(18.dp)
+        )
+        places.forEach { place ->
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = if (onRemove == null) {
+                    Modifier
+                } else {
+                    Modifier
+                        .pointerInput(place) { detectTapGestures(onLongPress = { asking = place }) }
+                        .semantics {
+                            customActions = listOf(
+                                CustomAccessibilityAction("Remove from today's places") {
+                                    asking = place
+                                    true
+                                }
+                            )
+                        }
+                }
+            ) {
+                Text(
+                    place,
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                )
+            }
+        }
+    }
+    val remove = onRemove
+    val place = asking
+    if (remove != null && place != null) {
+        AlertDialog(
+            onDismissRequest = { asking = null },
+            title = { Text("Remove “$place”?") },
+            text = { Text("It leaves today's places, and today's next looks leave it out.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        asking = null
+                        remove(place)
+                    },
+                    shapes = ButtonDefaults.shapes()
+                ) { Text("Remove") }
+            },
+            dismissButton = {
+                TextButton(onClick = { asking = null }, shapes = ButtonDefaults.shapes()) { Text("Cancel") }
+            }
+        )
+    }
+}

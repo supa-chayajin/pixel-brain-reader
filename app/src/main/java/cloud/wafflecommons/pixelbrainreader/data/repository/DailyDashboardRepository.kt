@@ -1,5 +1,8 @@
 package cloud.wafflecommons.pixelbrainreader.data.repository
 
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Mutex
+import cloud.wafflecommons.pixelbrainreader.data.places.DayPlaces
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.ai.BriefingGenerator
 import cloud.wafflecommons.pixelbrainreader.data.local.dao.DailyDashboardDao
@@ -154,6 +157,38 @@ class DailyDashboardRepository @Inject constructor(
     }
 
     /**
+     * 15.0's EC: [name] added to [date]'s places (the board created when the day has none), unless
+     * the day already has it. True when the places changed; the next burn writes them. Never on a
+     * device that doesn't write the board (#18: the phone's alone).
+     */
+    suspend fun addPlace(date: LocalDate, name: String): Boolean = withContext(Dispatchers.IO) {
+        if (VaultWriteGate.readOnly) return@withContext false
+        placesLock.withLock {
+            ensureDashboard(date)
+            val before = DayPlaces.of(dashboardDao.getDashboard(date)?.places.orEmpty())
+            val after = DayPlaces.added(before, name)
+            if (after == before) return@withLock false
+            dashboardDao.updatePlaces(date, DayPlaces.stored(after))
+            true
+        }
+    }
+
+    /** 15.0's EC: [name] taken out of [date]'s places (a wrong one, removed on Daily). True when it was there. */
+    suspend fun removePlace(date: LocalDate, name: String): Boolean = withContext(Dispatchers.IO) {
+        if (VaultWriteGate.readOnly) return@withContext false
+        placesLock.withLock {
+            val before = DayPlaces.of(dashboardDao.getDashboard(date)?.places ?: return@withLock false)
+            val after = DayPlaces.removed(before, name)
+            if (after == before) return@withLock false
+            dashboardDao.updatePlaces(date, DayPlaces.stored(after))
+            true
+        }
+    }
+
+    /** One change of a day's places at a time: each reads the places it changes. */
+    private val placesLock = Mutex()
+
+    /**
      * Makes sure [date] has a board, so its next burn writes the note even when nothing else was
      * done that day (12.17: a day with only a game session still gets its Timeline line).
      */
@@ -181,7 +216,8 @@ class DailyDashboardRepository @Inject constructor(
             date = date,
             dailyMantra = parsed.mantra,
             ideasContent = parsed.ideas,
-            notesContent = parsed.notes
+            notesContent = parsed.notes,
+            places = DayPlaces.stored(parsed.places)
         )
         // NB: past-day ingest intentionally restores only the dashboard/timeline/tasks
         // (all keyed by date, REPLACE-safe). Scraps carry random UUIDs, so re-inserting
@@ -214,7 +250,8 @@ class DailyDashboardRepository @Inject constructor(
             date = today,
             dailyMantra = parsed.mantra,
             ideasContent = parsed.ideas,
-            notesContent = parsed.notes
+            notesContent = parsed.notes,
+            places = DayPlaces.stored(parsed.places)
         )
         dashboardDao.ingestDailyData(dashboard, parsed.timeline, parsed.tasks)
 
