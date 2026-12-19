@@ -8,6 +8,8 @@ import org.junit.Test
 
 class SyncDigestK3Test {
 
+    private val lenient = Json { ignoreUnknownKeys = true }
+
     private val digest = SyncDigest(
         atMillis = 1_000L,
         added = listOf("Inbox/new.md"),
@@ -60,7 +62,7 @@ class SyncDigestK3Test {
 
     @Test
     fun `a digest saved before 15_0 reads with no moves`() {
-        val old = Json { ignoreUnknownKeys = true }.decodeFromString(
+        val old = lenient.decodeFromString(
             SyncDigest.serializer(), """{"atMillis":1,"added":["a.md"],"modified":[],"deleted":[]}"""
         )
         assertEquals(emptyList<MovedNote>(), old.moved)

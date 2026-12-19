@@ -52,7 +52,7 @@ object RetiredWatchCard {
 }
 
 /** The card's Android side as 14.1 removes it: its jobs, its notification and its channel. */
-class RetiredWatchCardPlatform @Inject constructor(@ApplicationContext private val context: Context) {
+class RetiredWatchCardPlatform @Inject constructor(@param:ApplicationContext private val context: Context) {
 
     /** Left queued, they would name a worker class that no longer exists. */
     fun cancelJobs() {

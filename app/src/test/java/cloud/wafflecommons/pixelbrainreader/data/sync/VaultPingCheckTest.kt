@@ -14,6 +14,7 @@ import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
@@ -29,6 +30,7 @@ import org.junit.Test
  * 15.0's VP: the vault pings' look. It reads GitHub's head, fetches only when it moved and no sync
  * holds the lock, never pulls, and keeps one notice of what still waits until a pull brings it.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class VaultPingCheckTest {
 
     private val jGit = mockk<JGitProvider>()
