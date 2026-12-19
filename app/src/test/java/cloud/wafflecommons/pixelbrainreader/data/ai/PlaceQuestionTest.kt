@@ -43,6 +43,9 @@ class PlaceQuestionTest {
     @Test
     fun `no cue, an unknown place, or a name inside a longer word is no place question`() {
         assertNull(PlaceQuestion.match("Tokyo is big", known))
+        // About my own time, but with no word putting me in Tokyo: the notes.
+        assertTrue(PlaceQuestion.aboutOwnTime("What did I think of Tokyo?"))
+        assertNull(PlaceQuestion.match("What did I think of Tokyo?", known))
         assertNull(PlaceQuestion.match("What did I do in Berlin?", known))
         assertNull(PlaceQuestion.match("what did I think in Tokyoites' words", known))
         assertNull(PlaceQuestion.match("what was I thinking?", emptyMap()))
@@ -68,6 +71,57 @@ class PlaceQuestionTest {
             assertFalse(it, PlaceQuestion.aboutOwnTime(it))
             assertNull(it, PlaceQuestion.match(it, known))
         }
+    }
+
+    @Test
+    fun `the place must be where my own time was, never a fact, a note about it or a stay to come (R46)`() {
+        listOf(
+            // A possessive on another word, a clause about someone else, an errand.
+            "When is my visit to the dentist in Tokyo?", "Who's my life coach in Tokyo?",
+            "Quand est ma visite chez le dentiste à Lyon ?", "Quel est mon temps de trajet à Lyon ?",
+            "I was wondering who my dentist is in Tokyo", "Did I book a hotel in Tokyo?", "Have I got an appointment in Tokyo?",
+            "What's the phone number of the guy I met at the meetup in Tokyo?", "Where was that bakery I saw recommended in the Marais?",
+            // What I wrote about a place.
+            "Qu'est-ce que j'ai noté sur Lyon ?", "Qu'ai-je écrit sur Tokyo ?", "Sur Lyon, qu'est-ce que j'ai noté ?",
+            "Est-ce que j'ai fait une fiche sur Shibuya ?",
+            "Before I call the agency, can you check what I wrote about the flat we visited in Paris?",
+            // A stay to come, advice.
+            "Will my trip to Tokyo be fun?", "What should I pack for my trip to Tokyo?",
+            "My trip to Tokyo is in April, what did I want to see there?", "Where should we eat on our first night in Shibuya?",
+            "Was I invited to the wedding in Le Mans next June?", "Mon prochain séjour à Lyon", "C'est quand mon séjour à Lyon ?",
+            "Il fera quel temps pendant mon voyage à Lyon ?", "Nos vacances à Tokyo, il faut réserver quoi en premier ?",
+            // Errands and facts beside a past.
+            "Was my birthday dinner booked in Tokyo?", "I was asked to book the hotel in Lyon", "My dentist in Tokyo, how was it?",
+            "Quel est le décalage horaire avec Tokyo ?"
+        ).forEach { assertNull(it, PlaceQuestion.match(it, known)) }
+    }
+
+    @Test
+    fun `my own time is found however it is said (R46)`() {
+        mapOf(
+            // Agreement, negation, adverbs, reflexives, "en".
+            "Qui sont les gens que j'ai rencontrés à Lyon ?" to "Lyon", "Quels musées avons-nous visités à Lyon ?" to "Lyon",
+            "Qu'est-ce que je n'ai pas fait à Lyon ?" to "Lyon", "Pourquoi j'ai si mal dormi au Mans ?" to "Le Mans",
+            "Est-ce que je me suis bien reposé à Paris pendant la Toussaint ?" to "Paris",
+            "La soirée dans le Marais vendredi, j'en ai pensé quoi ?" to "Le Marais",
+            // An adjective, a mood, memories, what moved me, a trip named by its place.
+            "Raconte-moi mon dernier séjour à Lyon" to "Lyon", "Tell me about my last trip to Tokyo" to "Tokyo",
+            "What was my mood in Tokyo?" to "Tokyo", "Humeur à Tokyo ?" to "Tokyo", "What are my best memories from Le Mans?" to "Le Mans",
+            "Qu'est-ce qui m'a le plus marqué à Tokyo ?" to "Tokyo", "What surprised me most in Tokyo?" to "Tokyo",
+            "How did the Lyon trip go?" to "Lyon", "Le week-end au Mans, ça s'est bien passé ?" to "Le Mans",
+            // Someone with me, words between, the place first, what I wrote while there.
+            "What did my sister and I do in Paris?" to "Paris", "What did I do with Will in Tokyo?" to "Tokyo",
+            "How did I sleep at the flat in the Marais?" to "Le Marais", "À Lyon, qu'est-ce que j'ai fait ?" to "Lyon",
+            "What did I write in Tokyo?" to "Tokyo", "Qu'ai-je lu à Lyon ?" to "Lyon",
+            "What did I write about the Marais while I was there?" to "Le Marais",
+            // A dash or a colon after an opening place, a word between subject and verb, a question word after the participle.
+            "Tokyo — what was the best thing I ate there?" to "Tokyo", "Shibuya, the night we all went out: who was with us?" to "Shibuya",
+            "That weekend in Le Marais, was I as happy as I remember?" to "Le Marais", "Tokyo, c'était comment niveau moral ?" to "Tokyo",
+            "What'd I bring back from Shibuya?" to "Shibuya", "I wasn't stressed the whole time in Le Mans, was I?" to "Le Mans",
+            "On a rencontré qui à Lyon ?" to "Lyon",
+            // Jet lag is no timetable.
+            "Est-ce que j'ai réussi à dormir correctement à Tokyo avec le décalage horaire ?" to "Tokyo"
+        ).forEach { (question, place) -> assertEquals(question, place, PlaceQuestion.match(question, known)?.place) }
     }
 
     @Test

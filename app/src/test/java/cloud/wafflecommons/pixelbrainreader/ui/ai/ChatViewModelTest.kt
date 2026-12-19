@@ -264,12 +264,16 @@ class ChatViewModelTest {
 
     @Test
     fun `days like today come before a place question`() = runTest {
+        // Both a days-like question and one about my own time in a place: only !daysLike keeps it off the place branch.
+        val asked = "Days like today, when I was in Tokyo?"
+        assertTrue(PlaceQuestion.aboutOwnTime(asked))
         coEvery { daysLikeRepository.chatContext(any()) } returns null
         every { localAiManager.generateAugmentedResponseStream(any(), null, any(), any()) } returns flowOf("Rien.")
 
-        viewModel.sendMessage("days like today?")
+        viewModel.sendMessage(asked)
         advanceUntilIdle()
 
+        coVerify(exactly = 1) { daysLikeRepository.chatContext(any()) }
         coVerify(exactly = 0) { placeDaysRepository.match(any(), any()) }
     }
 
