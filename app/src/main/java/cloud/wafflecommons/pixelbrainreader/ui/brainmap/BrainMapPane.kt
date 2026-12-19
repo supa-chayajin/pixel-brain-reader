@@ -2,13 +2,17 @@
 
 package cloud.wafflecommons.pixelbrainreader.ui.brainmap
 
+import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,27 +54,33 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
@@ -98,14 +108,14 @@ import cloud.wafflecommons.pixelbrainreader.data.brainmap.MapViewport
 import cloud.wafflecommons.pixelbrainreader.data.brainmap.ShownMap
 import cloud.wafflecommons.pixelbrainreader.data.device.ReadOnlyIndexing
 import cloud.wafflecommons.pixelbrainreader.data.vault.NoteLocation
+import cloud.wafflecommons.pixelbrainreader.ui.brainmap.BrainMapState.Phase
 import cloud.wafflecommons.pixelbrainreader.ui.components.CortexIconButton
 import cloud.wafflecommons.pixelbrainreader.ui.components.ExpressiveBadge
 import cloud.wafflecommons.pixelbrainreader.ui.main.ExpressiveNavBarClearance
 import cloud.wafflecommons.pixelbrainreader.ui.theme.LocalNavRail
-import cloud.wafflecommons.pixelbrainreader.ui.brainmap.BrainMapState.Phase
+import kotlin.math.max
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.math.max
 
 /**
  * The brain map (15.0's BM, the owner's answers): every indexed note placed by meaning, its groups
@@ -269,6 +279,14 @@ class MapViewState {
 @Composable
 private fun MapHeader(query: String, onQuery: (String) -> Unit, onShowList: () -> Unit) {
     val focus = LocalFocusManager.current
+    val inputModes = LocalInputModeManager.current
+    val context = LocalContext.current
+    val accessibility = remember(context) { context.getSystemService(AccessibilityManager::class.java) }
+    // The field takes focus only when asked: a press on it, an accessibility service, a keyboard.
+    // Coming back from a note on a phone-wide screen, the field was handed focus with no one asking
+    // and the keyboard opened by itself (seen on the tablet in portrait, 19 December).
+    var pressed by remember { mutableStateOf(false) }
+    var focused by remember { mutableStateOf(false) }
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -292,7 +310,26 @@ private fun MapHeader(query: String, onQuery: (String) -> Unit, onShowList: () -
                 focusedIndicatorColor = Color.Transparent,
                 unfocusedIndicatorColor = Color.Transparent
             ),
-            modifier = Modifier.weight(1f)
+            modifier = Modifier
+                .weight(1f)
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        pressed = true
+                        // The field takes focus as the press ends: one that ends without it asks nothing.
+                        waitForUpOrCancellation(PointerEventPass.Final)
+                        if (!focused) pressed = false
+                    }
+                }
+                .focusProperties {
+                    canFocus = focused || pressed ||
+                        inputModes.inputMode == InputMode.Keyboard ||
+                        accessibility?.isEnabled == true
+                }
+                .onFocusChanged {
+                    focused = it.hasFocus
+                    if (!it.hasFocus) pressed = false
+                }
         )
         FilledTonalIconButton(onClick = onShowList, shapes = IconButtonDefaults.shapes()) {
             Icon(Icons.AutoMirrored.Rounded.List, contentDescription = "Show the list")
