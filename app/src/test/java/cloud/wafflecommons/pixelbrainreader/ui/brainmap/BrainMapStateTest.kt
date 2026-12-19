@@ -72,4 +72,30 @@ class BrainMapStateTest {
         assertEquals(1f, MapColors.hueAndSaturation(Color.Blue).second, 0.01f)
         assertEquals(0f to 0f, MapColors.hueAndSaturation(Color.Gray))
     }
+
+    @Test
+    fun `the first drawing is framed whole, or on what the words already find`() {
+        assertEquals(MapReframe.WHOLE, MapReframe.on(firstDrawing = true, wordsChanged = true, showsWhole = false, searching = false, found = false))
+        assertEquals(MapReframe.MATCHES, MapReframe.on(firstDrawing = true, wordsChanged = true, showsWhole = false, searching = true, found = true))
+    }
+
+    @Test
+    fun `a redraw keeps a view a finger or a framing moved, and refits a whole one`() {
+        // Zoomed in, then the indexer's redraw lands while a note is open: the zoom stays.
+        assertEquals(MapReframe.KEEP, MapReframe.on(firstDrawing = false, wordsChanged = false, showsWhole = false, searching = false, found = false))
+        assertEquals(MapReframe.KEEP, MapReframe.on(firstDrawing = false, wordsChanged = false, showsWhole = false, searching = true, found = true))
+        // Untouched since it was framed whole: the new drawing is framed whole.
+        assertEquals(MapReframe.WHOLE, MapReframe.on(firstDrawing = false, wordsChanged = false, showsWhole = true, searching = false, found = false))
+        // Words that found nothing left the map whole; the redraw finds their notes now.
+        assertEquals(MapReframe.MATCHES, MapReframe.on(firstDrawing = false, wordsChanged = false, showsWhole = true, searching = true, found = true))
+        assertEquals(MapReframe.WHOLE, MapReframe.on(firstDrawing = false, wordsChanged = false, showsWhole = true, searching = true, found = false))
+    }
+
+    @Test
+    fun `new words frame what they find, clearing them frames the whole map, and finding nothing moves nothing`() {
+        assertEquals(MapReframe.MATCHES, MapReframe.on(firstDrawing = false, wordsChanged = true, showsWhole = false, searching = true, found = true))
+        assertEquals(MapReframe.WHOLE, MapReframe.on(firstDrawing = false, wordsChanged = true, showsWhole = false, searching = false, found = false))
+        assertEquals(MapReframe.KEEP, MapReframe.on(firstDrawing = false, wordsChanged = true, showsWhole = false, searching = true, found = false))
+        assertEquals(MapReframe.KEEP, MapReframe.on(firstDrawing = false, wordsChanged = true, showsWhole = true, searching = true, found = false))
+    }
 }

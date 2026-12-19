@@ -34,6 +34,34 @@ data class BrainMapState(
     }
 }
 
+/** What the map's view does when its drawing or the words typed change (15.0's BM). */
+enum class MapReframe {
+    /** The view stays as it is. */
+    KEEP,
+
+    /** The whole map is framed. */
+    WHOLE,
+
+    /** The notes the words found are framed. */
+    MATCHES;
+
+    companion object {
+        /**
+         * The words typed: none frames the whole map, others what they find, and words that find
+         * nothing leave the view alone. A new drawing: the first is framed whole; a redraw, laid
+         * over the last map from its places, keeps the view unless it still showed the whole map
+         * untouched (while the indexer works, every return to the map redraws it, and a zoom was
+         * lost each time: seen on the tablet, 19 December).
+         */
+        fun on(firstDrawing: Boolean, wordsChanged: Boolean, showsWhole: Boolean, searching: Boolean, found: Boolean): MapReframe = when {
+            !firstDrawing && !wordsChanged && !showsWhole -> KEEP
+            searching && found -> MATCHES
+            !searching || !wordsChanged -> WHOLE
+            else -> KEEP
+        }
+    }
+}
+
 /**
  * The groups' colours: hues fanned out from the theme's primary by the golden angle, at one
  * lightness for the theme, each nudged to 3:1 against the map's [background]. Never a fixed colour:

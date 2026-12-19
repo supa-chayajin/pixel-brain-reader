@@ -93,8 +93,8 @@ The int8 encoder waits, without a date.
   folders (".claude/") aren't on it, private and People notes never are, and work notes only in Work
   mode (a note the mode hides never names a group). It is drawn from the search vectors already on
   the phone, kept until the index changes, and drawn again from where its notes were, so it stays
-  recognisable; a group with few links to the rest stays near the others instead of drifting off to
-  the edge. A device that doesn't index has none.
+  recognisable and a zoom stays where it was left; a group with few links to the rest stays near the
+  others instead of drifting off to the edge. A device that doesn't index has none.
 
 ### Changed
 

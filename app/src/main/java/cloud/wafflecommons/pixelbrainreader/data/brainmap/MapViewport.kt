@@ -20,10 +20,19 @@ data class MapTransform(val scale: Float, val offsetX: Float, val offsetY: Float
 
     /**
      * The same view on a screen resized from [fromWidth] × [fromHeight] to [toWidth] × [toHeight] (a
-     * turn, a fold, the keyboard): the map point at the middle stays at the middle, the zoom kept.
+     * turn, a fold, the keyboard): the map point at the middle stays at the middle and the zoom
+     * follows the width, so the same breadth of map shows. The keyboard only moves the middle, and a
+     * turn there and back gives the view back exactly. Keeping the zoom cropped the map when a
+     * phone-wide pane became a tablet's list pane.
      */
-    fun resized(fromWidth: Float, fromHeight: Float, toWidth: Float, toHeight: Float): MapTransform =
-        copy(offsetX = offsetX + (toWidth - fromWidth) / 2, offsetY = offsetY + (toHeight - fromHeight) / 2)
+    fun resized(fromWidth: Float, fromHeight: Float, toWidth: Float, toHeight: Float): MapTransform {
+        if (fromWidth <= 0f || toWidth <= 0f) return this
+        if (fromWidth == toWidth && fromHeight == toHeight) return this
+        val next = scale * (toWidth / fromWidth)
+        val midX = (fromWidth / 2 - offsetX) / scale
+        val midY = (fromHeight / 2 - offsetY) / scale
+        return MapTransform(next, toWidth / 2 - midX * next, toHeight / 2 - midY * next)
+    }
 }
 
 /** The brain map's geometry, pure: framing the notes and finding the one under a finger. */

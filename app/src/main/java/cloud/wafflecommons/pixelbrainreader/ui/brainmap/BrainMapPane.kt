@@ -151,20 +151,26 @@ fun BrainMapPane(
     val searchKey = query.trim()
     val currentShown by rememberUpdatedState(shown)
     val currentMatches by rememberUpdatedState(matches)
-    // A new drawing shows whole, a search frames what it finds, a cleared search the whole map again:
-    // keyed on the drawing and the words typed, never on what the mode or the chips leave (they number
-    // the notes anew), and only on a change, so an opening that finds the map as it was moves nothing.
+    // A new drawing or new words (MapReframe says what moves). Keyed on the drawing and the words,
+    // never on what the mode or the chips leave (they number the notes anew), and only on a change,
+    // so an opening that finds the map as it was moves nothing.
     LaunchedEffect(shown?.drawing, searchKey) {
         val s = currentShown ?: return@LaunchedEffect
         if (s.drawing == view.framedDrawing && searchKey == view.framedQuery) return@LaunchedEffect
-        val newDrawing = s.drawing != view.framedDrawing
+        val found = currentMatches
+        val reframe = MapReframe.on(
+            firstDrawing = view.framedDrawing == null,
+            wordsChanged = searchKey != view.framedQuery,
+            showsWhole = view.showsWhole,
+            searching = searchKey.isNotEmpty(),
+            found = found.isNotEmpty()
+        )
         view.framedDrawing = s.drawing
         view.framedQuery = searchKey
-        val found = currentMatches
-        when {
-            searchKey.isEmpty() -> view.frame = view.frame.next(null)
-            found.isNotEmpty() -> view.frame = view.frame.next(found.map { s.paths[it] }, MapViewport.MAX_ZOOM)
-            newDrawing -> view.frame = view.frame.next(null)
+        when (reframe) {
+            MapReframe.KEEP -> Unit
+            MapReframe.WHOLE -> view.frame = view.frame.next(null)
+            MapReframe.MATCHES -> view.frame = view.frame.next(found.map { s.paths[it] }, MapViewport.MAX_ZOOM)
         }
     }
     BackHandler(enabled = held != null) { view.heldPath = null }
@@ -274,6 +280,9 @@ class MapViewState {
     /** The drawing and the words typed the map was last framed for. */
     var framedDrawing: String? = null
     var framedQuery: String? = null
+
+    /** The view is still the whole map as last framed: no finger has moved it, no note was framed since. */
+    var showsWhole = false
 }
 
 @Composable
@@ -492,6 +501,8 @@ private fun MapCanvas(
                     canvasSize.width.toFloat(), canvasSize.height.toFloat()
                 )
                 view.size = canvasSize
+                // The whole map stays the whole map: framed again for the new screen.
+                if (view.showsWhole) view.frame = view.frame.next(null)
             }
             return@LaunchedEffect
         }
@@ -511,6 +522,8 @@ private fun MapCanvas(
             request.keepZoom && start != null -> MapViewport.revealed(s.xy, notes.first(), start, width, height, sizes.padding)
             else -> MapViewport.fit(s.xy, notes, width, height, sizes.padding, maxScale = base.scale * request.zoom)
         }
+        // Set as the framing starts: a finger that moves the map meanwhile has the last word.
+        view.showsWhole = notes == null
         if (start == null) {
             view.transform = target
         } else if (target != start) {
@@ -537,6 +550,7 @@ private fun MapCanvas(
                 detectTransformGestures { centroid, pan, zoom, _ ->
                     val t = view.transform ?: return@detectTransformGestures
                     val base = currentWhole ?: return@detectTransformGestures
+                    view.showsWhole = false
                     view.transform = t.zoomedAt(
                         zoom, centroid.x, centroid.y,
                         base.scale * MapViewport.MIN_ZOOM, base.scale * MapViewport.MAX_ZOOM
