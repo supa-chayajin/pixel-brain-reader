@@ -281,7 +281,8 @@ fun DayPlacesLine(places: List<String>, modifier: Modifier = Modifier, onRemove:
                 } else {
                     Modifier
                         .pointerInput(place) { detectTapGestures(onLongPress = { asking = place }) }
-                        .semantics {
+                        // One node with the name: TalkBack offers an action only on the node it focuses.
+                        .semantics(mergeDescendants = true) {
                             customActions = listOf(
                                 CustomAccessibilityAction("Remove from today's places") {
                                     asking = place
