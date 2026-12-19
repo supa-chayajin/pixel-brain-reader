@@ -358,10 +358,30 @@ class ChatViewModel @Inject constructor(
             // read-only device: the AI is off there.
             val daysLike = grounded && scope == null && !continuation && !VaultWriteGate.readOnly &&
                 DaysLikeQuestion.matches(asked)
+            var nanoQuery = asked
+
+            // 1. Persist user turn immediately, with its scope so the history shows it (D7).
+            chatRepository.addMessage(
+                ChatMessageEntity(
+                    mode = modeStorage,
+                    role = "USER",
+                    content = shown,
+                    sources = scope?.let { listOf(it.encode()) } ?: emptyList()
+                )
+            )
+
+            // 2. Sliding window = last NANO_WINDOW_SIZE messages, minus the one just saved.
+            val window = chatRepository.recentForPrompt(modeStorage, NANO_WINDOW_SIZE + 1)
+            val priorHistory = if (window.isNotEmpty()) window.dropLast(1) else emptyList()
+
             // A place the daily notes list, asked about my own time there (15.0's EC, R44, R46): "what was I
-            // thinking in Tokyo?" reads the days spent there; "who's my dentist in Tokyo?" asks the notes. Never
-            // under screen-share safe, which hides the places, nor on a read-only device.
-            val place = if (grounded && scope == null && !continuation && !daysLike && !VaultWriteGate.readOnly) {
+            // thinking in Tokyo?" reads the days spent there; "who's my dentist in Tokyo?" asks the notes. Looked
+            // for once the question shows, since it reads the daily notes. Never under screen-share safe, which
+            // hides the places, nor on a read-only device.
+            val place = if (grounded && scope == null && !continuation && !daysLike && !VaultWriteGate.readOnly &&
+                PlaceQuestion.aboutOwnTime(asked)
+            ) {
+                loadingStage = "🔎 Searching your Second Brain…"
                 try {
                     placeDaysRepository.match(asked, java.time.LocalDate.now())
                 } catch (e: CancellationException) {
@@ -379,21 +399,6 @@ class ChatViewModel @Inject constructor(
             } else {
                 null
             }
-            var nanoQuery = asked
-
-            // 1. Persist user turn immediately, with its scope so the history shows it (D7).
-            chatRepository.addMessage(
-                ChatMessageEntity(
-                    mode = modeStorage,
-                    role = "USER",
-                    content = shown,
-                    sources = scope?.let { listOf(it.encode()) } ?: emptyList()
-                )
-            )
-
-            // 2. Sliding window = last NANO_WINDOW_SIZE messages, minus the one just saved.
-            val window = chatRepository.recentForPrompt(modeStorage, NANO_WINDOW_SIZE + 1)
-            val priorHistory = if (window.isNotEmpty()) window.dropLast(1) else emptyList()
 
             // 3. RAG context (single search call, reuse for both grounding + citations).
             var sources = emptyList<String>()

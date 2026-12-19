@@ -245,6 +245,24 @@ class ChatViewModelTest {
     }
 
     @Test
+    fun `the question shows before the place lookup reads the days, and an ordinary one never looks`() = runTest {
+        var shownFirst = false
+        coEvery { placeDaysRepository.match("What did I do in Tokyo?", any()) } answers {
+            shownFirst = fakeRepo.snapshot("RAG").any { it.role == "USER" && it.content == "What did I do in Tokyo?" }
+            null
+        }
+        every { localAiManager.generateAugmentedResponseStream(any(), any(), any(), any()) } returns flowOf("Réponse.")
+
+        viewModel.sendMessage("What did I do in Tokyo?")
+        advanceUntilIdle()
+        assertTrue(shownFirst)
+
+        viewModel.sendMessage("Who's my dentist in Tokyo?")
+        advanceUntilIdle()
+        coVerify(exactly = 0) { placeDaysRepository.match("Who's my dentist in Tokyo?", any()) }
+    }
+
+    @Test
     fun `days like today come before a place question`() = runTest {
         coEvery { daysLikeRepository.chatContext(any()) } returns null
         every { localAiManager.generateAugmentedResponseStream(any(), null, any(), any()) } returns flowOf("Rien.")

@@ -23,9 +23,13 @@ interface FileContentDao {
     @Query("SELECT path FROM file_contents WHERE instr(content, :needle) > 0")
     suspend fun pathsContaining(needle: String): List<String>
 
-    /** The notes whose text holds [needle], with their text (15.0's EC: the daily notes listing places). */
-    @Query("SELECT path, content FROM file_contents WHERE instr(content, :needle) > 0")
-    suspend fun contentsContaining(needle: String): List<PathContent>
+    /**
+     * The notes whose path runs from [low] (included) to [high] (excluded) and whose text holds
+     * [needle], with their text (15.0's EC: the daily notes listing places). A range on the path's key,
+     * so only that folder's rows are read, never the whole vault's text.
+     */
+    @Query("SELECT path, content FROM file_contents WHERE path >= :low AND path < :high AND instr(content, :needle) > 0")
+    suspend fun contentsContainingBetween(low: String, high: String, needle: String): List<PathContent>
 
     /** Changes whenever a row under [prefix] is added, removed or rewritten: a cheap cache key. */
     @Query(

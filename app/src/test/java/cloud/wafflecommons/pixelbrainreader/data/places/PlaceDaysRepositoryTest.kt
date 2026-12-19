@@ -43,7 +43,7 @@ class PlaceDaysRepositoryTest {
     fun setUp() {
         VaultWriteGate.readOnly = false
         every { modes.visibility } returns visibility
-        coEvery { contents.contentsContaining("places:") } returns listOf(
+        val listing = listOf(
             PathContent("10_Journal/2026-03-01.md", note("Tokyo · Shibuya")),
             // A day archived AND live: the live note wins (R21).
             PathContent("90_Archives/91_Journal/2026/04/2026-04-02.md", note("Nantes")),
@@ -52,6 +52,12 @@ class PlaceDaysRepositoryTest {
             PathContent("20_Projects/Trip.md", "places: everywhere"),
             PathContent("10_Journal/2026-12-19.md", note("Lyon"))
         )
+        // As the query does: the rows whose path runs from low (included) to high (excluded).
+        coEvery { contents.contentsContainingBetween(any(), any(), "places:") } answers {
+            val low = firstArg<String>()
+            val high = secondArg<String>()
+            listing.filter { it.path >= low && it.path < high }
+        }
         coEvery { contents.pathsUnder("10_Journal/") } returns
             listOf("10_Journal/2026-03-01.md", "10_Journal/2026-04-02.md", "10_Journal/2026-05-05.md", "10_Journal/2026-12-19.md")
         coEvery { contents.pathsUnder("90_Archives/91_Journal/") } returns listOf("90_Archives/91_Journal/2026/04/2026-04-02.md")
@@ -82,6 +88,18 @@ class PlaceDaysRepositoryTest {
     }
 
     @Test
+    fun `only the daily folders' notes are read, each as a range on the path`() = runTest {
+        repository.placesByDay(null, today, today, Visibility())
+        // '0' follows '/': every path under the folder, and nothing past it.
+        coVerify(exactly = 1) { contents.contentsContainingBetween("10_Journal/", "10_Journal0", "places:") }
+        coVerify(exactly = 1) {
+            contents.contentsContainingBetween("90_Archives/91_Journal/", "90_Archives/91_Journal0", "places:")
+        }
+        coVerify(exactly = 2) { contents.contentsContainingBetween(any(), any(), any()) }
+        assertTrue("10_Journal/" < "10_Journal/zz.md" && "10_Journal/zz.md" < "10_Journal0" && "10_JournalA" > "10_Journal0")
+    }
+
+    @Test
     fun `a place removed from today's board is gone before the burn`() = runTest {
         every { dashboard.getDashboard(today) } returns flowOf(DailyDashboardEntity(date = today, places = ""))
         assertTrue(today !in repository.placesByDay(null, today, today, Visibility()))
@@ -97,14 +115,15 @@ class PlaceDaysRepositoryTest {
         visibility.value = Visibility()
         VaultWriteGate.readOnly = true
         assertNull(repository.match("what was I thinking in Tokyo?", today))
-        coVerify(exactly = 1) { contents.contentsContaining(any()) }
+        // One read per daily folder, for the first question only.
+        coVerify(exactly = 2) { contents.contentsContainingBetween(any(), any(), any()) }
     }
 
     @Test
     fun `a question that isn't about my own time there never reads the notes' text (R46)`() = runTest {
         assertNull(repository.match("Who's my dentist in Tokyo?", today))
         assertNull(repository.match("Quel est mon dentiste à Paris ?", today))
-        coVerify(exactly = 0) { contents.contentsContaining(any()) }
+        coVerify(exactly = 0) { contents.contentsContainingBetween(any(), any(), any()) }
     }
 
     @Test

@@ -38,7 +38,10 @@ class PlaceDaysRepository @Inject constructor(
     suspend fun placesByDay(from: LocalDate?, to: LocalDate, today: LocalDate, visibility: Visibility): Map<LocalDate, List<String>> =
         withContext(Dispatchers.IO) {
             fun within(day: LocalDate) = (from == null || !day.isBefore(from)) && !day.isAfter(to)
-            val listing = fileContentDao.contentsContaining(DayPlaces.KEY + ":").associate { it.path to it.content }
+            // The daily folders' notes only, each folder read as a range on the path's key.
+            val listing = DailyNotePaths.ROOTS
+                .flatMap { root -> fileContentDao.contentsContainingBetween(root, keyAfter(root), DayPlaces.KEY + ":") }
+                .associate { it.path to it.content }
             val byDay = DailyNotePaths.byDay(DailyNotePaths.ROOTS.flatMap { fileContentDao.pathsUnder(it) })
                 .filter { (day, path) -> within(day) && visibility.isVisible(path) }
                 .mapValues { (_, path) -> listing[path]?.let(DayPlaces::fromNote).orEmpty() }
@@ -82,4 +85,12 @@ class PlaceDaysRepository @Inject constructor(
             val context = PlaceQuestion.context(match, read, hideHealth = visibility.hideHealth) ?: return@withContext null
             PlaceChatContext(match.place, context, read.map { it.path })
         }
+
+    private companion object {
+        /** The first key past every path under [folder] ("10_Journal/" → "10_Journal0": '0' follows '/'). */
+        fun keyAfter(folder: String): String {
+            require(folder.endsWith('/')) { "a folder path ends with /" }
+            return folder.dropLast(1) + '0'
+        }
+    }
 }
