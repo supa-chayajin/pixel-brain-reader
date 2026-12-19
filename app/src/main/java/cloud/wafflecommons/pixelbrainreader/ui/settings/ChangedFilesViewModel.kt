@@ -48,13 +48,27 @@ class ChangedFilesViewModel @Inject constructor(
     val visibility: StateFlow<Visibility> = modesRepository.visibility
 
     private var diffJob: Job? = null
+    private var loadJob: Job? = null
+
+    /** False until the page has shown once: [init] reads the list for its first showing. */
+    private var shownOnce = false
 
     init {
         reload()
     }
 
+    /**
+     * The page is on screen again. After a refused push it asks for a sync, made on Daily, and a page
+     * kept on the back stack used to come back with the list it read before that sync.
+     */
+    fun onShown() {
+        if (shownOnce) reload() else shownOnce = true
+    }
+
     fun reload() {
-        viewModelScope.launch {
+        if (_state.value.pushing) return // Push now reads the list again when it ends
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
             val files = try {
                 repository.files()
             } catch (e: CancellationException) {
@@ -92,6 +106,7 @@ class ChangedFilesViewModel @Inject constructor(
     fun pushNow() {
         if (VaultWriteGate.refuses() || _state.value.pushing) return
         _state.update { it.copy(pushing = true, outcome = null) }
+        loadJob?.cancel() // a list read before the push would land after the one read after it
         viewModelScope.launch {
             val outcome = try {
                 repository.pushNow()

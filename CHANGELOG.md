@@ -200,6 +200,10 @@ The int8 encoder waits, without a date.
   at the next habit save. Where a chore shows away from its room's list (the Chores widget, the
   chores reminder on the phone and the watch), a name that a chore of another room shares carries its
   room: "Vacuum · Kitchen".
+- **Changed files after a sync** (found in 15.0's emulator check): after a refused push the page asks
+  for a sync on Daily; coming back to it, through the tabs or Back, it showed the files it listed
+  before that sync until it was opened again. It now reads the list again each time it comes back on
+  screen.
 
 ## [14.1.0] — 2026-12-17
 
