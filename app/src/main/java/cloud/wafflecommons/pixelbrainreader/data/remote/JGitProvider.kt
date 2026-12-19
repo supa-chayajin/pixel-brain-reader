@@ -474,8 +474,12 @@ class JGitProvider @Inject constructor(
                     }
 
                     // 2a. A second device records only what it may write, and only once it holds the
-                    // phone's list (15.0's SD3): the lowest writers refuse the rest first.
-                    secondDeviceHold(repo)?.let { throw it }
+                    // phone's list (15.0's SD3): the lowest writers refuse the rest first. The guard's
+                    // notice says why (15.0's SD8), so a held commit never waits unseen.
+                    secondDeviceHold(repo)?.let { hold ->
+                        commitGuard.heldOnSecondDevice(hold)
+                        throw hold
+                    }
 
                     // 2b. Confidentiality guard, fail-closed: a finding holds the whole commit. The
                     // changes stay staged on the device until the user reviews them.
@@ -523,7 +527,8 @@ class JGitProvider @Inject constructor(
 
     /**
      * Stages everything and runs the confidentiality guard WITHOUT committing — the review screen's
-     * "Check again". Returns what would hold the next commit (empty: it would go through).
+     * "Check again". Returns what would hold the next commit (empty: it would go through); a second
+     * device's own hold is a [SecondDeviceHeldException] failure, its notice kept (15.0's SD8).
      */
     suspend fun reviewPendingChanges(): Result<List<GuardFinding>> = withContext(Dispatchers.IO) {
         if (!isReady()) return@withContext Result.success(emptyList())
@@ -534,7 +539,13 @@ class JGitProvider @Inject constructor(
                     recoverRepositoryStateIfNeeded(git)
                     git.add().addFilepattern(".").call()
                     git.add().addFilepattern(".").setUpdate(true).call()
-                    Result.success(commitGuard.review(stagedTexts(git.repository)))
+                    val hold = secondDeviceHold(git.repository)
+                    if (hold != null) {
+                        commitGuard.heldOnSecondDevice(hold)
+                        Result.failure(hold)
+                    } else {
+                        Result.success(commitGuard.review(stagedTexts(git.repository)))
+                    }
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e

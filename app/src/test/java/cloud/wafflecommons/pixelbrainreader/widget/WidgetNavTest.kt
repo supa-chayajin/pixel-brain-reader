@@ -2,6 +2,7 @@ package cloud.wafflecommons.pixelbrainreader.widget
 
 import cloud.wafflecommons.pixelbrainreader.ui.main.V11Routes
 import cloud.wafflecommons.pixelbrainreader.widget.ui.WidgetNav
+import cloud.wafflecommons.pixelbrainreader.ui.settings.SettingsRoutes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -58,6 +59,12 @@ class WidgetNavTest {
         assertFalse(WidgetNav.syncsOnOpen("vault_ping/../settings", alias))
         // The alias the manifest declares, under the activities' package.
         assertEquals(cloud.wafflecommons.pixelbrainreader.MainActivity::class.java.name.substringBeforeLast('.') + ".VaultPingOpen", alias)
+    }
+
+    @Test
+    fun `a second device's hold in the phone's places opens Changed files, never a path (15_0's SD8)`() {
+        assertEquals(SettingsRoutes.CHANGED_FILES, WidgetNav.screenToRoute(WidgetNav.SCREEN_CHANGED_FILES))
+        assertEquals(SettingsRoutes.CHANGED_FILES, WidgetNav.screenToRoute(WidgetNav.SCREEN_CHANGED_FILES, "20_Projects/x.md"))
     }
 
     @Test

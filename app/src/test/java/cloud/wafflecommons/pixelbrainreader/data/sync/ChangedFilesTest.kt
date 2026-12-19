@@ -2,6 +2,7 @@ package cloud.wafflecommons.pixelbrainreader.data.sync
 
 import cloud.wafflecommons.pixelbrainreader.data.device.ReadOnlyDeviceException
 import cloud.wafflecommons.pixelbrainreader.data.guard.CommitHeldException
+import cloud.wafflecommons.pixelbrainreader.data.guard.SecondDeviceHeldException
 import cloud.wafflecommons.pixelbrainreader.data.modes.ContextMode
 import cloud.wafflecommons.pixelbrainreader.data.modes.Visibility
 import cloud.wafflecommons.pixelbrainreader.data.remote.PendingFile
@@ -74,5 +75,15 @@ class ChangedFilesTest {
         assertEquals(PushNowOutcome.REJECTED, ChangedFiles.outcome(CommitHeldException(emptyList()), PushRejectedException("Push rejected")))
         assertEquals(PushNowOutcome.FAILED, ChangedFiles.outcome(null, IOException("offline")))
         assertEquals(PushNowOutcome.READ_ONLY, ChangedFiles.outcome(ReadOnlyDeviceException("commit"), null))
+    }
+
+    @Test
+    fun `a second device's own hold says why, a refused push still first (15_0's SD8)`() {
+        assertEquals(PushNowOutcome.WAITING_FOR_LIST, ChangedFiles.outcome(SecondDeviceHeldException.noPhoneList(), null))
+        assertEquals(
+            PushNowOutcome.OUTSIDE_PLACES,
+            ChangedFiles.outcome(SecondDeviceHeldException.outside(listOf("10_Journal/data/habits/habits.json")), null)
+        )
+        assertEquals(PushNowOutcome.REJECTED, ChangedFiles.outcome(SecondDeviceHeldException.noPhoneList(), PushRejectedException("Push rejected")))
     }
 }

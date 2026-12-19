@@ -13,6 +13,8 @@ import cloud.wafflecommons.pixelbrainreader.data.guard.GuardFinding
 import cloud.wafflecommons.pixelbrainreader.data.guard.GuardListCode
 import cloud.wafflecommons.pixelbrainreader.data.guard.GuardListQr
 import cloud.wafflecommons.pixelbrainreader.data.guard.GuardSettings
+import cloud.wafflecommons.pixelbrainreader.data.guard.SecondDeviceHeldException
+import cloud.wafflecommons.pixelbrainreader.data.guard.SecondDeviceHold
 import cloud.wafflecommons.pixelbrainreader.data.guard.TextFold
 import cloud.wafflecommons.pixelbrainreader.data.remote.JGitProvider
 import cloud.wafflecommons.pixelbrainreader.data.repository.FileRepository
@@ -182,7 +184,14 @@ class ConfidentialityViewModel @Inject constructor(
                                 _messages.send("All clear: your changes will sync.")
                             }
                         }
-                        .onFailure { _messages.send("Check failed: ${it.message}") }
+                        .onFailure { e ->
+                            when {
+                                // A second device's wait for its phone's list: the page's own row says it (15.0's SD8).
+                                e is SecondDeviceHeldException && e.reason == SecondDeviceHold.WAITING_FOR_LIST -> Unit
+                                e is SecondDeviceHeldException -> _messages.send(e.message.orEmpty())
+                                else -> _messages.send("Check failed: ${e.message}")
+                            }
+                        }
                 } while (recheckRequested)
             } finally {
                 _checking.value = false

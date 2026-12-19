@@ -116,7 +116,7 @@ fun ChangedFilesScreen(
                     modifier = Modifier.padding(top = 12.dp),
                     below = {
                         Row {
-                            if (outcome == PushNowOutcome.HELD) {
+                            if (outcome == PushNowOutcome.HELD || outcome == PushNowOutcome.WAITING_FOR_LIST) {
                                 TextButton(onClick = onOpenGuard, shapes = ButtonDefaults.shapes()) { Text("Open the confidentiality guard") }
                             }
                             TextButton(onClick = viewModel::dismissOutcome, shapes = ButtonDefaults.shapes()) { Text("OK") }
@@ -170,6 +170,8 @@ private fun waitingTitle(count: Int?): String = when (count) {
 private fun outcomeTitle(outcome: PushNowOutcome): String = when (outcome) {
     PushNowOutcome.PUSHED -> "Pushed"
     PushNowOutcome.HELD -> "Held by the confidentiality guard"
+    PushNowOutcome.WAITING_FOR_LIST -> "Waiting for your phone's list"
+    PushNowOutcome.OUTSIDE_PLACES -> "A change touches your phone's files"
     PushNowOutcome.REJECTED -> "GitHub has newer changes"
     PushNowOutcome.READ_ONLY -> "Read-only device"
     PushNowOutcome.FAILED -> "Not pushed"
@@ -178,6 +180,9 @@ private fun outcomeTitle(outcome: PushNowOutcome): String = when (outcome) {
 private fun outcomeLine(outcome: PushNowOutcome): String = when (outcome) {
     PushNowOutcome.PUSHED -> "GitHub has everything ${VaultWriteGate.thisDevice} saved."
     PushNowOutcome.HELD -> "A change holds a protected name or a secret: it stays on ${VaultWriteGate.thisDevice} until you review it."
+    PushNowOutcome.WAITING_FOR_LIST ->
+        "Your changes stay on this device until it reads your phone's confidentiality list: your phone shows it as a code in Settings › Confidentiality guard."
+    PushNowOutcome.OUTSIDE_PLACES -> "Only your phone writes that place: your changes stay on this device."
     PushNowOutcome.REJECTED -> "Sync first (pull to refresh on Daily), then push what's left."
     PushNowOutcome.READ_ONLY -> "A read-only device pushes nothing."
     PushNowOutcome.FAILED -> "Check the network, then try again."

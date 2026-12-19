@@ -212,6 +212,13 @@ The int8 encoder waits, without a date.
 - **Push now on a second device** (found in 15.0's SD8 check): Settings › Changed files' Push now did
   nothing there, though a second device pushes its own changes. It pushes now; the read-only device
   still refuses.
+- **A second device's held changes are said** (found in 15.0's SD8 check; the owner's answer of
+  2026-12-19): before it reads its phone's confidentiality list, a second device keeps its changes,
+  but only the guard's page said so, and Changed files blamed a protected name or a secret. The
+  guard's notice now says "Waiting for your phone's list: your changes stay on this device" (a tap
+  opens the confidentiality guard, where the phone's code is photographed) and leaves once the list
+  is read; Changed files says the same. A change in a place only the phone writes is said too, its
+  notice opening Changed files.
 
 ## [14.1.0] — 2026-12-17
 

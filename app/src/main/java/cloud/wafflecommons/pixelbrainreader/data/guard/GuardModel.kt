@@ -66,6 +66,12 @@ interface CommitGuard {
      */
     fun ready(): Boolean = true
 
+    /**
+     * A second device's commit was held before the review (15.0's SD8): [hold] says why. The guard's
+     * notice says so in its own words; the review of a commit not held there says what holds it then.
+     */
+    fun heldOnSecondDevice(hold: SecondDeviceHeldException) {}
+
     companion object {
         /** Lets everything through (tests that aren't about the guard). */
         val NONE: CommitGuard = object : CommitGuard {
@@ -98,6 +104,10 @@ open class CommitHeldException(val findings: List<GuardFinding>, message: String
 class SecondDeviceHeldException private constructor(val paths: List<String>, message: String) :
     CommitHeldException(emptyList(), message) {
 
+    /** Why, as the guard's notice and Changed files say it. */
+    val reason: SecondDeviceHold
+        get() = if (paths.isEmpty()) SecondDeviceHold.WAITING_FOR_LIST else SecondDeviceHold.OUTSIDE_PLACES
+
     companion object {
         fun outside(paths: List<String>): SecondDeviceHeldException = SecondDeviceHeldException(
             paths,
@@ -110,4 +120,13 @@ class SecondDeviceHeldException private constructor(val paths: List<String>, mes
             "Sync held: read your phone's confidentiality list first, in Settings › Privacy & safety › Confidentiality guard."
         )
     }
+}
+
+/** Why a second device's commit was held before the guard's review (15.0's SD8). Never persisted. */
+enum class SecondDeviceHold {
+    /** Its phone's confidentiality list isn't read yet: every commit waits for it. */
+    WAITING_FOR_LIST,
+
+    /** A change touches a place only the phone writes. */
+    OUTSIDE_PLACES
 }

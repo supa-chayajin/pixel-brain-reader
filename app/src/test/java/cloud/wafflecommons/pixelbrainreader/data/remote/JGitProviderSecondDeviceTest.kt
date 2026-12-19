@@ -9,6 +9,7 @@ import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.guard.CommitGuard
 import cloud.wafflecommons.pixelbrainreader.data.guard.GuardFinding
 import cloud.wafflecommons.pixelbrainreader.data.guard.SecondDeviceHeldException
+import cloud.wafflecommons.pixelbrainreader.data.guard.SecondDeviceHold
 import cloud.wafflecommons.pixelbrainreader.data.guard.StagedText
 import cloud.wafflecommons.pixelbrainreader.data.local.security.SecretManager
 import cloud.wafflecommons.pixelbrainreader.data.sync.ConflictChoice
@@ -52,10 +53,20 @@ class JGitProviderSecondDeviceTest {
     private lateinit var provider: JGitProvider
     private var phoneListRead = true
 
+    /** What the guard heard of a second device's holds (15.0's SD8), and how many reviews it ran. */
+    private val heard = mutableListOf<SecondDeviceHold>()
+    private var reviews = 0
+
     private val guard = object : CommitGuard {
-        override fun review(changes: List<StagedText>): List<GuardFinding> = emptyList()
+        override fun review(changes: List<StagedText>): List<GuardFinding> {
+            reviews++
+            return emptyList()
+        }
         override fun mentionsProtectedTerm(message: String): Boolean = false
         override fun ready(): Boolean = phoneListRead
+        override fun heldOnSecondDevice(hold: SecondDeviceHeldException) {
+            heard += hold.reason
+        }
     }
 
     private val vaultDir: File
@@ -108,6 +119,7 @@ class JGitProviderSecondDeviceTest {
 
         assertTrue("got $held", held is SecondDeviceHeldException)
         assertEquals(listOf(HABITS), (held as SecondDeviceHeldException).paths)
+        assertEquals("the guard's notice says why", listOf(SecondDeviceHold.OUTSIDE_PLACES), heard)
         assertEquals(headBefore, vaultHead())
         provider.push()
         assertEquals("nothing sent", headBefore, remoteHead())
@@ -141,7 +153,27 @@ class JGitProviderSecondDeviceTest {
         assertTrue("got $held", held is SecondDeviceHeldException)
         assertEquals(emptyList<String>(), (held as SecondDeviceHeldException).paths)
         assertTrue(held.message.orEmpty().contains("confidentiality list"))
+        assertEquals("the guard's notice says why", listOf(SecondDeviceHold.WAITING_FOR_LIST), heard)
         assertEquals(headBefore, vaultHead())
+    }
+
+    @Test
+    fun `the guard page's check holds where a commit would, telling the guard why (15_0's SD8)`() = runBlocking {
+        becomeSecondDevice()
+        assertTrue(provider.setupRepository(seed(), "main").isSuccess)
+        phoneListRead = false
+        write(IDEA, "une idée\n")
+        val reviewsBefore = reviews
+
+        val checked = provider.reviewPendingChanges().exceptionOrNull()
+
+        assertTrue("got $checked", checked is SecondDeviceHeldException)
+        assertEquals(listOf(SecondDeviceHold.WAITING_FOR_LIST), heard)
+        assertEquals("no review says it would go through", reviewsBefore, reviews)
+
+        phoneListRead = true
+        assertEquals(emptyList<GuardFinding>(), provider.reviewPendingChanges().getOrThrow())
+        assertEquals(reviewsBefore + 1, reviews)
     }
 
     @Test

@@ -39,7 +39,8 @@ class ConfidentialityGuard @Inject constructor(
     private val _lastCheckMillis = MutableStateFlow<Long?>(null)
     val lastCheckMillis: StateFlow<Long?> = _lastCheckMillis.asStateFlow()
 
-    private var notifiedSignature: Int? = null
+    /** What the notice says now: the findings' signature, a [SecondDeviceHold], or null. */
+    private var notifiedSignature: Any? = null
     private var notificationCleared = false
 
     val settingsWereReset: Boolean get() = store.wasReset
@@ -65,6 +66,21 @@ class ConfidentialityGuard @Inject constructor(
     /** A second device judges nothing before it holds the phone's list (15.0's SD3). Keystore-backed: off the main thread. */
     override fun ready(): Boolean = !VaultWriteGate.secondDevice || store.hasPhoneList()
 
+    /**
+     * A second device's commit held before the review (15.0's SD8, the owner's answer of 2026-12-19):
+     * the guard's notice says why in its own words, once per reason. The next commit that passes, or
+     * the phone's list read, takes it away.
+     */
+    override fun heldOnSecondDevice(hold: SecondDeviceHeldException) {
+        synchronized(lock) {
+            notificationCleared = false
+            if (notifiedSignature != hold.reason) {
+                NotificationHelper.postSecondDeviceHold(context, hold.reason)
+                notifiedSignature = hold.reason
+            }
+        }
+    }
+
     /** When this device last read its phone's list (15.0's SD4); null before the first read. Keystore-backed. */
     fun phoneListAt(): Long? = store.phoneListAt()
 
@@ -77,6 +93,8 @@ class ConfidentialityGuard @Inject constructor(
             val merged = GuardListCode.merge(current(), list)
             store.savePhoneList(merged, atMillis)
             _settings.value = merged
+            // The wait it ends goes with its notice; the push the page asks next says what holds then.
+            if (notifiedSignature == SecondDeviceHold.WAITING_FOR_LIST) notifiedSignature = null
             merged
         }
         publish(ConfidentialityScanner.stillHeld(_held.value, next), checked = false)
@@ -97,6 +115,8 @@ class ConfidentialityGuard @Inject constructor(
         _held.value = findings
         if (checked) _lastCheckMillis.value = System.currentTimeMillis()
         synchronized(lock) {
+            // A settings change judges no commit: a second device's hold, said by the last one, stays said.
+            if (!checked && notifiedSignature is SecondDeviceHold) return
             if (findings.isEmpty()) {
                 if (!notificationCleared) NotificationHelper.cancelGuardHold(context)
                 notificationCleared = true

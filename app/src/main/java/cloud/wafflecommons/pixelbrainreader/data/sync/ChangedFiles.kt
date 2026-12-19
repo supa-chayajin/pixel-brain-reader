@@ -2,6 +2,8 @@ package cloud.wafflecommons.pixelbrainreader.data.sync
 
 import cloud.wafflecommons.pixelbrainreader.data.device.ReadOnlyDeviceException
 import cloud.wafflecommons.pixelbrainreader.data.guard.CommitHeldException
+import cloud.wafflecommons.pixelbrainreader.data.guard.SecondDeviceHeldException
+import cloud.wafflecommons.pixelbrainreader.data.guard.SecondDeviceHold
 import cloud.wafflecommons.pixelbrainreader.data.modes.Visibility
 import cloud.wafflecommons.pixelbrainreader.data.remote.PendingFile
 import cloud.wafflecommons.pixelbrainreader.data.remote.PushRejectedException
@@ -13,6 +15,12 @@ enum class PushNowOutcome {
 
     /** The confidentiality guard holds a change: it stays on the phone until reviewed. */
     HELD,
+
+    /** A second device's commit waits for its phone's confidentiality list (15.0's SD8). */
+    WAITING_FOR_LIST,
+
+    /** A second device's change touches a place only the phone writes (15.0's SD8). */
+    OUTSIDE_PLACES,
 
     /** GitHub's branch moved on: a sync (pull first) is needed before a push. */
     REJECTED,
@@ -68,6 +76,10 @@ object ChangedFiles {
     fun outcome(commitError: Throwable?, pushError: Throwable?): PushNowOutcome = when {
         commitError is ReadOnlyDeviceException || pushError is ReadOnlyDeviceException -> PushNowOutcome.READ_ONLY
         pushError is PushRejectedException -> PushNowOutcome.REJECTED
+        commitError is SecondDeviceHeldException -> when (commitError.reason) {
+            SecondDeviceHold.WAITING_FOR_LIST -> PushNowOutcome.WAITING_FOR_LIST
+            SecondDeviceHold.OUTSIDE_PLACES -> PushNowOutcome.OUTSIDE_PLACES
+        }
         commitError is CommitHeldException -> PushNowOutcome.HELD
         commitError != null || pushError != null -> PushNowOutcome.FAILED
         else -> PushNowOutcome.PUSHED

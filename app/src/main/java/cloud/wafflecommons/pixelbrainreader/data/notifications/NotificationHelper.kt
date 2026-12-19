@@ -16,6 +16,7 @@ import cloud.wafflecommons.pixelbrainreader.MainActivity
 import cloud.wafflecommons.pixelbrainreader.R
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchPromptKinds
 import cloud.wafflecommons.pixelbrainreader.data.capture.CheckInRouting
+import cloud.wafflecommons.pixelbrainreader.data.guard.SecondDeviceHold
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEmojiSet
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEnergy
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodFeelings
@@ -267,6 +268,31 @@ object NotificationHelper {
             .setCategory(NotificationCompat.CATEGORY_ERROR)
             .setOnlyAlertOnce(true)
             .setContentIntent(activityPending(context, 2, intent))
+        notify(context, NOTIF_GUARD, builder)
+    }
+
+    /**
+     * A second device's commit held before the guard's review (15.0's SD8, the owner's answer of
+     * 2026-12-19): the guard's notice, in its own words. Waiting for the phone's list opens the guard,
+     * where its code is photographed; a change in the phone's places opens Changed files.
+     */
+    fun postSecondDeviceHold(context: Context, reason: SecondDeviceHold) {
+        ensureChannels(context)
+        val waiting = reason == SecondDeviceHold.WAITING_FOR_LIST
+        val screen = if (waiting) WidgetNav.SCREEN_CONFIDENTIALITY else WidgetNav.SCREEN_CHANGED_FILES
+        val builder = baseBuilder(
+            context,
+            CHANNEL_SYNC,
+            title = "Sync held",
+            text = if (waiting) {
+                "Waiting for your phone's list: your changes stay on this device."
+            } else {
+                "A change touches your phone's files: your changes stay on this device."
+            }
+        )
+            .setCategory(NotificationCompat.CATEGORY_ERROR)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(activityPending(context, if (waiting) 2 else 5, WidgetNav.openIntent(context, screen)))
         notify(context, NOTIF_GUARD, builder)
     }
 

@@ -53,6 +53,8 @@ object WidgetNav {
     const val SCREEN_SECURITY_WATCH = "security_watch"
     /** The vault pings' notice (15.0's VP): Daily, then a sync ([syncsOnOpen]), no parameter. */
     const val SCREEN_VAULT_PING = "vault_ping"
+    /** A second device's commit held for a change in the phone's places (15.0's SD8): Changed files. */
+    const val SCREEN_CHANGED_FILES = "changed_files"
 
     /**
      * The component the vault pings' notice starts (15.0's VP): a non-exported alias of MainActivity,
@@ -107,6 +109,7 @@ object WidgetNav {
         SCREEN_MONTHLY_REPORT -> "review_note/monthly"
         SCREEN_SECURITY_WATCH -> "review_note/security"
         SCREEN_VAULT_PING -> "daily_note"
+        SCREEN_CHANGED_FILES -> "settings_changed_files"
         else -> null
     }
 
