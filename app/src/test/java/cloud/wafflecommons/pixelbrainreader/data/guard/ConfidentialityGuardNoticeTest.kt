@@ -13,6 +13,7 @@ import io.mockk.unmockkObject
 import io.mockk.verify
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -109,6 +110,27 @@ class ConfidentialityGuardNoticeTest {
         guard.importPhoneList(GuardListCode.PhoneList(terms = listOf("Quuxly")), atMillis = 1L)
 
         verify(exactly = 0) { NotificationHelper.cancelGuardHold(any()) }
+    }
+
+    @Test
+    fun `the guard page's first card follows the hold the notice says`() {
+        assertNull(guard.secondDeviceHold.value)
+
+        guard.heldOnSecondDevice(waiting)
+        assertEquals(SecondDeviceHold.WAITING_FOR_LIST, guard.secondDeviceHold.value)
+
+        guard.update { it.copy(detectSecrets = true) }
+        assertEquals("a settings change judges no commit", SecondDeviceHold.WAITING_FOR_LIST, guard.secondDeviceHold.value)
+
+        guard.importPhoneList(GuardListCode.PhoneList(terms = listOf("Quuxly")), atMillis = 1L)
+        assertNull("the list read ends the wait", guard.secondDeviceHold.value)
+
+        guard.heldOnSecondDevice(outside)
+        guard.importPhoneList(GuardListCode.PhoneList(terms = listOf("Quuxly")), atMillis = 2L)
+        assertEquals("a change in the phone's places outlives the list", SecondDeviceHold.OUTSIDE_PLACES, guard.secondDeviceHold.value)
+
+        guard.review(listOf(staged("une idée\n")))
+        assertNull("a commit that passes clears it", guard.secondDeviceHold.value)
     }
 
     @Test

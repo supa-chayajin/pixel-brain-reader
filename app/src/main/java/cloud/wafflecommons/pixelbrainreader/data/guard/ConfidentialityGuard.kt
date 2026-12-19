@@ -35,6 +35,13 @@ class ConfidentialityGuard @Inject constructor(
     private val _held = MutableStateFlow<List<GuardFinding>>(emptyList())
     val held: StateFlow<List<GuardFinding>> = _held.asStateFlow()
 
+    /**
+     * Why the last commit or check on a second device was held before the review (15.0's SD8); null
+     * once one passes it. The guard's page says it, as its notice does.
+     */
+    private val _secondDeviceHold = MutableStateFlow<SecondDeviceHold?>(null)
+    val secondDeviceHold: StateFlow<SecondDeviceHold?> = _secondDeviceHold.asStateFlow()
+
     /** When the guard last checked pending changes (a commit or a manual check); null since start. */
     private val _lastCheckMillis = MutableStateFlow<Long?>(null)
     val lastCheckMillis: StateFlow<Long?> = _lastCheckMillis.asStateFlow()
@@ -72,6 +79,7 @@ class ConfidentialityGuard @Inject constructor(
      * the phone's list read, takes it away.
      */
     override fun heldOnSecondDevice(hold: SecondDeviceHeldException) {
+        _secondDeviceHold.value = hold.reason
         synchronized(lock) {
             notificationCleared = false
             if (notifiedSignature != hold.reason) {
@@ -95,6 +103,7 @@ class ConfidentialityGuard @Inject constructor(
             _settings.value = merged
             // The wait it ends goes with its notice; the push the page asks next says what holds then.
             if (notifiedSignature == SecondDeviceHold.WAITING_FOR_LIST) notifiedSignature = null
+            _secondDeviceHold.compareAndSet(SecondDeviceHold.WAITING_FOR_LIST, null)
             merged
         }
         publish(ConfidentialityScanner.stillHeld(_held.value, next), checked = false)
@@ -113,7 +122,10 @@ class ConfidentialityGuard @Inject constructor(
 
     private fun publish(findings: List<GuardFinding>, checked: Boolean = true) {
         _held.value = findings
-        if (checked) _lastCheckMillis.value = System.currentTimeMillis()
+        if (checked) {
+            _lastCheckMillis.value = System.currentTimeMillis()
+            _secondDeviceHold.value = null // a review runs only for a commit the second device's test let through
+        }
         synchronized(lock) {
             // A settings change judges no commit: a second device's hold, said by the last one, stays said.
             if (!checked && notifiedSignature is SecondDeviceHold) return

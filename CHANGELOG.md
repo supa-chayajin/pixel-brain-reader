@@ -217,8 +217,8 @@ The int8 encoder waits, without a date.
   but only the guard's page said so, and Changed files blamed a protected name or a secret. The
   guard's notice now says "Waiting for your phone's list: your changes stay on this device" (a tap
   opens the confidentiality guard, where the phone's code is photographed) and leaves once the list
-  is read; Changed files says the same. A change in a place only the phone writes is said too, its
-  notice opening Changed files.
+  is read; Changed files and the guard's page say the same (its first card said "Nothing held"). A
+  change in a place only the phone writes is said too, its notice opening Changed files.
 
 ## [14.1.0] — 2026-12-17
 

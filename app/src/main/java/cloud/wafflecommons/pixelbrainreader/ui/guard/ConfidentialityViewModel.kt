@@ -60,6 +60,9 @@ class ConfidentialityViewModel @Inject constructor(
     val held: StateFlow<List<GuardFinding>> = guard.held
     val lastCheckMillis: StateFlow<Long?> = guard.lastCheckMillis
 
+    /** A second device's own hold (15.0's SD8): the page's first card says it. */
+    val secondDeviceHold: StateFlow<SecondDeviceHold?> = guard.secondDeviceHold
+
     private val _checking = MutableStateFlow(false)
     val checking: StateFlow<Boolean> = _checking.asStateFlow()
 

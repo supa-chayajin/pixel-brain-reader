@@ -72,6 +72,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.guard.FindingKind
 import cloud.wafflecommons.pixelbrainreader.data.guard.GuardFinding
+import cloud.wafflecommons.pixelbrainreader.data.guard.SecondDeviceHold
 import cloud.wafflecommons.pixelbrainreader.ui.components.CortexIconButton
 import cloud.wafflecommons.pixelbrainreader.ui.components.SectionCard
 import cloud.wafflecommons.pixelbrainreader.ui.components.TextPromptDialog
@@ -102,6 +103,7 @@ fun ConfidentialityScreen(
     val held by viewModel.held.collectAsStateWithLifecycle()
     val checking by viewModel.checking.collectAsStateWithLifecycle()
     val lastCheck by viewModel.lastCheckMillis.collectAsStateWithLifecycle()
+    val secondDeviceHold by viewModel.secondDeviceHold.collectAsStateWithLifecycle()
     val settingsWereReset by viewModel.settingsWereReset.collectAsStateWithLifecycle()
     val phoneListAt by viewModel.phoneListAt.collectAsStateWithLifecycle()
     val code by viewModel.code.collectAsStateWithLifecycle()
@@ -127,7 +129,7 @@ fun ConfidentialityScreen(
             )
         }
 
-        StatusCard(held = held, checking = checking, lastCheck = lastCheck, onCheck = viewModel::check)
+        StatusCard(held = held, secondDeviceHold = secondDeviceHold, checking = checking, lastCheck = lastCheck, onCheck = viewModel::check)
 
         held.groupBy { it.path }.forEach { (path, findings) ->
             HeldNote(
@@ -252,18 +254,37 @@ fun ConfidentialityScreen(
 }
 
 @Composable
-private fun StatusCard(held: List<GuardFinding>, checking: Boolean, lastCheck: Long?, onCheck: () -> Unit) {
+private fun StatusCard(
+    held: List<GuardFinding>,
+    secondDeviceHold: SecondDeviceHold?,
+    checking: Boolean,
+    lastCheck: Long?,
+    onCheck: () -> Unit
+) {
     val notes = held.map { it.path }.distinct().size
+    // A second device's own hold comes first (15.0's SD8): its last commit stopped before any review.
+    val clear = held.isEmpty() && secondDeviceHold == null
     SectionCard(
-        title = if (held.isEmpty()) "Nothing held" else "Sync held",
-        icon = if (held.isEmpty()) Icons.Rounded.VerifiedUser else Icons.Rounded.GppMaybe,
-        tint = if (held.isEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-        subtitle = if (held.isEmpty()) {
-            "Pending changes are checked before every commit. " + (lastCheck?.let { "Last check at ${it.clockTime()}." } ?: "")
-        } else {
-            val items = if (held.size == 1) "1 item" else "${held.size} items"
-            val where = if (notes == 1) "1 note" else "$notes notes"
-            "$items in $where. Nothing reaches your git remote until each one is edited, moved to the private vault, or allowed."
+        title = when {
+            secondDeviceHold == SecondDeviceHold.WAITING_FOR_LIST -> "Waiting for your phone's list"
+            secondDeviceHold == SecondDeviceHold.OUTSIDE_PLACES -> "A change touches your phone's files"
+            held.isEmpty() -> "Nothing held"
+            else -> "Sync held"
+        },
+        icon = if (clear) Icons.Rounded.VerifiedUser else Icons.Rounded.GppMaybe,
+        tint = if (clear) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+        subtitle = when {
+            secondDeviceHold == SecondDeviceHold.WAITING_FOR_LIST ->
+                "Your changes stay on this device until it reads your phone's list: photograph its code below."
+            secondDeviceHold == SecondDeviceHold.OUTSIDE_PLACES ->
+                "Only your phone writes that place: your changes stay on this device. Changed files lists them."
+            held.isEmpty() ->
+                "Pending changes are checked before every commit. " + (lastCheck?.let { "Last check at ${it.clockTime()}." } ?: "")
+            else -> {
+                val items = if (held.size == 1) "1 item" else "${held.size} items"
+                val where = if (notes == 1) "1 note" else "$notes notes"
+                "$items in $where. Nothing reaches your git remote until each one is edited, moved to the private vault, or allowed."
+            }
         },
         trailing = {
             if (checking) {
