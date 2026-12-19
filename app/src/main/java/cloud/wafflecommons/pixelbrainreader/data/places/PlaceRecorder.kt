@@ -25,7 +25,8 @@ import kotlin.coroutines.CoroutineContext
 
 /** What one call of [PlaceRecorder.recordIfDue] came to (logged by kind only: never a name or a spot). */
 sealed interface PlaceOutcome {
-    data class Skipped(val why: PlaceRules.Decision) : PlaceOutcome
+    /** A rule said no; [afterLook]: only once the phone had looked (and the Geocoder had been asked). */
+    data class Skipped(val why: PlaceRules.Decision, val afterLook: Boolean = false) : PlaceOutcome
     data object Busy : PlaceOutcome
     data object NoFix : PlaceOutcome
     data object AtHome : PlaceOutcome
@@ -81,9 +82,10 @@ class PlaceRecorder @Inject constructor(
         if (!lock.tryLock()) return PlaceOutcome.Busy.also { Log.d(TAG, "Place look: busy") }
         return try {
             val outcome = look(date)
-            // A rule's "no" comes back every half minute while the owner types: only a real look is logged as such.
+            // A rule's "no" before a look comes back every half minute while the owner types: logged at debug
+            // level, which release builds drop; every look the phone made, even one stopped after it, at info.
             val line = "Place look: ${outcome.kind()}"
-            if (outcome is PlaceOutcome.Skipped) Log.d(TAG, line) else Log.i(TAG, line)
+            if (outcome is PlaceOutcome.Skipped && !outcome.afterLook) Log.d(TAG, line) else Log.i(TAG, line)
             outcome
         } catch (e: CancellationException) {
             throw e
@@ -120,7 +122,7 @@ class PlaceRecorder @Inject constructor(
         val name = PlaceName.of(parts, locator.hasPrecisePermission()) ?: return PlaceOutcome.NoName
         // The day, the mode or the switch may have moved while the phone looked.
         val after = PlaceRules.decide(conditions(date).copy(lastLookMillis = 0L))
-        if (after != PlaceRules.Decision.LOOK) return PlaceOutcome.Skipped(after)
+        if (after != PlaceRules.Decision.LOOK) return PlaceOutcome.Skipped(after, afterLook = true)
         return dayLock.withLock {
             when {
                 DayPlaces.removedKey(date, name) in preferences.placesRemoved.first() -> PlaceOutcome.RemovedToday(name)
@@ -160,7 +162,7 @@ class PlaceRecorder @Inject constructor(
     }
 
     private fun PlaceOutcome.kind(): String = when (this) {
-        is PlaceOutcome.Skipped -> "skipped (${why.name.lowercase()})"
+        is PlaceOutcome.Skipped -> (if (afterLook) "stopped after the look" else "skipped") + " (${why.name.lowercase()})"
         PlaceOutcome.Busy -> "busy"
         PlaceOutcome.NoFix -> "no fix"
         PlaceOutcome.AtHome -> "may be home"

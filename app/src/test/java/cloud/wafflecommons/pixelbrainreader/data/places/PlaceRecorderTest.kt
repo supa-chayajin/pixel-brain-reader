@@ -203,7 +203,8 @@ class PlaceRecorderTest {
     fun `a mode switched to Work while the phone looked records nothing`() = runTest {
         locator.onFix = { mode = ContextMode.WORK }
 
-        assertEquals(PlaceOutcome.Skipped(PlaceRules.Decision.WORK), recorder(this).recordIfDue(today))
+        // Stopped once the phone had looked: logged as a look, at info level.
+        assertEquals(PlaceOutcome.Skipped(PlaceRules.Decision.WORK, afterLook = true), recorder(this).recordIfDue(today))
         coVerify(exactly = 0) { dashboard.addPlace(any(), any()) }
     }
 
