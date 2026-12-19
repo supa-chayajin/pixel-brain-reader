@@ -3,6 +3,8 @@ package cloud.wafflecommons.pixelbrainreader.data.places
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.local.security.SecretManager
 import cloud.wafflecommons.pixelbrainreader.data.modes.ContextMode
+import cloud.wafflecommons.pixelbrainreader.data.modes.CustodyChild
+import cloud.wafflecommons.pixelbrainreader.data.modes.CustodySchedule
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesConfig
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.DailyDashboardRepository
@@ -12,6 +14,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -141,6 +144,57 @@ class PlaceRecorderTest {
 
         assertEquals(0, locator.fixes)
         assertEquals(0L, lastLook.value)
+    }
+
+    @Test
+    fun `a day with the child records nothing`() = runTest {
+        // Home the nights of 14 to 20 December: the child woke up at home today.
+        val custody = CustodySchedule(
+            enabled = true,
+            children = listOf(CustodyChild(id = "a1b2c3d4", start = "2026-12-14", nights = "11111110000000"))
+        )
+        coEvery { modes.currentConfig() } returns ModesConfig(custody = custody)
+
+        assertEquals(PlaceOutcome.Skipped(PlaceRules.Decision.CHILD_DAY), recorder(this).recordIfDue(today))
+        assertEquals(0, locator.fixes)
+        assertEquals(0L, lastLook.value)
+    }
+
+    @Test
+    fun `the switch off reads neither the mode nor the home spot, and Daily's next keystrokes wait`() = runTest {
+        switchedOn.value = false
+        val recorder = recorder(this)
+
+        recorder.onDailyWrite(today)
+        testScheduler.advanceUntilIdle()
+        recorder.onDailyWrite(today)
+        testScheduler.advanceUntilIdle()
+
+        verify(exactly = 1) { preferences.places }
+        coVerify(exactly = 0) { modes.modeAtPostTime() }
+        verify(exactly = 0) { secrets.homeSpot() }
+
+        clock += PlaceRecorder.QUIET_MS
+        recorder.onDailyWrite(today)
+        testScheduler.advanceUntilIdle()
+        verify(exactly = 2) { preferences.places }
+    }
+
+    @Test
+    fun `a look that fails waits too, so Daily's next keystrokes start nothing`() = runTest {
+        every { secrets.homeSpot() } throws SecurityException("keystore")
+        val recorder = recorder(this)
+
+        assertEquals(PlaceOutcome.NoFix, recorder.recordIfDue(today))
+        recorder.onDailyWrite(today)
+        testScheduler.advanceUntilIdle()
+        verify(exactly = 1) { secrets.homeSpot() }
+
+        clock += PlaceRecorder.QUIET_MS
+        recorder.onDailyWrite(today)
+        testScheduler.advanceUntilIdle()
+        verify(exactly = 2) { secrets.homeSpot() }
+        assertEquals(0, locator.fixes)
     }
 
     @Test

@@ -74,14 +74,18 @@ class PlaceRecorder @Inject constructor(
     }
 
     suspend fun recordIfDue(date: LocalDate): PlaceOutcome {
-        if (!lock.tryLock()) return PlaceOutcome.Busy
+        if (!lock.tryLock()) return PlaceOutcome.Busy.also { Log.d(TAG, "Place look: busy") }
         return try {
             val outcome = look(date)
-            Log.i(TAG, "Place look: ${outcome.kind()}")
+            // A rule's "no" comes back every half minute while the owner types: only a real look is logged as such.
+            val line = "Place look: ${outcome.kind()}"
+            if (outcome is PlaceOutcome.Skipped) Log.d(TAG, line) else Log.i(TAG, line)
             outcome
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            // A failure waits too, so Daily's next keystrokes don't start another look at once.
+            quietUntil = maxOf(quietUntil, elapsed() + QUIET_MS)
             Log.w(TAG, "Place look failed: ${e.javaClass.simpleName}")
             PlaceOutcome.NoFix
         } finally {
@@ -90,14 +94,21 @@ class PlaceRecorder @Inject constructor(
     }
 
     private suspend fun look(date: LocalDate): PlaceOutcome {
+        // The switch off or another device: said before the mode (read from disk) or the home spot (encrypted) is read.
+        if (!preferences.places.first()) {
+            quietUntil = elapsed() + QUIET_MS
+            return PlaceOutcome.Skipped(PlaceRules.Decision.OFF)
+        }
+        if (VaultWriteGate.readOnly) return PlaceOutcome.Skipped(PlaceRules.Decision.NOT_THE_PHONE)
         val decision = PlaceRules.decide(conditions(date))
         if (decision != PlaceRules.Decision.LOOK) {
             quietUntil = elapsed() + if (decision == PlaceRules.Decision.TOO_SOON) WAIT_SOON_MS else QUIET_MS
             return PlaceOutcome.Skipped(decision)
         }
-        // The look counts from now: one that finds nothing waits its 15 minutes too.
-        preferences.setPlacesLastLook(now())
+        // The look counts from now: one that finds nothing waits its 15 minutes too, and no keystroke starts
+        // another while the time is written.
         quietUntil = elapsed() + PlaceRules.LOOK_GAP_MS
+        preferences.setPlacesLastLook(now())
         val home = withContext(io) { secretManager.homeSpot() } ?: return PlaceOutcome.Skipped(PlaceRules.Decision.NO_HOME)
         val fix = locator.currentFix() ?: return PlaceOutcome.NoFix
         if (HomeZone.mayBeHome(home, fix)) return PlaceOutcome.AtHome
