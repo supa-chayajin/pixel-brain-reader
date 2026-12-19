@@ -2,10 +2,13 @@ package cloud.wafflecommons.pixelbrainreader.data.device
 
 import android.content.Context
 import cloud.wafflecommons.pixelbrainreader.data.local.AppDatabase
+import cloud.wafflecommons.pixelbrainreader.data.remote.GitFileAges
 import cloud.wafflecommons.pixelbrainreader.data.remote.JGitProvider
 import cloud.wafflecommons.pixelbrainreader.data.remote.LocalChanges
 import cloud.wafflecommons.pixelbrainreader.data.repository.DailyDashboardRepository
 import cloud.wafflecommons.pixelbrainreader.data.sync.GitSyncCoordinator
+import cloud.wafflecommons.pixelbrainreader.data.sync.SyncDigestRepository
+import cloud.wafflecommons.pixelbrainreader.data.sync.VaultPingCheck
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.IOException
@@ -29,7 +32,10 @@ class LocalCopyReset @Inject constructor(
     private val database: AppDatabase,
     private val deviceRole: DeviceRole,
     private val dailyDashboardRepository: DailyDashboardRepository,
-    private val gitSyncCoordinator: GitSyncCoordinator
+    private val gitSyncCoordinator: GitSyncCoordinator,
+    private val gitFileAges: dagger.Lazy<GitFileAges>,
+    private val syncDigest: dagger.Lazy<SyncDigestRepository>,
+    private val vaultPings: dagger.Lazy<VaultPingCheck>
 ) {
 
     /** True when a clone exists and this login changes the role or the repository. */
@@ -71,6 +77,10 @@ class LocalCopyReset @Inject constructor(
         database.clearAllTables()
         if (chat.isNotEmpty()) database.chatDao().insertMessages(chat)
         DERIVED_CACHES.forEach { File(context.filesDir, it).delete() }
+        // What the app keeps of the old copy in memory goes too: a login runs in the process that read it.
+        gitFileAges.get().forget()
+        syncDigest.get().forget()
+        vaultPings.get().afterCopyReset()
     }
 
     companion object {

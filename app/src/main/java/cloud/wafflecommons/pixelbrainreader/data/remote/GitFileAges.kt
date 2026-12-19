@@ -127,6 +127,15 @@ class GitFileAges @Inject constructor(
 
     private fun lastKnown(): FileHistory = headHistory?.history ?: memory?.toHistory() ?: FileHistory()
 
+    /**
+     * A fresh clone ([cloud.wafflecommons.pixelbrainreader.data.device.LocalCopyReset]): the old copy's
+     * history leaves memory with its cache file, so a failed walk of the new one never answers with it.
+     */
+    fun forget() {
+        headHistory = null
+        memory = null
+    }
+
     private fun compute(): FileHistory {
         if (!File(vaultDir, ".git").isDirectory) return FileHistory()
         Git.open(vaultDir).use { git ->

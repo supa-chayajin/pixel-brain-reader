@@ -204,6 +204,11 @@ The int8 encoder waits, without a date.
   for a sync on Daily; coming back to it, through the tabs or Back, it showed the files it listed
   before that sync until it was opened again. It now reads the list again each time it comes back on
   screen.
+- **A login to another vault starts clean** (found in 15.0's SD8 check): after a login that changes the
+  vault or the device's role, Daily's "From your last sync" described the old vault until a pull
+  brought changes, and the vault pings kept what they had announced from it. Both start over now, as
+  do the file dates kept in memory, and a second device's pages read the mission log's folder from the
+  new copy.
 
 ## [14.1.0] — 2026-12-17
 

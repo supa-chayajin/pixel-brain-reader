@@ -397,4 +397,20 @@ class VaultPingCheckTest {
         assertTrue(saved.announced.isEmpty())
         assertEquals("", saved.signature)
     }
+
+    @Test
+    fun `a fresh clone of another vault keeps nothing the old copy's looks announced, read or measured`() = runTest {
+        saved = PingState(
+            announced = setOf("todo|20_Projects/A|line"),
+            signature = "head|tracked",
+            lastLookAt = 1_000L,
+            lastLookFailed = true,
+            delays = listOf(12L, 30L)
+        )
+
+        check.afterCopyReset()
+
+        verify { notifier.cancel() }
+        assertEquals(PingState(), saved)
+    }
 }

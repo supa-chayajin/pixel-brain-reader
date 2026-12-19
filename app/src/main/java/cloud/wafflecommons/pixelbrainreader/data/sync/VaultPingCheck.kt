@@ -121,6 +121,15 @@ class VaultPingCheck @Inject constructor(
      */
     suspend fun switchedOff() = lock.withLock { forget() }
 
+    /**
+     * A fresh clone ([cloud.wafflecommons.pixelbrainreader.data.device.LocalCopyReset]): nothing the old
+     * copy's looks announced, read or measured is kept, so the new vault's first look starts over.
+     */
+    suspend fun afterCopyReset() = lock.withLock {
+        notifier.cancel()
+        store.update { PingState() }
+    }
+
     /** Under [lock]: no notice, nothing announced, nothing read. */
     private suspend fun forget() {
         notifier.cancel()

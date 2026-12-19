@@ -31,7 +31,8 @@ class LoginViewModel @Inject constructor(
     private val deviceRole: DeviceRole,
     private val localCopyReset: LocalCopyReset,
     private val dailyDashboardRepository: DailyDashboardRepository,
-    private val indexingScheduler: cloud.wafflecommons.pixelbrainreader.data.workers.IndexingScheduler
+    private val indexingScheduler: cloud.wafflecommons.pixelbrainreader.data.workers.IndexingScheduler,
+    private val secondDevicePolicy: cloud.wafflecommons.pixelbrainreader.data.device.SecondDevicePolicy
 ) : ViewModel() {
 
     private val _token = MutableStateFlow("")
@@ -244,6 +245,9 @@ class LoginViewModel @Inject constructor(
                     dailyDashboardRepository.reloadTodayFromDiskReadOnly()
                     syncOrchestrator.checkReadOnlyDrift()
                 }
+                // What a second device's screens offer reads the mission log's folder from this clone, as a
+                // start does (15.0's SD6): a login in the same process never ran that start.
+                if (kind == DeviceKind.SECOND) withContext(Dispatchers.IO) { secondDevicePolicy.refresh() }
                 // The new vault becomes searchable now, not at the next app start (a no-op on a read-only device).
                 indexingScheduler.start()
                 _loginSuccess.value = true

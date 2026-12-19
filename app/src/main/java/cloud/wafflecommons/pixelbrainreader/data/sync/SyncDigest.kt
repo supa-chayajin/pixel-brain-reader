@@ -199,6 +199,17 @@ class SyncDigestRepository @Inject constructor(
         _digest.value?.let { save(it.copy(dismissed = true)) }
     }
 
+    /**
+     * A fresh clone ([cloud.wafflecommons.pixelbrainreader.data.device.LocalCopyReset]): the old copy's
+     * digest goes from memory with its file. A login runs in the process that read it, and "From your
+     * last sync" otherwise described the old vault until a pull changed something (15.0's SD8 check).
+     */
+    suspend fun forget() = withContext(Dispatchers.IO) {
+        _digest.value = null
+        loaded = true
+        File(context.filesDir, FILE).delete()
+    }
+
     private suspend fun save(digest: SyncDigest) = withContext(Dispatchers.IO) {
         _digest.value = digest
         loaded = true
