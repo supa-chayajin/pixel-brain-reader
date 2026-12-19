@@ -107,9 +107,11 @@ The int8 encoder waits, without a date.
   the place, sends the location to Google; the privacy ledger can't see it, and says so. Daily's
   header shows today's places (touch and hold one to remove it: that day's next looks leave it out),
   a daily note in the reader shows its own, and Wrapped has a Places card (each city once a day, the
-  most days first); screen-share safe hides them all. Chat answers a question naming a place the
-  notes list ("what was I thinking in Tokyo?", "qu'est-ce que j'ai fait à Lyon ?") from the days
-  spent there, the latest first, each day a source. Days like this leaves places out.
+  most days first); screen-share safe hides them all. Chat answers a question about your own time in
+  a place the notes list ("what was I thinking in Tokyo?", "qu'est-ce que j'ai fait à Lyon ?") from
+  the days spent there, the latest first, each day a source; any other question naming a place
+  ("who's my dentist in Tokyo?"), or a place whose days can't be read, searches your notes as before.
+  Days like this leaves places out.
 - **Precise location on the Permissions page** (15.0's EC): its own row, asked with the approximate
   location as Android requires.
 

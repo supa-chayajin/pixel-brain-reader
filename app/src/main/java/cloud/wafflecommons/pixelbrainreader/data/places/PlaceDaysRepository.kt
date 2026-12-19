@@ -51,7 +51,8 @@ class PlaceDaysRepository @Inject constructor(
 
     /**
      * The place [question] names among the days' places, under the current mode, or null: never under
-     * screen-share safe, which hides the places, nor on a device whose AI is off.
+     * screen-share safe, which hides the places, nor on a device whose AI is off, nor for a question that
+     * isn't about my own time there (R46, [PlaceQuestion.aboutOwnTime]).
      */
     suspend fun match(question: String, today: LocalDate): PlaceQuestion.Match? =
         match(question, today, modesRepository.visibility.value)
@@ -59,6 +60,8 @@ class PlaceDaysRepository @Inject constructor(
     /** [match] under [visibility]. */
     suspend fun match(question: String, today: LocalDate, visibility: Visibility): PlaceQuestion.Match? {
         if (VaultWriteGate.readOnly || visibility.screenShareSafe) return null
+        // Only a question about my own time somewhere reads the days (R46): any other never reads the notes' text.
+        if (!PlaceQuestion.aboutOwnTime(question)) return null
         return PlaceQuestion.match(question, placesByDay(null, today, today, visibility))
     }
 

@@ -358,8 +358,9 @@ class ChatViewModel @Inject constructor(
             // read-only device: the AI is off there.
             val daysLike = grounded && scope == null && !continuation && !VaultWriteGate.readOnly &&
                 DaysLikeQuestion.matches(asked)
-            // A place the daily notes list (15.0's EC, R44): "what was I thinking in Tokyo?" reads the days spent
-            // there. Never under screen-share safe, which hides the places, nor on a read-only device.
+            // A place the daily notes list, asked about my own time there (15.0's EC, R44, R46): "what was I
+            // thinking in Tokyo?" reads the days spent there; "who's my dentist in Tokyo?" asks the notes. Never
+            // under screen-share safe, which hides the places, nor on a read-only device.
             val place = if (grounded && scope == null && !continuation && !daysLike && !VaultWriteGate.readOnly) {
                 try {
                     placeDaysRepository.match(asked, java.time.LocalDate.now())
@@ -429,9 +430,17 @@ class ChatViewModel @Inject constructor(
                         Log.w("RAG_DEBUG", "Place days: ${e.javaClass.simpleName}")
                         null
                     }
-                    ragContext = found?.context
-                    sources = found?.sources.orEmpty()
-                    if (found != null) nanoQuery = PlaceQuestion.ask(asked, found.place)
+                    if (found != null) {
+                        ragContext = found.context
+                        sources = found.sources
+                        nanoQuery = PlaceQuestion.ask(asked, found.place)
+                    } else {
+                        // No day there could be read (R46): the notes, as for any other question.
+                        loadingStage = "🔎 Searching your Second Brain…"
+                        val (context, used) = retrieved(noteRetrieval.search(asked, limit = RAG_TOP_K))
+                        ragContext = context
+                        sources = used
+                    }
                 }
                 travel != null -> {
                     loadingStage = "🕰️ Looking back to " +

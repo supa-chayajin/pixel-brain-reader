@@ -9,11 +9,12 @@ import java.util.Locale
 /**
  * Chat's place questions (15.0's EC, the owner's R44): "what was I thinking in Tokyo?", "qu'est-ce
  * que j'ai fait à Lyon ?" read the days the daily notes spent in that place. A question is one when
- * it names a place the notes list, a city or a neighbourhood ("Marseille · Le Panier" gives both), right
- * after a word that puts someone there ("in", "at", "à", "en", "au", "dans"…), an article allowed
- * between ("au Mans", "in the Marais"), case, accents and hyphens aside. The boundaries are explicit,
- * so the JVM's tests and Android's ICU engine agree (never `\b` nor `(?U)`). The context and the
- * prompt are French (settled decision #5). Pure.
+ * it asks about my own time there (the owner's R46, [aboutOwnTime]) and names a place the notes list,
+ * a city or a neighbourhood ("Marseille · Le Panier" gives both), right after a word that puts
+ * someone there ("in", "at", "à", "en", "au", "dans"…), an article allowed between ("au Mans", "in
+ * the Marais"), case, accents and hyphens aside; "who's my dentist in Tokyo?" asks the notes, as
+ * before. The boundaries are explicit, so the JVM's tests and Android's ICU engine agree (never `\b`
+ * nor `(?U)`). The context and the prompt are French (settled decision #5). Pure.
  */
 object PlaceQuestion {
 
@@ -45,15 +46,65 @@ object PlaceQuestion {
     private const val ARTICLE = "(?:(?:the|le|la|les) |l')"
     private val ARTICLES = listOf("the ", "le ", "la ", "les ", "l'")
 
+    /** Past forms that say I or we did, felt or thought something there; "read" is left out, being a present too. */
+    private const val EN_PAST =
+        "(?:was|were|did|felt|thought|wrote|spent|went|saw|met|ate|drank|visited|stayed|worked|walked|lived|slept|" +
+            "bought|liked|loved|enjoyed|played|tried|had|noted|learned|learnt)"
+    private const val EN_PERFECT =
+        "(?:been|done|felt|seen|met|visited|written|thought|spent|eaten|drunk|had|lived|stayed|worked|noted|learned|learnt)"
+    private const val EN_TIMES =
+        "(?:days?|time|trips?|stays?|visits?|weekends?|weeks?|holidays?|vacations?|evenings?|mornings?|afternoons?|" +
+            "nights?|journeys?|life)"
+    private const val FR_DONE =
+        "(?:fait|pense|ressenti|vecu|vu|ecrit|passe|mange|bu|visite|rencontre|travaille|note|aime|adore|marche|lu|" +
+            "achete|eu|ete|dormi|dine|dejeune|joue|decouvert|appris|fete|retrouve)"
+    private const val FR_GONE = "(?:alle|passe|reste|venu|parti|arrive|sorti|rentre)e?s?"
+    private const val FR_TIMES =
+        "(?:journees?|jours?|sejours?|passages?|visites?|voyages?|week ?ends?|semaines?|vacances|soirees?|matinees?|" +
+            "nuits?|vie|temps)"
+
+    /**
+     * A question about my own time somewhere (the owner's R46), read on the folded question: a past "I"
+     * ("what did I do", "when I was", "j'ai pensé", "qu'ai-je fait", "j'étais", "je suis allé", "je me
+     * sentais"), "my days", "mes journées", "mon séjour"…, and the same with "we" ("on a fait", "nos
+     * vacances"), since those days were the owner's too.
+     */
+    private val OWN_TIME = Regex(
+        B + "(?:" + listOf(
+            "(?:did|was|were|had) (?:i|we)",
+            "have (?:i|we) $EN_PERFECT",
+            "(?:i|we) $EN_PAST",
+            "(?:i|we)(?:'ve| have) $EN_PERFECT",
+            "(?:my|our) $EN_TIMES",
+            "j'(?:ai|avais) $FR_DONE",
+            "(?:on|nous) (?:a|avait|avons|avions) $FR_DONE",
+            "(?:ai|avais|avons|avions) (?:je|nous) $FR_DONE",
+            "a t on $FR_DONE",
+            "j'etais|etais je|on etait|nous etions|etions nous",
+            "(?:je suis|suis je|on est|nous sommes|sommes nous) $FR_GONE",
+            "je me (?:sentais|suis sentie?s?)",
+            "je (?:faisais|pensais|ressentais|vivais|travaillais|mangeais|dormais|habitais|logeais|sortais|passais)",
+            "(?:mes|ma|mon|nos|notre) $FR_TIMES"
+        ).joinToString("|") + ")" + E
+    )
+
     private val MARKS = Regex("\\p{Mn}+")
     private val SPACES = Regex("\\s+")
 
     /**
+     * Whether [question] asks about my own time somewhere (R46): only such a question reads the days
+     * spent in a place; any other naming a place asks the notes, as before.
+     */
+    fun aboutOwnTime(question: String): Boolean = OWN_TIME.containsMatchIn(fold(question))
+
+    /**
      * The place [question] names among [known] (each day's places, as the daily notes list them), or
-     * null. Several names found: the longest, then the one with the most days.
+     * null, as for any question not [aboutOwnTime]. Several names found: the longest, then the one with
+     * the most days.
      */
     fun match(question: String, known: Map<LocalDate, List<String>>): Match? {
         val text = fold(question)
+        if (!OWN_TIME.containsMatchIn(text)) return null
         val daysOf = HashMap<String, MutableSet<LocalDate>>()
         val shownAs = HashMap<String, String>()
         known.toSortedMap(reverseOrder()).forEach { (day, places) ->

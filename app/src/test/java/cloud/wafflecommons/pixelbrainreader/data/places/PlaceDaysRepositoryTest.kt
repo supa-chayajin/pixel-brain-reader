@@ -101,6 +101,13 @@ class PlaceDaysRepositoryTest {
     }
 
     @Test
+    fun `a question that isn't about my own time there never reads the notes' text (R46)`() = runTest {
+        assertNull(repository.match("Who's my dentist in Tokyo?", today))
+        assertNull(repository.match("Quel est mon dentiste à Paris ?", today))
+        coVerify(exactly = 0) { contents.contentsContaining(any()) }
+    }
+
+    @Test
     fun `the context reads the latest days, today from its board, and keeps their notes as the sources`() = runTest {
         val match = repository.match("Mes journées à Paris ?", today)!!
         val march = LocalDate.of(2026, 3, 1)
@@ -114,7 +121,7 @@ class PlaceDaysRepositoryTest {
         assertTrue(found.context, found.context.startsWith("[Journée du samedi 19 décembre 2026 — Paris, Paris · Le Marais]"))
 
         // A past day through its facts (an archived note is a source as it is).
-        val tokyo = repository.match("in Shibuya", today)!!
+        val tokyo = repository.match("what did I do in Shibuya?", today)!!
         coEvery { facts.factsFor(listOf(march)) } returns mapOf(march to DayFacts(march, path = "90_Archives/91_Journal/2026/03/2026-03-01.md"))
         assertEquals(listOf("90_Archives/91_Journal/2026/03/2026-03-01.md"), repository.chatContext(tokyo, today)?.sources)
     }

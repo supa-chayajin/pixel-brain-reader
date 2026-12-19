@@ -219,6 +219,32 @@ class ChatViewModelTest {
     }
 
     @Test
+    fun `a place whose days can't be read asks the notes, as any other question (R46)`() = runTest {
+        val day = java.time.LocalDate.of(2026, 11, 12)
+        val match = PlaceQuestion.Match("Tokyo", listOf(day), mapOf(day to listOf("Tokyo")))
+        coEvery { placeDaysRepository.match("What did I do in Tokyo?", any()) } returns match
+        coEvery { placeDaysRepository.chatContext(match, any()) } returns null
+        coEvery { noteRetrieval.search("What did I do in Tokyo?", any()) } returns listOf(
+            SearchHit("Travel/Tokyo.md", "Le temple de Shibuya.", isPrivate = false)
+        )
+        every {
+            localAiManager.generateAugmentedResponseStream(
+                any(),
+                match { it?.contains("Le temple de Shibuya.") == true },
+                any(),
+                "What did I do in Tokyo?"
+            )
+        } returns flowOf("Le temple.")
+
+        viewModel.sendMessage("What did I do in Tokyo?")
+        advanceUntilIdle()
+
+        val answer = fakeRepo.snapshot("RAG")[1]
+        assertEquals("Le temple.", answer.content)
+        assertEquals(listOf("Travel/Tokyo.md"), answer.sources)
+    }
+
+    @Test
     fun `days like today come before a place question`() = runTest {
         coEvery { daysLikeRepository.chatContext(any()) } returns null
         every { localAiManager.generateAugmentedResponseStream(any(), null, any(), any()) } returns flowOf("Rien.")
