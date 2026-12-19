@@ -95,7 +95,7 @@ The int8 encoder waits, without a date.
   the phone, kept until the index changes, and drawn again from where its notes were, so it stays
   recognisable and a zoom stays where it was left; a group with few links to the rest stays near the
   others instead of drifting off to the edge. A device that doesn't index has none.
-- **The day's places** (15.0's EC; the owner's answers of 19 December, R38–R45): with Settings › Your
+- **The day's places** (15.0's EC; the owner's answers of 19 December, R38–R46): with Settings › Your
   day › Places turned on (off until you turn it on, asking for the precise location), writing on
   today's Daily page (the Add box, the + dialogs, Ideas and Notes) lets the phone look where it is,
   at most every 15 minutes, and add the city and neighbourhood to the day's note, each place once and
@@ -111,7 +111,8 @@ The int8 encoder waits, without a date.
   a place the notes list ("what was I thinking in Tokyo?", "qu'est-ce que j'ai fait à Lyon ?") from
   the days spent there, the latest first, each day a source; any other question naming a place
   ("who's my dentist in Tokyo?"), or a place whose days can't be read, searches your notes as before.
-  Days like this leaves places out.
+  Days like this leaves places out, and the weather card still asks only for an approximate location
+  once the precise one is allowed.
 - **Precise location on the Permissions page** (15.0's EC): its own row, asked with the approximate
   location as Android requires.
 
