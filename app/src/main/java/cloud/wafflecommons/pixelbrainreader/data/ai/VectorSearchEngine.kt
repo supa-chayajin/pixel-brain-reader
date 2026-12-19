@@ -6,6 +6,7 @@ import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 import ai.djl.huggingface.tokenizers.HuggingFaceTokenizer
 import android.content.Context
+import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
 import androidx.core.content.edit
@@ -459,12 +460,16 @@ class VectorSearchEngine @Inject constructor(
             ?.let { return@withLock it.chunks }
 
         chunkIndex = null
+        val started = SystemClock.elapsedRealtime()
+        var reading = 0L
         val chunks = ArrayList<IndexedChunk>(signature.count)
         val paths = HashMap<String, String>()
         var unreadable = 0
         var after = 0L
         while (true) {
+            val asked = SystemClock.elapsedRealtime()
             val page = embeddingDao.vectorPage(after, VECTOR_PAGE)
+            reading += SystemClock.elapsedRealtime() - asked
             for (row in page) {
                 val vector = VectorText.parse(row.vector)
                 if (vector == null) {
@@ -477,6 +482,8 @@ class VectorSearchEngine @Inject constructor(
             after = page.last().rowId
         }
         if (unreadable > 0) Log.w("RAG_DEBUG", "loadChunkIndex: $unreadable stored vector(s) unreadable, left out")
+        // Counts and times only: the first search after a start, and the brain map, wait for this.
+        Log.i("RAG_DEBUG", "Chunk index: ${chunks.size} passages read in ${SystemClock.elapsedRealtime() - started} ms ($reading ms in the database)")
         chunkIndex = ChunkIndex(signature, chunks, paths.keys)
         chunks
     } }
@@ -642,8 +649,12 @@ class VectorSearchEngine @Inject constructor(
         /** MiniLM-L12 hidden size; output of the L2-normalized mean-pool. */
         private const val EMBED_DIM = 384
 
-        /** Stored vectors read per query when the index is (re)built. */
-        private const val VECTOR_PAGE = 2_000
+        /**
+         * Stored vectors read per query when the index is (re)built: a page fits in one cursor window
+         * (2 MB, about 4.8 KB a passage), so no row is read twice. A page past the window is filled
+         * again for its next rows, the query stepped once more from the page's start (15.0).
+         */
+        private const val VECTOR_PAGE = 300
 
         /**
          * Measured with TFLite's benchmark_model on a Snapdragon 865 (4 big + 4 little cores, like
