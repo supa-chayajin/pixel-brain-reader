@@ -77,21 +77,38 @@ fun PlacesSettingsScreen(onBack: () -> Unit, viewModel: PlacesSettingsViewModel 
         viewModel.messageShown()
     }
 
-    // Refused twice, the system stops asking: the button then opens the app's own page. The precise location
-    // asked over the approximate one is refused on its own, and the system stops asking for it the same way.
+    // Refused twice, the system stops asking: the button then opens the app's own page (PlaceAsking). The
+    // precise location asked over the approximate one is refused on its own, and stops being asked the same way.
     var systemStopsAsking by rememberSaveable { mutableStateOf(false) }
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+    // Each permission's rationale as the last request found it, and whether the answer before changed nothing.
+    var fineRationaleBefore by rememberSaveable { mutableStateOf(false) }
+    var coarseRationaleBefore by rememberSaveable { mutableStateOf(false) }
+    var unchangedBefore by rememberSaveable { mutableStateOf(false) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { answer ->
         viewModel.onPermissionAnswer()
+        // Nothing answered (the dialog interrupted): nothing learned.
+        if (answer.isEmpty()) return@rememberLauncherForActivityResult
         val activity = context.findActivity() ?: return@rememberLauncherForActivityResult
-        fun rationale(permission: String) = ActivityCompat.shouldShowRequestPermissionRationale(activity, permission)
-        systemStopsAsking = when (viewModel.grant.value) {
-            PlaceGrant.NONE -> LOCATION.none(::rationale)
-            PlaceGrant.APPROXIMATE -> !rationale(Manifest.permission.ACCESS_FINE_LOCATION)
-            PlaceGrant.PRECISE -> false
+        val needed = when (viewModel.grant.value) {
+            PlaceGrant.NONE -> LOCATION
+            PlaceGrant.APPROXIMATE -> listOf(Manifest.permission.ACCESS_FINE_LOCATION)
+            PlaceGrant.PRECISE -> emptyList()
         }
+        val before = needed.any { if (it == Manifest.permission.ACCESS_FINE_LOCATION) fineRationaleBefore else coarseRationaleBefore }
+        val now = needed.any { ActivityCompat.shouldShowRequestPermissionRationale(activity, it) }
+        systemStopsAsking = PlaceAsking.stopsAsking(needed.isNotEmpty(), before, now, unchangedBefore)
+        unchangedBefore = PlaceAsking.unchanged(needed.isNotEmpty(), before, now)
     }
     val ask: () -> Unit = {
-        if (systemStopsAsking) openAppDetails(context) else launcher.launch(LOCATION.toTypedArray())
+        if (systemStopsAsking) {
+            openAppDetails(context)
+        } else {
+            context.findActivity()?.let { activity ->
+                fineRationaleBefore = ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.ACCESS_FINE_LOCATION)
+                coarseRationaleBefore = ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.ACCESS_COARSE_LOCATION)
+            }
+            launcher.launch(LOCATION.toTypedArray())
+        }
     }
 
     SettingsPageScaffold(page = SettingsPage.PLACES, onBack = onBack, appearance = appearance, snackbarHostState = snackbarHostState) {

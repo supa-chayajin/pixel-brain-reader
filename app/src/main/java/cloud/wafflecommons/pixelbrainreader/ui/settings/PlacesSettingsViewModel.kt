@@ -28,6 +28,24 @@ import kotlin.math.ceil
 enum class PlaceGrant { PRECISE, APPROXIMATE, NONE }
 
 /**
+ * Whether the system stopped asking for the location the Places page still lacks, read after an answer:
+ * Android tells it only through the rationale. Refused once, the rationale shows and the system asks
+ * again; refused once more, it shows no longer. A dialog dismissed (Back, a tap outside) refuses nothing
+ * and leaves the rationale as it was, as a request the system no longer shows does: with no refusal seen
+ * before, only a second such answer in a row opens the app's page. Pure.
+ */
+internal object PlaceAsking {
+
+    /** [lacking]: a location still missing; the rationales are those of the permissions it needs. */
+    fun stopsAsking(lacking: Boolean, rationaleBefore: Boolean, rationaleNow: Boolean, unchangedBefore: Boolean): Boolean =
+        lacking && !rationaleNow && (rationaleBefore || unchangedBefore)
+
+    /** An answer that changed nothing Android tells: carried to the next answer as its unchangedBefore. */
+    fun unchanged(lacking: Boolean, rationaleBefore: Boolean, rationaleNow: Boolean): Boolean =
+        lacking && !rationaleNow && !rationaleBefore
+}
+
+/**
  * Settings › Your day › Places (15.0's EC): the switch, the location grant, and the home spot,
  * kept encrypted on the phone (R43). Everything here is this phone's own; the page shows nothing to
  * change on another device.
