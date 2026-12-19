@@ -77,15 +77,17 @@ fun PlacesSettingsScreen(onBack: () -> Unit, viewModel: PlacesSettingsViewModel 
         viewModel.messageShown()
     }
 
-    // Refused twice, the system stops asking: the button then opens the app's own page.
+    // Refused twice, the system stops asking: the button then opens the app's own page. The precise location
+    // asked over the approximate one is refused on its own, and the system stops asking for it the same way.
     var systemStopsAsking by rememberSaveable { mutableStateOf(false) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         viewModel.onPermissionAnswer()
-        val activity = context.findActivity()
-        if (viewModel.grant.value == PlaceGrant.NONE && activity != null &&
-            LOCATION.none { ActivityCompat.shouldShowRequestPermissionRationale(activity, it) }
-        ) {
-            systemStopsAsking = true
+        val activity = context.findActivity() ?: return@rememberLauncherForActivityResult
+        fun rationale(permission: String) = ActivityCompat.shouldShowRequestPermissionRationale(activity, permission)
+        systemStopsAsking = when (viewModel.grant.value) {
+            PlaceGrant.NONE -> LOCATION.none(::rationale)
+            PlaceGrant.APPROXIMATE -> !rationale(Manifest.permission.ACCESS_FINE_LOCATION)
+            PlaceGrant.PRECISE -> false
         }
     }
     val ask: () -> Unit = {
