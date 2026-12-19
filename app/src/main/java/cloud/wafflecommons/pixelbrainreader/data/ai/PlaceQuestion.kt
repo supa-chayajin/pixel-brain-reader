@@ -42,12 +42,21 @@ object PlaceQuestion {
     private const val PUNCT = "[,;:]?"
 
     /**
-     * The words that put someone in a place, folded ("à" reads "a", "près de" "pres de"); English and
-     * French share no word here but "a", which is also English's article: the place must still be one
-     * the notes list. Never "sur" nor "on", which mostly say "about" ("un reportage sur Tokyo").
+     * The words that put someone in a place, folded ("à" reads "a", "près de" "pres de"). English and
+     * French share no word here but "a", English's article, so "a" is a cue only in a question written
+     * in French: "did we go to a nice bar in Lyon?" never reads Nice's days. Never "sur" nor "on",
+     * which mostly say "about" ("un reportage sur Tokyo").
      */
+    private const val CUES_EN =
+        "(?:in|at|around|near|to|from|through|visiting|en|au|aux|dans|vers|depuis|pres de|du cote de)"
     private const val CUES =
         "(?:in|at|around|near|to|from|through|visiting|a|en|au|aux|dans|vers|depuis|pres de|du cote de)"
+
+    /** Words only an English question holds, folded ("thé" folds to "the", so never "the"). */
+    private val ENGLISH = Regex(
+        "$B(?:i|we|i'm|i've|i'd|we're|we've|did|didn't|was|wasn't|were|weren't|have|had|has|my|our|what|where|" +
+            "who|how|when|which|why|is|are|do|does)$E"
+    )
     private const val ARTICLE = "(?:(?:the|le|la|les) |l')"
     private val ARTICLES = listOf("the ", "le ", "la ", "les ", "l'")
 
@@ -65,7 +74,7 @@ object PlaceQuestion {
     private const val EN_DO =
         "(?:do|eat|drink|see|visit|meet|feel|think|go|sleep|spend|like|love|enjoy|hate|try|find|discover|learn|" +
             "celebrate|dance|cook|run|swim|shop|explore|miss|take|make|get|come|leave|arrive|travel|cry|laugh|wear|" +
-            "watch|listen|lose|forget|remember|walk|work|live|stay|play|buy|have|hike|drive|fly|bike|party|wake|rest|" +
+            "watch|listen|lose|forget|remember|walk|work|stay|play|buy|have|hike|drive|fly|bike|party|wake|rest|" +
             "relax|notice|say|talk|chat|manage|end|hang|catch|order|fight|argue|bring|pick)"
 
     /**
@@ -73,22 +82,22 @@ object PlaceQuestion {
      * with [DONE_NEAR].
      */
     private const val EN_PAST =
-        "(?:did|felt|thought|spent|went|saw|met|ate|drank|visited|stayed|worked|walked|lived|slept|bought|" +
+        "(?:did|felt|thought|spent|went|saw|met|ate|drank|visited|stayed|worked|walked|slept|bought|" +
             "liked|loved|enjoyed|played|tried|had|learned|learnt|found|discovered|celebrated|danced|cooked|ran|swam|" +
             "shopped|explored|missed|hated|took|made|got|came|left|arrived|moved|travelled|traveled|cried|laughed|wore|" +
             "heard|watched|listened|lost|forgot|remembered|drove|flew|biked|hiked|partied|chatted|talked|spoke|" +
             "ordered|picked|brought|wandered|fought|argued|ended)"
     private const val EN_PERFECT =
-        "(?:been|done|felt|seen|met|visited|thought|spent|eaten|drunk|had|lived|stayed|worked|learned|learnt|found|" +
+        "(?:been|done|felt|seen|met|visited|thought|spent|eaten|drunk|had|stayed|worked|learned|learnt|found|" +
             "discovered|tried|enjoyed|liked|loved|gone|bought|made|taken|slept|walked)"
 
-    /** The times one lives through, in the past whoever asks: my days, my evenings, my life there. */
-    private const val EN_LIVED =
-        "(?:days?|time|weeks?|evenings?|mornings?|afternoons?|nights?|life|months?|years?|walks?|summers?|winters?)"
+    /** The times one lives through, in the past whoever asks: my days, my mornings, my life there. */
+    private const val EN_LIVED = "(?:days?|time|mornings?|afternoons?|life|walks?)"
 
-    /** A stay, which may still be to come: "my trip to Tokyo is in April". */
+    /** A stay, which may still be to come: "my trip to Tokyo is in April", "my week in Lyon: what do I need?". */
     private const val EN_STAY =
-        "(?:trips?|stays?|visits?|weekends?|holidays?|vacations?|journeys?|travels?|birthdays?|anniversary)"
+        "(?:trips?|stays?|visits?|weekends?|holidays?|vacations?|journeys?|travels?|birthdays?|anniversary|weeks?|" +
+            "months?|years?|summers?|winters?|evenings?|nights?)"
     private const val EN_TIMES = "(?:$EN_LIVED|$EN_STAY)"
     private const val EN_STATE = "(?:mood|moods|feelings|energy|sleep|thoughts|ideas|habits|routine|health|spirits|morale)"
     private const val EN_ADJ =
@@ -113,10 +122,10 @@ object PlaceQuestion {
             "surtout|enfin|le plus|le moins))?(?: (?:bien|mal|pas|vraiment|trop|assez|souvent))?"
     private const val FR_GONE =
         "(?:alle|passe|reste|venu|parti|arrive|sorti|rentre|retourne|monte|descendu|revenu|tombe)$AGREE"
-    private const val FR_LIVED =
-        "(?:journees?|jours?|semaines?|soirees?|matinees?|nuits?|vie|temps|mois|annees?|balades?|promenades?)"
+    private const val FR_LIVED = "(?:journees?|jours?|matinees?|vie|temps|balades?|promenades?)"
     private const val FR_STAY =
-        "(?:sejours?|passages?|visites?|voyages?|week ?ends?|weekends?|vacances|escapades?|anniversaire)"
+        "(?:sejours?|passages?|visites?|voyages?|week ?ends?|weekends?|vacances|escapades?|anniversaire|semaines?|mois|" +
+            "annees?|soirees?|nuits?)"
     private const val FR_TIMES = "(?:$FR_LIVED|$FR_STAY)"
     private const val FR_STATE = "(?:humeurs?|moral|ressentis?|sommeil|energie|pensees|idees|habitudes|routine|sante|emotions?)"
     private const val FR_ADJ =
@@ -145,7 +154,8 @@ object PlaceQuestion {
             "summary|resumes?|entry|entries|docs?|documents?|files?|fichiers?|memos?|appointments?|rendez|bookings?|" +
             "reservations?|address|adresses?|numbers?|numeros?|phone|telephone|dentists?|dentistes?|doctors?|medecins?|" +
             "class|cours|membership|abonnement|recommended|recommandee?s?|conseillee?s?|suggested|suggeree?s?|" +
-            "parcels?|packages?|colis)$E"
+            "parcels?|packages?|colis|repl(?:y|ies)|answers?|responses?|reponses?|news|" +
+            "nouvelles|messages?|letters?|lettres?|mails?)$E"
     private const val FILLERS =
         "(?: (?:with|avec) (?:my|our|mes|nos|mon|ma) (?!$NOT_A_FILLER)$WORD)?(?: (?!$NOT_A_FILLER)$WORD$PUNCT){0,3}"
 
@@ -184,8 +194,8 @@ object PlaceQuestion {
         "(?:j'avais|on avait|nous avions|j'ai eu) (?:le |la |du |de la |de l'|un |une )?(?:moral|forme|peche|cafard|blues|" +
             "coup de mou|coup de blues|insomnies?|mal|bonne humeur|mauvaise humeur)",
         "(?:ca|cela|tout|il|elle) s'(?:est|etait) (?:bien |mal |tres bien |tres mal )?passe$AGREE",
-        "je (?:faisais|pensais|ressentais|vivais|travaillais|mangeais|dormais|logeais|sortais|passais|voyais|ruminais|" +
-            "revais)|j'(?:allais|ecoutais|habitais)",
+        "je (?:faisais|pensais|ressentais|mangeais|dormais|sortais|passais|voyais|ruminais|revais)|j'ecoutais|" +
+            "j'allais(?! \\p{L}+(?:er|ir|re)$E)|ou j'allais",
         "c'etait (?:comment|bien|sympa|cool|genial|nul|chouette|top|dur|long)"
     ).joinToString("|")
 
@@ -196,7 +206,8 @@ object PlaceQuestion {
      * whole time", "at all".
      */
     private const val NEAR_WORDS =
-        "(?: (?!(?:about|for|of|at|on|a|an|the|some|any|reading|writing|noting|saving|recording|logging|$EN_NOTES)$E)" +
+        "(?: (?!(?:about|for|of|at|on|a|an|the|some|any|reading|writing|noting|saving|recording|logging|living|" +
+            "staying|$EN_NOTES)$E)" +
             "(?!$NOT_A_FILLER)$WORD){0,3}" +
             "(?: (?:about|out|up|with|to|for|like|into|around|on|over))?" +
             "(?: (?:the whole time|all the time|at all|at first|that much|so much|a lot|much|there|then))?"
@@ -251,11 +262,17 @@ object PlaceQuestion {
     /** How did the Lyon trip go: a place named inside, one or two words while no place is known yet. */
     private const val ADJECTIVE_ANY = "how (?:did|was|were) (?:my|our|the) $WORD(?: $WORD)? $EN_TIMES"
 
+    /** My mood, my sleep, after an opening place: "Tokyo, my mood?". */
+    private const val MOOD_SAID =
+        "(?:my|our|mon|ma|mes|nos) (?:mood|moods|morale|energy|sleep|humeur|humeurs|moral|energie|sommeil)" +
+            "(?! (?:bills?|accounts?|providers?|suppliers?|contracts?|drinks?|factures?|fournisseurs?|contrats?|boissons?)$E)"
+
     /** A mood asked alone: "Humeur à Tokyo ?". */
     private const val MOOD_ALONE = "^(?:(?:my|mon|ma) )?(?:mood|morale|energy|humeur|moral|energie)"
 
     /** A trip stated as one to come right after its place: "my trip to Tokyo is in April". */
-    private const val NOT_COMING = "(?! (?:is|are|will|starts?|begins?|est|sera|commence)$E)"
+    private const val NOT_COMING =
+        "(?! (?:is|are|will|starts?|begins?|est|sera|commence|commencent|va|vont|arrive|arrivent|approche|approchent)$E)"
 
     /** A place naming something else, never where I was: "the Tokyo folder", "the Lyon call". */
     private const val NOT_A_NAME_FOR =
@@ -274,7 +291,9 @@ object PlaceQuestion {
             "saturday|sunday|spring|summer|autumn|fall|winter)|should (?:i|we)|ought|if (?:i|we) go|vais|vas|allons|" +
             "allez|vont|irai|iras|ira|irons|irez|iront|serai|seras|sera|serons|serez|seront|fera|feras|ferai|ferons|" +
             "ferez|feront|aura|auras|aurai|aurons|aurez|auront|demain|bientot|prochaine?s?|c'est quand|il faut|faut il|" +
-            "faudra|faudrait|devrais|devrait|devrions|dois je|doit on|si (?:je|on) (?:vais|va|retourne))$E"
+            "faudra|faudrait|devrais|devrait|devrions|dois je|doit on|si (?:je|on) (?:vais|va|retourne)|" +
+            "va (?:etre|commencer|arriver|avoir|falloir|faire|durer|se passer|bien se passer)|pourrai|pourrais|" +
+            "pourrait|pourrions|pourriez|pourraient)$E"
     )
 
     /** A fact kept in the notes, whoever was where: a number, an address, a price, the weather. */
@@ -282,18 +301,42 @@ object PlaceQuestion {
         "$B(?:phone|numero|telephone|address|adresse|e ?mails?|contacts?|password|mot de passe|prices?|pricey|prix|" +
             "costs?|costed|costing|expensive|cheap|cheaper|cheapest|how much (?:was|were|is|are)|" +
             "cout(?:e|es|ent|ait|aient|er|ee|ees|s)?|cher|chere|chers|cheres|tarifs?|opening hours|" +
-            "(?<!decalage )horaires?|weather|forecast|meteo|temperatures?|quel temps)$E"
+            "(?<!decalage )horaires?|weather|forecast|meteo|temperatures?|quel temps|" +
+            "how much (?:did|do|have) (?:i|we) (?:spend|spent|pay|paid)|how much money|" +
+            "(?<!(?:time|hours|minutes|days|weeks) (?:did|do|have|had) (?:i|we) )(?:spend|spent|spending) (?:on|for|during)|" +
+            "what did (?:i|we) spend (?:on|during|for|in|at)|(?:spend|spent|spending) (?:a lot|too much|so much|much|" +
+            "lots|loads|a fortune|money)(?! (?:of )?(?:time|hours|days|evenings?))|over budget|budgets?|money|argent|" +
+            "depense[rs]?|depensee?s?|c'etait combien|combien c'etait|c'est combien|combien ca|" +
+            "numbers?|doctors?|dentists?|docteurs?|dentistes?|medecins?|landlords?|proprio|proprietaire|banks?|banques?|" +
+            "(?:the|my|our) rent|loyers?|instagram|insta|linkedin|facebook|whatsapp|snapchat|tiktok|username|pseudo|" +
+            "wifi|wi fi|digicode|(?:door|gate|entry|access) codes?|codes? (?:d'entree|de la porte|d'acces|porte)|" +
+            "open on|open (?:at|until|today|now|late)|closed on|still open|(?:does|did|do) (?:it|they) close|closes|" +
+            "closing time|close (?:on|at)|(?:its|their|the) hours|est ouvert|est ouverte|sont ouverts|" +
+            "ferme a quelle heure|ferme quand|(?:il|elle|ils|elles) (?:ferme|ferment|ouvre|ouvrent)|fermeture|" +
+            "ouvre quand|ouvre a quelle heure|ouverture|population|nombre d'habitants|combien d'habitants|" +
+            "how many (?:inhabitants|people live)|how far (?:is|are|away|from)|a quelle distance|" +
+            "distance (?:between|from|entre|depuis|jusqu)|chez quel|chez quelle|chez quels|chez quelles|" +
+            "(?:who|what) (?:was|were|is|are) (?:my|our) (?!(?:$EN_ADJ )?(?:$EN_TIMES|$EN_STATE|favou?rites?|best|" +
+            "worst|first|last|highlights?|impressions?|experiences?|memories|memory|moments?)$E)\\p{L}+|" +
+            "(?:mon|ma|mes|notre|nos) (?!(?:$FR_TIMES|$FR_STATE|meilleure?s?|pires?|premiere?s?|dernier|derniere|" +
+            "souvenirs?|moments?)$E)\\p{L}+ c'etait (?:qui|quoi|quel|quelle|lequel|laquelle|ou)|" +
+            "c'etait (?:qui|quoi|quel|quelle) (?:mon|ma|mes|notre|nos))$E"
     )
 
     /** An errand of the notes, around a stay or after it: booking, paying, packing, planning, a parcel, a folder. */
     private val ERRAND = Regex(
-        "$B(?:book|books|booked|booking|bookings|reserve|reserved|reserving|reservations?|cancel|cancels|cancell?ed|" +
+        "$B(?:book|booked|booking|bookings|reserve|reserved|reserving|reservations?|cancel|cancels|cancell?ed|" +
             "cancell?ing|cancellations?|plan|plans|planned|planning|organi[sz]e|organi[sz]ed|organi[sz]ing|pack|packed|" +
             "packing|prepare|prepared|preparing|pay|pays|paid|paying|payments?|reimburse|reimbursed|reimbursements?|" +
             "refunds?|refunded|approve|approved|approval|tickets?|visas?|passports?|insurance|itinerar(?:y|ies)|" +
             "schedule|scheduled|reschedule|rescheduled|invited|invitations?|parcels?|packages?|deliver(?:y|ed|ies)|" +
-            "folders?|need to|needs to|have to|has to|got to|reserver|reservee?s?|annuler|annulee?s?|annulation|" +
-            "organiser|organisee?s?|organisation|planifier|planifiee?s?|prevu|prevue?s?|prevoir|preparer|preparee?s?|" +
+            "folders?|need to|needs to|(?:was|were|got|has been|have been) (?:moved|brought forward) to|" +
+            "(?:a|ont) ete (?:deplacee?s?|avancee?s?)|(?:est|sont|etait|etaient) (?:deplacee?s?|avancee?s?)|" +
+            "postpone|postponed|confirm|confirmed|confirmation|delay|delayed|pushed back|" +
+            "deposits?|caution|what do (?:i|we) need|what (?:should|do) (?:i|we) bring|je prends quoi|" +
+            "qu'est ce que je prends|que prendre|quoi prendre|qu'emporter|quoi emporter|emporter quoi|j'emporte quoi|" +
+            "reporte|reportee?s?|confirme|confirmee?s?|valide|validee?s?|(?:ete|etait|etaient|est|sont) decalee?s?|reserver|reservee?s?|annuler|annulee?s?|annulation|" +
+            "organiser|organisee?s?|organisation|planifier|planifiee?s?|(?<!comme )prevue?s?|prevoir|preparer|preparee?s?|" +
             "preparatifs|valises?|bagages?|billets?|passeports?|assurance|itineraires?|payer|payee?s?|rembourse|" +
             "remboursee?s?|rembourser|remboursements?|factures?|colis|livraison|dossiers?|invitee?s?|je dois|on doit|" +
             "nous devons|il me faut|il nous faut|j'ai besoin|on a besoin)$E"
@@ -302,8 +345,18 @@ object PlaceQuestion {
     /** Advice asked, for a stay to come or anyone's: tips, worth it, what you think of it, where to eat. */
     private val ADVICE = Regex(
         "$B(?:tips?|advice|advise|recommend|recommends|recommended|recommendations?|suggest|suggests|suggested|" +
-            "suggestions?|worth (?:it|going|visiting|seeing|a visit|the trip)|is (?:it )?(?:best|better)|" +
-            "(?:which|what) (?:neighbou?rhoods?|areas?|districts?|parts?) (?:is|are|would|should)|any ideas?|" +
+            "suggestions?|worth (?:it|going|visiting|seeing|doing|trying|a visit|the trip)|is (?:it )?(?:best|better)|" +
+            "(?:which|what) (?:neighbou?rhoods?|areas?|districts?|parts?) (?:is|are|would|should|to)|" +
+            "(?:quel|quels|quelle|quelles) (?:quartiers?|coins?) (?:pour|serait|eviter|choisir|privilegier)|" +
+            "any ideas?|(?:il y a|y a t il|is there|are there|what else is there|anything else) " +
+            "(?:quoi |rien |anything |something |much |more |else )?(?:a|to) (?:voir|faire|visiter|see|do|visit)|" +
+            "(?:neighbou?rhoods?|areas?) to (?:avoid|stay)|a eviter|" +
+            "(?:what's|what is|whats|where's|where is|is there|are there)(?: any)? (?:a |an |some )?(?:really |very )?good|" +
+            "what else (?:can|could|should|would) (?:i|we)|left to (?:see|do|visit)|il reste quoi|qu'est ce qu'il reste|" +
+            "reste a (?:voir|faire|visiter)|where (?:do|should|shall|can|could) (?:i|we) (?:eat|go|stay|sleep|start)|" +
+            "je fais quoi|on fait quoi|qu'est ce que je fais|qu'est ce qu'on fait|" +
+            "(?:c'est quoi|quel est|quelle est|il y a|y a t il|tu connais|connais tu|tu as|t'as|vous avez|" +
+            "vous connaissez) (?:un |une |des )?(?:bon|bonne|bons|bonnes)|" +
             "where to (?:eat|stay|go|sleep|start)|what to (?:do|see|eat|visit)|things to (?:do|see)|must see|" +
             "conseils?|conseille|conseiller|recommande|recommandes|recommander|recommandee?s?|suggere|suggerer|" +
             "(?:tu as|t'as|vous avez|tu aurais|vous auriez|aurais tu|auriez vous|as tu|avez vous) (?:des|une|quelques) idees?|" +
@@ -323,7 +376,7 @@ object PlaceQuestion {
             "meaning|considering|supposed|meant|asked|told|expected|due|about to)|(?:was|were) (?:i|we) " +
             "(?:supposed|meant|asked|told|expected|due)|want to|wants to|wanted to|(?:did|do) (?:i|we) want|" +
             "hoped to|meant to|intended to|je me demandais|on se demandait|nous nous demandions|" +
-            "je (?:cherchais|regardais|voulais|comptais|songeais|reflechissais|hesitais)|" +
+            "je (?:cherchais|voulais|comptais|songeais|reflechissais|hesitais)|" +
             "on (?:cherchait|regardait|voulait|comptait|hesitait)|nous (?:cherchions|regardions|voulions|comptions|" +
             "hesitions)|je pensais (?:y |en )?(?:aller|retourner|partir|venir|faire|passer|rester|prendre|reserver|" +
             "visiter|demenager|vivre|voyager|que)|(?:j'etais|on etait|nous etions|etais je) (?:cense|censee|censes|" +
@@ -334,7 +387,9 @@ object PlaceQuestion {
     private val PAST = Regex(
         "$B(?:$DONE|$DONE_NEAR|was|were|wasn't|weren't|did|didn't|had|went|ago|last|yesterday|recently|previous|" +
             "etait|etaient|c'etait|etais|etions|avait|avais|avions|avaient|hier|dernier|derniere|derniers|dernieres|" +
-            "precedente?|passee?s?|recemment|il y a|summari[sz]e|recap|resume|resumer|recapitule|" +
+            "precedente?|passee?s?|recemment|il y a eu|il y a (?:\\p{N}+|un|une|deux|trois|quatre|cinq|six|sept|huit|neuf|" +
+            "dix|onze|douze|quinze|vingt|trente|quelques|plusieurs) (?:ans?|annees?|mois|semaines?|jours?|heures?)|" +
+            "il y a (?:pas )?(?:si )?longtemps|il y a peu|summari[sz]e|recap|resume|resumer|recapitule|" +
             "recapituler|raconte|racontes|raconter)$E"
     )
 
@@ -343,6 +398,20 @@ object PlaceQuestion {
         "$B(?:(?:while|when) (?:i|we) (?:was|were) there|(?:quand|lorsque|pendant que) (?:j'y etais|on y etait|" +
             "nous y etions|j'y suis alle$AGREE))$E"
     )
+    /**
+     * What I learned, found, read or watched about something there is a note to search, whatever place
+     * follows ("what did I learn about hotels in Lyon?", "j'ai trouvé quoi sur les hôtels à Lyon ?");
+     * "sur" before a spot one stands on ("sur la plage") is no topic, and talking or thinking about
+     * something is my own time.
+     */
+    private val TOPIC = Regex(
+        "$B(?:learn|learns|learned|learnt|learning|find|found|discover|discovered|read|watch|watched|hear|heard|" +
+            "research|researched|look up|looked up|google|googled|appris|apprendre|trouve|trouvee?s?|decouvert|" +
+            "decouvrir|lu|lire|regarde|regarder|entendu|cherche|recherche)(?: $WORD){0,3} (?:about|regarding|" +
+            "concernant|a propos|au sujet|sur(?! (?:la |le |les |l')?(?:plage|port|quais?|terrasse|toit|pont|bateau|" +
+            "marche|place|colline|cote|rive|sable|sentier|chemin|route|lac|riviere)$E))$E"
+    )
+
     private val NOTED_ABOUT = Regex("$B(?:$NOTED) (?:about|on|sur|concernant|a propos)$E")
 
     private val OWN_ANY = Regex("$B(?:$DONE|$DONE_NEAR|$NOTED|$MINE_LIVED|$MEMORIES|$ADJECTIVE_ANY|$MOOD_ALONE)$E")
@@ -372,7 +441,7 @@ object PlaceQuestion {
 
     private fun ownTime(text: String): Boolean =
         !FUTURE.containsMatchIn(text) && !FACT.containsMatchIn(text) && !ERRAND.containsMatchIn(text) &&
-            !ADVICE.containsMatchIn(text) && !POLITE.containsMatchIn(text) &&
+            !ADVICE.containsMatchIn(text) && !POLITE.containsMatchIn(text) && !TOPIC.containsMatchIn(text) &&
             (OWN_ANY.containsMatchIn(text) || (OWN_STAY.containsMatchIn(text) && PAST.containsMatchIn(text)))
 
     /**
@@ -408,6 +477,7 @@ object PlaceQuestion {
         if (daysOf.isEmpty()) return null
         val names = daysOf.keys.sortedByDescending { it.length }.joinToString("|") { Regex.escape(it) }
         val named = "(?:$ARTICLE)?($names)$E$NOT_A_NAME_FOR"
+        val cues = if (ENGLISH.containsMatchIn(text)) CUES_EN else CUES
         val past = PAST.containsMatchIn(text)
         val mine = if (past) "$MINE_LIVED|$MINE_STAY|$MEMORIES" else "$MINE_LIVED|$MEMORIES"
         val found = HashSet<String>()
@@ -416,13 +486,13 @@ object PlaceQuestion {
             match.groups.drop(1).firstNotNullOfOrNull { it?.value }?.let { found += it }
         }
         val mineSur = "$MINE_GUARD(?:mes|ma|mon|nos|notre) (?:$FR_ADJ )?" + (if (past) FR_TIMES else FR_LIVED) + FR_POST
-        findIn("$B(?:(?:(?:$DONE)$ASKED$PUNCT$FILLERS|(?:$DONE_NEAR)$PUNCT|(?:$NOTED)$PUNCT) $CUES|(?:$SUR_PRESENT) sur) $named")
-        findIn("$B(?:(?:$mine)$PUNCT (?:$CUES|of|from|de|du|des)|(?:$mineSur) sur) $named$NOT_COMING")
+        findIn("$B(?:(?:(?:$DONE)$ASKED$PUNCT$FILLERS|(?:$DONE_NEAR)$PUNCT|(?:$NOTED)$PUNCT) $cues|(?:$SUR_PRESENT) sur) $named")
+        findIn("$B(?:(?:$mine)$PUNCT (?:$cues|of|from|de|du|des)|(?:$mineSur) sur) $named$NOT_COMING")
         findIn("$B(?:how (?:did|was|were) (?:my|our|the)|(?:$DONE)$ASKED$FILLERS (?:on|during|from) (?:my|our|the|that)) ($names) $EN_TIMES$E")
-        findIn("$MOOD_ALONE $CUES $named")
-        if (whileThere) findIn("$B(?:$CUES|about|of|on|de|du|des) $named")
+        findIn("$MOOD_ALONE $cues $named")
+        if (whileThere) findIn("$B(?:$cues|about|of|on|de|du|des) $named")
         // An opening place is what I did there, said after it; never what I wrote about it, nor a stay to come.
-        findIn("$LEAD$OPENER(?:$CUES )?$named$NOT_COMING$OPENING_END(?=.*$B(?:$DONE|$DONE_NEAR)$E)")
+        findIn("$LEAD$OPENER(?:$cues )?$named$NOT_COMING$OPENING_END(?=.*$B(?:$DONE|$DONE_NEAR|$MOOD_SAID|$MEMORIES)$E)")
         val place = found.maxWithOrNull(compareBy<String>({ it.length }, { daysOf.getValue(it).size }, { it }))
             ?: return null
         val days = daysOf.getValue(place).sortedDescending()

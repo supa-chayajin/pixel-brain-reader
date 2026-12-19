@@ -128,8 +128,72 @@ class PlaceQuestionTest {
             "J'ai écouté un podcast sur Tokyo, lequel ?", "On a parlé de quoi sur Lyon ?", "On a bossé sur Lyon ?",
             "What did I add to the Tokyo packing list?", "What did I note from the Lyon call?", "Did I hear back from Lyon?"
         ).forEach { assertNull(it, PlaceQuestion.match(it, known)) }
-        // A place naming something else is never where I was, even when another place follows.
-        assertTrue(PlaceQuestion.match("What did I eat at the Tokyo restaurant in Paris?", known)?.place != "Tokyo")
+        // A place naming something else is never where I was: Paris, four words on, is too far to count either.
+        assertNull(PlaceQuestion.match("What did I eat at the Tokyo restaurant in Paris?", known))
+        assertEquals("Paris", PlaceQuestion.match("What did I eat in Paris at the Tokyo restaurant?", known)?.place)
+    }
+
+    @Test
+    fun `a fact my past frames, spending, a stay to come said otherwise or what I found about a place asks the notes (R46)`() {
+        listOf(
+            // Living somewhere frames a fact; "j'allais" before a verb is an intention.
+            "Qui était mon médecin quand j'habitais à Lyon ?", "C'était combien le loyer quand j'habitais à Lyon ?",
+            "Quand j'habitais à Lyon, c'était quoi ma banque ?", "J'allais partir à Tokyo, c'était quand déjà ?",
+            // Spending, and a fact a clause about my past frames.
+            "How much did we spend on the Tokyo trip?", "What did we spend during the Lyon weekend?",
+            "Combien j'ai dépensé à Lyon ?", "Which dentist did I go to in Lyon?", "What's the Instagram of the guy I met in Lyon?",
+            "Is the restaurant we ate at in Lyon open on Sundays?", "Le resto où on a mangé à Lyon est ouvert le dimanche ?",
+            "What was the room number at the hotel we stayed at in Lyon?", "C'était combien, l'hôtel où on a dormi à Lyon ?",
+            "What was the wifi code at the flat we stayed at in Lyon?", "Did I get the deposit back in Lyon?",
+            // "Il y a" without an amount of time is "there is"; a stay to come said with "va" or "arrive".
+            "Il y a quoi à faire pendant mon séjour à Lyon ?", "Est-ce qu'il y a des musées gratuits pendant nos vacances à Tokyo ?",
+            "Mon week-end à Lyon va être top, j'avais noté quels restos ?", "Mon voyage à Tokyo arrive, qu'est-ce que j'avais repéré ?",
+            // A booking's status; a week, a month or nights told without a past.
+            "Was my trip to Lyon postponed?", "Did my trip to Tokyo get confirmed?", "Nos vacances à Tokyo étaient validées ?",
+            "Mon voyage à Lyon a été décalé ?", "Ma semaine à Lyon en mai, je prends quoi ?",
+            "Mes nuits à Tokyo : quel quartier pour dormir ?", "My week in Lyon: what do I need?",
+            // What I found or learned about something there, a reply from there.
+            "J'ai trouvé quoi sur les hôtels à Lyon ?", "What did I learn about hotels in Lyon?",
+            "What videos did I watch about life in Tokyo?", "Did I get a reply from Lyon?",
+            // A past said only to frame advice, a general fact or an errand.
+            "On est allés à Lyon l'an dernier, il y a quoi à voir autour ?", "I lived in Lyon for two years, what's the population now?",
+            "We went to Lyon last year, what else is there to see?", "We stayed in Lyon last year — what's a good day trip from there?",
+            "We stayed in Lyon last year; is it worth going back?", "Quand j'étais à Lyon, j'ai réservé où ?",
+            // An opening place is never read for what I wrote or read.
+            "Lyon: what did I write?", "Tokyo, qu'est-ce que j'ai noté ?", "Tokyo: what did I read?"
+        ).forEach { assertNull(it, PlaceQuestion.match(it, known)) }
+    }
+
+    @Test
+    fun `a bare a is a cue only in a question written in French`() {
+        val cities = mapOf(d1 to listOf("Nice"), d2 to listOf("Lyon"), d3 to listOf("Tokyo"))
+        assertNull(PlaceQuestion.match("Did I have a nice evening with Paul in Lyon?", cities))
+        assertNull(PlaceQuestion.match("Did I have a nice dinner at the hotel in Tokyo?", cities))
+        assertNull(PlaceQuestion.match("Did we go to a nice bar in Lyon?", cities))
+        assertNull(PlaceQuestion.match("Was I in a nice mood in Lyon?", cities))
+        assertEquals("Lyon", PlaceQuestion.match("Did I have a nice time in Lyon?", cities)?.place)
+        assertEquals("Nice", PlaceQuestion.match("Qu'est-ce que j'ai fait à Nice ?", cities)?.place)
+        assertEquals("Nice", PlaceQuestion.match("Quand j'étais à Nice, je pensais à quoi ?", cities)?.place)
+        assertEquals("Nice", PlaceQuestion.match("J'ai fait quoi sur la plage à Nice ?", cities)?.place)
+        // "Thé" folds to "the", which never makes a question English.
+        assertEquals("Tokyo", PlaceQuestion.match("On a bu du thé à Tokyo ?", cities)?.place)
+    }
+
+    @Test
+    fun `money, opening hours, a fact my living there frames, a plan or advice after a past ask the notes (R46)`() {
+        listOf(
+            "How much money did I spend in Tokyo?", "Did I spend a lot in Tokyo?", "Did I go over budget in Tokyo?",
+            "Le resto où on a mangé à Lyon, il ouvre le dimanche ?", "Le resto où on a mangé à Lyon, il ferme à quelle heure ?",
+            "The restaurant we ate at in Lyon, when does it close?", "The restaurant we ate at in Lyon, is it still open?",
+            "We went to Lyon last year, what else can we do there?", "We stayed in Lyon last year, what else is worth doing?",
+            "On est allés à Lyon l'an dernier, il reste quoi à voir ?",
+            "On est allés à Lyon l'an dernier, qu'est-ce qu'on pourrait faire d'autre ?",
+            "When I lived in Lyon, who was my hairdresser?", "Where was I living in Lyon?", "Where did I live in Lyon?",
+            "Quand j'étais à Lyon, mon coiffeur c'était qui ?", "Quand j'étais à Lyon, j'étais chez quel opérateur ?",
+            "When we lived in Tokyo, which school did the kids go to?",
+            "My last night in Tokyo, where do we eat?", "Mon dernier week-end à Lyon, je fais quoi ?",
+            "Our trip to Tokyo was moved to May; what did we decide?", "Tokyo: my energy bill?"
+        ).forEach { assertNull(it, PlaceQuestion.match(it, known)) }
     }
 
     @Test
@@ -163,15 +227,29 @@ class PlaceQuestionTest {
             "Mes journées sur Lyon" to "Lyon", "What did I do with my friends in Lyon?" to "Lyon",
             "Qu'est-ce que j'ai fait avec mes amis à Lyon ?" to "Lyon", "When did I last go to Lyon?" to "Lyon",
             "Have I ever been to Lyon?" to "Lyon", "J'allais où à Lyon le dimanche ?" to "Lyon",
-            "Mon dernier séjour à Lyon, c'était comment ?" to "Lyon", "What did we do on the Lyon trip?" to "Lyon"
+            "Mon dernier séjour à Lyon, c'était comment ?" to "Lyon", "What did we do on the Lyon trip?" to "Lyon",
+            // After the third review: my mood or memories after an opening place, words the fact lists don't take.
+            "Tokyo, my mood?" to "Tokyo", "Lyon: my best memories?" to "Lyon", "What books did I read in Tokyo?" to "Tokyo",
+            "What did I have to eat in Tokyo?" to "Tokyo", "Ça s'est passé comme prévu à Lyon ?" to "Lyon",
+            "J'allais souvent à Lyon ?" to "Lyon", "Did I have a good day in Lyon?" to "Lyon",
+            "How far did I walk in Tokyo?" to "Tokyo", "J'ai fait combien de kilomètres à Tokyo ?" to "Tokyo",
+            "Which neighbourhoods did I visit in Tokyo?" to "Tokyo", "Comment étaient mes soirées à Lyon ?" to "Lyon",
+            // After the fourth review: talking or thinking about something, any good, est-ce que, il y a eu, time spent.
+            "What did we talk about in Tokyo?" to "Tokyo", "What did I think about the food in Tokyo?" to "Tokyo",
+            "On a fait quoi sur les quais à Lyon ?" to "Lyon", "Did I have any good food in Tokyo?" to "Tokyo",
+            "Were there any good moments during my trip to Lyon?" to "Lyon",
+            "Quel quartier est-ce que j'ai préféré à Tokyo ?" to "Tokyo",
+            "Il y a eu quoi de bien pendant mon voyage à Tokyo ?" to "Tokyo", "Mes soirées à Lyon il y a quinze jours ?" to "Lyon",
+            "What did we spend the day doing in Lyon?" to "Lyon", "How much time did I spend on the beach in Tokyo?" to "Tokyo",
+            "Où j'allais courir à Lyon ?" to "Lyon"
         ).forEach { (question, place) -> assertEquals(question, place, PlaceQuestion.match(question, known)?.place) }
     }
 
     @Test
     fun `the longest name found wins`() {
         val cities = mapOf(d1 to listOf("York"), d2 to listOf("New York"))
-        assertEquals("New York", PlaceQuestion.match("my week in New York", cities)?.place)
-        assertEquals("York", PlaceQuestion.match("my week at York", cities)?.place)
+        assertEquals("New York", PlaceQuestion.match("How was my week in New York?", cities)?.place)
+        assertEquals("York", PlaceQuestion.match("How was my week at York?", cities)?.place)
     }
 
     @Test
