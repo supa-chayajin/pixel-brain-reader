@@ -32,7 +32,10 @@ import androidx.room.PrimaryKey
             onUpdate = ForeignKey.CASCADE
         )
     ],
-    indices = [Index(value = ["fileId"])]
+    // (fileId, lastUpdated) (v37, 15.0's BM): the table's signature, the indexer's candidates and a
+    // note's oldest passage read the index alone. A row's lastUpdated sits past its vector, on an
+    // overflow page: each of those used to read every row's overflow page.
+    indices = [Index(value = ["fileId"]), Index(value = ["fileId", "lastUpdated"])]
 )
 data class EmbeddingEntity(
     @PrimaryKey val id: String = java.util.UUID.randomUUID().toString(),

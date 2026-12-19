@@ -42,7 +42,7 @@ import cloud.wafflecommons.pixelbrainreader.data.local.entity.ChoreEntity
         cloud.wafflecommons.pixelbrainreader.data.local.entity.ChatMessageEntity::class, // Nano chat memory (RAG + CREATIVE)
         cloud.wafflecommons.pixelbrainreader.data.local.entity.DayVectorEntity::class // 13.6 Days like this
     ],
-    version = 36, // each check-in's Mood Meter part (MIGRATION_35_36)
+    version = 37, // the embeddings' (fileId, lastUpdated) index (MIGRATION_36_37)
     exportSchema = false
 )
 @androidx.room.TypeConverters(RoomTypeConverters::class)
@@ -130,6 +130,18 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE `moods` ADD COLUMN `energy` TEXT NOT NULL DEFAULT ''")
                 db.execSQL("ALTER TABLE `moods` ADD COLUMN `quadrant` TEXT NOT NULL DEFAULT ''")
                 db.execSQL("ALTER TABLE `moods` ADD COLUMN `feelings` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        /**
+         * 36 → 37 (15.0's BM): an index on the embeddings' (fileId, lastUpdated), created in place as
+         * EmbeddingEntity declares it, every row kept. The table's signature (each search and each look
+         * at the brain map), the indexer's candidates (each run) and a note's oldest passage then read
+         * the index alone instead of every row's overflow page.
+         */
+        val MIGRATION_36_37 = object : Migration(36, 37) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_embeddings_fileId_lastUpdated` ON `embeddings` (`fileId`, `lastUpdated`)")
             }
         }
     }

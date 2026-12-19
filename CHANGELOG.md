@@ -100,7 +100,10 @@ The int8 encoder waits, without a date.
 
 - **The search index reads faster** (15.0's BM): the first question after a start and a new brain map
   read the stored vectors about four times faster (each value read in place, the same floats to the
-  bit, and nothing boxed on the way).
+  bit, and nothing boxed on the way), and checking whether the index changed, the indexer's look at
+  what needs embedding and a note's oldest passage now read a small index instead of every passage
+  (database v37, created in place at the first start: every row, the chat history and the vectors
+  kept).
 - **The Mood Meter's words, yours** (15.0's MW; the owner's answers of 18 December): Settings › Moods
   lists each quadrant's six words. A tap renames one (past check-ins show the new word, and the
   patterns count both as one), replaces it (past check-ins keep the word they named, and the new

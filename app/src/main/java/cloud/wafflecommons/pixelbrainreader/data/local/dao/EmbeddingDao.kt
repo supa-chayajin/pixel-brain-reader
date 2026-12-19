@@ -52,6 +52,7 @@ interface EmbeddingDao {
     @Query("SELECT COUNT(*) FROM embeddings")
     suspend fun count(): Int
 
+    /** Read from the (fileId, lastUpdated) index, never the rows (v37): each search asks it first. */
     @Query("SELECT COUNT(*) AS count, MAX(lastUpdated) AS newest, SUM(lastUpdated) AS total FROM embeddings")
     suspend fun signature(): EmbeddingTableSignature
 
