@@ -111,8 +111,9 @@ The int8 encoder waits, without a date.
   a place the notes list ("what was I thinking in Tokyo?", "qu'est-ce que j'ai fait à Lyon ?",
   "Humeur à Tokyo ?") from the days spent there, the latest first, each day a source; any other
   question naming a place ("who's my dentist in Tokyo?", a trip to come, advice, an errand such as a
-  booking, a price, what you wrote about a place), or a place whose days can't be read, searches your
-  notes as before.
+  booking, a price or what you spent, what you wrote or learned about a place), or a place whose days
+  can't be read, searches your notes as before, even when it mentions your time there ("is the
+  restaurant we ate at in Lyon open on Sundays?").
   Days like this leaves places out, and the weather card still asks only for an approximate location
   once the precise one is allowed.
 - **Precise location on the Permissions page** (15.0's EC): its own row, asked with the approximate
