@@ -1,5 +1,6 @@
 package cloud.wafflecommons.pixelbrainreader.ui.settings
 
+import cloud.wafflecommons.pixelbrainreader.data.device.DeviceKind
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
 import cloud.wafflecommons.pixelbrainreader.data.remote.PendingFile
@@ -41,6 +42,7 @@ class ChangedFilesViewModelTest {
     fun tearDown() {
         viewModel?.cancelAndAwait()
         Dispatchers.resetMain()
+        VaultWriteGate.follow(DeviceKind.PHONE)
     }
 
     private fun viewModel() =
@@ -91,6 +93,31 @@ class ChangedFilesViewModelTest {
         assertEquals(emptyList<PendingFile>(), vm.state.value.files)
         assertEquals(PushNowOutcome.PUSHED, vm.state.value.outcome)
         assertFalse(vm.state.value.pushing)
+    }
+
+    @Test
+    fun `a second device's Push now pushes, as the phone's does (15_0's SD3)`() {
+        VaultWriteGate.follow(DeviceKind.SECOND)
+        coEvery { repository.files() } returnsMany listOf(listOf(file("00_Inbox/Capture.md")), emptyList())
+        coEvery { repository.pushNow() } returns PushNowOutcome.PUSHED
+        val vm = viewModel()
+
+        vm.pushNow()
+
+        coVerify(exactly = 1) { repository.pushNow() }
+        assertEquals(PushNowOutcome.PUSHED, vm.state.value.outcome)
+    }
+
+    @Test
+    fun `the read-only device's Push now does nothing`() {
+        VaultWriteGate.follow(DeviceKind.READ_ONLY)
+        coEvery { repository.files() } returns emptyList()
+        val vm = viewModel()
+
+        vm.pushNow()
+
+        coVerify(exactly = 0) { repository.pushNow() }
+        assertEquals(null, vm.state.value.outcome)
     }
 
     @Test

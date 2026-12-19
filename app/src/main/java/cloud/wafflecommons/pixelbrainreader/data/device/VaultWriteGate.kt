@@ -107,6 +107,16 @@ object VaultWriteGate {
     }
 
     /**
+     * [checkGit] for a user action (Changed files' Push now): true on the read-only device alone, which
+     * then tells the screens to say so. [refuses] there kept a second device's Push now from doing
+     * anything (15.0's SD8 check).
+     */
+    fun refusesGit(): Boolean {
+        if (readOnlyDevice) _refusals.tryEmit(Unit)
+        return readOnlyDevice
+    }
+
+    /**
      * Where a second device may write (15.0's SD2): `PixelBrainApplication` installs the device's
      * [SecondDevicePolicy] at start; until then, and everywhere else, nothing.
      */

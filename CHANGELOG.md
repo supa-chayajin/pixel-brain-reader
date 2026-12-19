@@ -209,6 +209,9 @@ The int8 encoder waits, without a date.
   brought changes, and the vault pings kept what they had announced from it. Both start over now, as
   do the file dates kept in memory, and a second device's pages read the mission log's folder from the
   new copy.
+- **Push now on a second device** (found in 15.0's SD8 check): Settings › Changed files' Push now did
+  nothing there, though a second device pushes its own changes. It pushes now; the read-only device
+  still refuses.
 
 ## [14.1.0] — 2026-12-17
 

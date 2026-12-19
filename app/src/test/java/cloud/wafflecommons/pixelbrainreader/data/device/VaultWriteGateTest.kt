@@ -19,7 +19,7 @@ class VaultWriteGateTest {
 
     @After
     fun tearDown() {
-        VaultWriteGate.readOnly = false
+        VaultWriteGate.follow(DeviceKind.PHONE)
     }
 
     @Test
@@ -57,6 +57,30 @@ class VaultWriteGateTest {
         assertEquals(1, told.size)
         screens.cancel()
     }
+
+    @Test
+    fun `a push asked by hand is refused on the read-only device alone, which tells the screens (15_0's SD8)`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val told = mutableListOf<Unit>()
+            val screens = launch { VaultWriteGate.refusals.collect { told += it } }
+
+            VaultWriteGate.follow(DeviceKind.SECOND)
+            assertFalse(VaultWriteGate.refusesGit())
+            assertTrue("its other writes stay behind the gate", VaultWriteGate.readOnly)
+            runCurrent()
+            assertEquals(0, told.size)
+
+            VaultWriteGate.follow(DeviceKind.READ_ONLY)
+            assertTrue(VaultWriteGate.refusesGit())
+            runCurrent()
+            assertEquals(1, told.size)
+
+            VaultWriteGate.follow(DeviceKind.PHONE)
+            assertFalse(VaultWriteGate.refusesGit())
+            runCurrent()
+            assertEquals(1, told.size)
+            screens.cancel()
+        }
 
     @Test
     fun `a refused write is recognised under its wrappers`() {

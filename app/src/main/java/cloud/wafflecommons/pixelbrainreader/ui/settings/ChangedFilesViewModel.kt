@@ -102,9 +102,9 @@ class ChangedFilesViewModel @Inject constructor(
         _state.update { it.copy(open = null, diff = null) }
     }
 
-    /** A push-only commit + push, never a pull; refused on a read-only device. */
+    /** A push-only commit + push, never a pull; refused on the read-only device, open to a second device (15.0's SD3). */
     fun pushNow() {
-        if (VaultWriteGate.refuses() || _state.value.pushing) return
+        if (VaultWriteGate.refusesGit() || _state.value.pushing) return
         _state.update { it.copy(pushing = true, outcome = null) }
         loadJob?.cancel() // a list read before the push would land after the one read after it
         viewModelScope.launch {
