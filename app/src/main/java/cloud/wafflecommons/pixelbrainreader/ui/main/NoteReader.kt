@@ -35,20 +35,22 @@ private const val TABLE_COLUMN_DP = 140
 /**
  * The note's body for reading long notes: one view per segment ([NoteSegment]), emitted straight
  * into the caller's scrolling column. Each segment's top, in that column, lands in [sectionTops]
- * (segment index → px), which is what the outline scrolls to.
+ * (segment index → px), which is what the outline scrolls to. [live]: the preview over the editor,
+ * whose diagrams are being written.
  */
 @Composable
 fun NoteReader(
     segments: List<NoteSegment>,
     onWikiLinkClick: (String) -> Unit,
-    sectionTops: SnapshotStateMap<Int, Int>
+    sectionTops: SnapshotStateMap<Int, Int>,
+    live: Boolean = false
 ) {
     segments.forEachIndexed { index, segment ->
         val tracked = Modifier.onGloballyPositioned { sectionTops[index] = it.positionInParent().y.roundToInt() }
         when (segment) {
             is NoteSegment.Markdown -> Box(tracked) { MarkwonContent(content = segment.text, onWikiLinkClick = onWikiLinkClick) }
             is NoteSegment.Table -> WideTable(segment, onWikiLinkClick, tracked.padding(vertical = 4.dp))
-            is NoteSegment.Mermaid -> MermaidCard(segment.source, tracked)
+            is NoteSegment.Mermaid -> MermaidDiagram(segment.source, tracked, live)
         }
     }
 }

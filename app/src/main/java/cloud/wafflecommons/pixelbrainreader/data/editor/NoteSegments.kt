@@ -11,7 +11,7 @@ sealed interface NoteSegment {
     /** A GFM table, its own view so a wide one can scroll sideways. */
     data class Table(val markdown: String, val columns: Int) : NoteSegment
 
-    /** A ```mermaid block: drawn by the bundled Mermaid, offline, on demand. */
+    /** A ```mermaid block: drawn in its place by the bundled Mermaid, offline. */
     data class Mermaid(val source: String) : NoteSegment
 }
 
@@ -19,7 +19,8 @@ sealed interface NoteSegment {
  * Splits a note (frontmatter already stripped) for the reader of long notes: a new segment at each
  * `#`–`###` heading, so the outline can jump to it, each table apart, and each closed ```mermaid
  * block as a diagram. Other fenced code is never split, and nothing inside it counts as a heading
- * or a table. Pure, line by line.
+ * or a table. With diagramsOnly (the editor's preview) the text stays in one piece around the
+ * diagrams. Pure, line by line.
  */
 object NoteSegments {
 
@@ -28,7 +29,7 @@ object NoteSegments {
     private val HEADING = Regex("""^(#{1,6}) +(.+?)(?:\s+#+)?\s*$""")
     private val DELIMITER_CELL = Regex("""^:?-+:?$""")
 
-    fun split(markdown: String): List<NoteSegment> {
+    fun split(markdown: String, diagramsOnly: Boolean = false): List<NoteSegment> {
         val out = mutableListOf<NoteSegment>()
         val buffer = StringBuilder()
         var heading: NoteHeading? = null
@@ -53,6 +54,11 @@ object NoteSegments {
                     for (k in i..minOf(end, lines.lastIndex)) buffer.append(lines[k]).append('\n')
                 }
                 i = end + 1
+                continue
+            }
+            if (diagramsOnly) {
+                buffer.append(line).append('\n')
+                i++
                 continue
             }
             val h = headingOf(line)

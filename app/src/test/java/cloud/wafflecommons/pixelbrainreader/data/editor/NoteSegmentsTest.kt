@@ -88,6 +88,16 @@ class NoteSegmentsTest {
     }
 
     @Test
+    fun `the editor's preview splits at the diagrams only`() {
+        val s = NoteSegments.split("$rfc\n\n```mermaid\npie\n```\n\n## After\nText.", diagramsOnly = true)
+        assertEquals(3, s.size)
+        assertEquals(NoteSegment.Markdown(rfc), s[0])
+        assertEquals(NoteSegment.Mermaid("pie"), s[1])
+        assertTrue((s[2] as NoteSegment.Markdown).text.contains("## After"))
+        assertEquals(1, NoteSegments.split(rfc, diagramsOnly = true).size)
+    }
+
+    @Test
     fun `an unclosed fence keeps the rest of the note in one piece`() {
         val s = NoteSegments.split("Before\n```\n## inside\n| a | b |\n|---|---|")
         assertEquals(1, s.size)

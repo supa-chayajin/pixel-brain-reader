@@ -1163,7 +1163,9 @@ private fun LivePreview(content: String, onWikiLinkClick: (String) -> Unit) {
             .verticalScroll(rememberScrollState())
             .padding(16.dp)
     ) {
-        MarkwonContent(content = FrontmatterManager.stripFrontmatter(preview), onWikiLinkClick = onWikiLinkClick)
+        // The text in one piece, its diagrams drawn between (15.0).
+        val segments = remember(preview) { NoteSegments.split(FrontmatterManager.stripFrontmatter(preview), diagramsOnly = true) }
+        NoteReader(segments = segments, onWikiLinkClick = onWikiLinkClick, sectionTops = remember { mutableStateMapOf() }, live = true)
     }
 }
 

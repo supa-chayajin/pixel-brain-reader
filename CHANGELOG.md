@@ -121,6 +121,12 @@ The int8 encoder waits, without a date.
 
 ### Changed
 
+- **Diagrams drawn in the note** (the owner's request and answers of 2026-12-26): a Mermaid block shows
+  its diagram straight on the page, in the app's colours, light or dark, where it was a card to open. A
+  tap opens it full screen, to zoom. The editor's live preview draws it too: while its block is being
+  written, the last drawing that worked stays. A diagram too wide to be read scrolls sideways; one
+  Mermaid can't read shows its code and why; words that couldn't be read on a box coloured by hand take
+  a colour that can. Still the bundled Mermaid, offline; the pictures are kept in memory only.
 - **The Mood widget, one row and the whole check-in** (the owner's hand-off of 2026-12-21 and answers of
   2026-12-26): 4×1 instead of 4×2, the five faces each on a shape of its own, from red to green. A tap
   saves that face at once and opens the app's own check-in over the home screen: the energy, the words,
