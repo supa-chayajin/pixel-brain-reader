@@ -149,7 +149,8 @@ fun NavGraphBuilder.v11Destinations(navController: NavHostController, openNote: 
             detail = { root, onClose ->
                 cloud.wafflecommons.pixelbrainreader.ui.work.ProjectScreen(root = root, onBack = onClose, onOpenNote = openNote)
             },
-            emptyDetail = { HubEmptyPane(Icons.Rounded.RocketLaunch, "Pick a project to see its page here.") }
+            emptyDetail = { HubEmptyPane(Icons.Rounded.RocketLaunch, "Pick a project to see its page here.") },
+            tab = V11Routes.PROJECTS
         )
     }
     composable(V11Routes.PROJECT, arguments = listOf(navArgument("root") { type = NavType.StringType; defaultValue = "" })) { entry ->

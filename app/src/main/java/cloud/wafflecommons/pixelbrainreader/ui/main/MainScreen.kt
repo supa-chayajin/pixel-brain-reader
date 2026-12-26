@@ -50,7 +50,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.Icons
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.composable
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ScatterPlot
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -90,7 +89,10 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import cloud.wafflecommons.pixelbrainreader.ui.components.CortexIconButton
 import cloud.wafflecommons.pixelbrainreader.ui.components.LocalOpenTabEmblem
+import cloud.wafflecommons.pixelbrainreader.ui.components.LocalTabReturn
+import cloud.wafflecommons.pixelbrainreader.ui.components.OnTabReturn
 import cloud.wafflecommons.pixelbrainreader.ui.components.OpenTabEmblem
+import cloud.wafflecommons.pixelbrainreader.ui.components.TabReturn
 import cloud.wafflecommons.pixelbrainreader.ui.components.TabShapeDraws
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -363,8 +365,10 @@ fun MainScreen(
     val today by viewModel.today.collectAsStateWithLifecycle()
     val todayName = remember(today) { "$today.md" }
     val isViewingDailyNote = uiState.selectedFileName == todayName
+    // A tab tapped while it is open goes back to its first page, the note or the project it holds open closed (15.0).
+    val tabReturn = remember { TabReturn() }
     val navigateToTab: (String) -> Unit = { route ->
-        navController.openTab(route, shown = isOpenTab(route, currentRoute, isViewingDailyNote))
+        navController.tapTab(route, shown = isOpenTab(route, currentRoute, isViewingDailyNote), tabReturn = tabReturn)
     }
 
     // The open tab's emblem (13.2.1): a shape drawn each time a tab opens, never the last one, in
@@ -441,17 +445,12 @@ fun MainScreen(
     // Hotfix: Programmatic Navigation (Daily Note)
     LaunchedEffect(uiState.navigationTrigger) {
         uiState.navigationTrigger?.let { route ->
-            // Daily or a tab, asked by a widget, a notice or a note to open: as its own tap (15.0).
-            if (route == Screen.DailyNote || NavTabs.of(route) != null) {
-                navController.openTab(route)
-            } else {
-                navController.navigate(route) {
-                    popUpTo(navController.graph.findStartDestination().id) {
-                        saveState = true
-                    }
-                    launchSingleTop = true
-                    restoreState = true
-                }
+            when {
+                // A note or a folder to show: it stays open, whatever Repo was left on.
+                route == Screen.Home -> navController.openRepo()
+                // Daily or another tab, asked by a widget or a notice: as its own tap (15.0).
+                route == Screen.DailyNote || NavTabs.of(route) != null -> navigateToTab(route)
+                else -> navController.openPage(route)
             }
             viewModel.consumeNavigationTrigger()
         }
@@ -513,6 +512,7 @@ fun MainScreen(
     CompositionLocalProvider(
         LocalNavRail provides railVisible,
         LocalOpenTabEmblem provides openEmblem,
+        LocalTabReturn provides tabReturn,
         cloud.wafflecommons.pixelbrainreader.ui.mood.LocalOpenMoodTab provides openMoodTab
     ) {
     Box(modifier = Modifier.fillMaxSize()) {
@@ -573,6 +573,19 @@ fun MainScreen(
                 var showMap by rememberSaveable { mutableStateOf(false) }
                 var mapFolder by rememberSaveable { mutableStateOf("") }
                 val mapShown = showMap && ReadOnlyIndexing.indexes
+                // The list's search, open in its header.
+                var isSearching by remember { mutableStateOf(false) }
+                // A tap on Repo while it is open (15.0): the vault's top folder, and everything over it closed,
+                // the full screen, the note (its text saved), the brain map and the search.
+                OnTabReturn(Screen.Home) {
+                    if (uiState.isFocusMode) viewModel.toggleFocusMode()
+                    showMap = false
+                    isSearching = false
+                    viewModel.onSearchQueryChanged("")
+                    viewModel.closeFile()
+                    viewModel.loadFolder("")
+                    if (navigator.canNavigateBack()) scope.launch { navigator.navigateBack() }
+                }
                 LaunchedEffect(uiState.currentPath, mapShown) {
                     if (mapShown && uiState.currentPath != mapFolder) showMap = false
                 }
@@ -657,9 +670,6 @@ fun MainScreen(
                         )
                     },
                     topBar = {
-                        // Local state to manage Search Bar visibility (toggles UI mode)
-                        var isSearching by remember { mutableStateOf(false) }
-
                         TopAppBar(
                             title = { 
                                 if (isSearching) {

@@ -268,7 +268,7 @@ internal fun ExpressiveNavBar(
                         NavPiece(
                             item = item,
                             place = place,
-                            onClick = { if (!item.selected) onSelect(item.route) },
+                            onClick = { onSelect(item.route) },
                             emblem = BarEmblem,
                             iconSize = BarIcon,
                             emblemTop = BarEmblemTop,
@@ -386,7 +386,7 @@ internal fun ExpressiveNavRail(
                             NavPiece(
                                 item = item,
                                 place = place,
-                                onClick = { if (!item.selected) onSelect(item.route) },
+                                onClick = { onSelect(item.route) },
                                 emblem = RailEmblem,
                                 iconSize = RailIcon,
                                 emblemTop = RailEmblemTop,
@@ -675,7 +675,7 @@ private fun DailyNavButton(
             .border(BorderStroke(1.5.dp, accent.copy(alpha = borderAlpha)), RoundedCornerShape(NavBarRadius))
             .clickable {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                if (!selected) onSelect()
+                onSelect()
             }
             .padding(horizontal = horizontalPadding),
         contentAlignment = if (beside) Alignment.CenterStart else Alignment.Center

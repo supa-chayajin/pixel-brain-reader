@@ -63,13 +63,17 @@ import kotlinx.coroutines.launch
  * pick): a tap hides the list, so the page takes the whole width, and a tap brings it back; a drag
  * stops at [HubSplit.anchors]. Closing the page brings the list back; coming back to the hub finds
  * it as it was left, the open page and the split with it.
+ *
+ * [tab] is the hub's key in the bar, when it is one of its tabs (Projects): a tap on it while the hub
+ * is open closes the page, at every width (15.0).
  */
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @Composable
 fun HubListDetail(
     list: @Composable (open: String?, onOpen: (String) -> Unit) -> Unit,
     detail: @Composable (key: String, onClose: (() -> Unit)?) -> Unit,
-    emptyDetail: @Composable () -> Unit
+    emptyDetail: @Composable () -> Unit,
+    tab: String? = null
 ) {
     val navigator = rememberListDetailPaneScaffoldNavigator<String>()
     val scope = rememberCoroutineScope()
@@ -78,6 +82,7 @@ fun HubListDetail(
     // never change, so back would skip the open page and leave the hub. Closing the page is a change.
     val closePage: () -> Unit = { scope.launch { navigator.navigateBack(BackNavigationBehavior.PopUntilContentChange) } }
     BackHandler(enabled = navigator.canNavigateBack(BackNavigationBehavior.PopUntilContentChange)) { closePage() }
+    if (tab != null) OnTabReturn(tab) { if (open != null) closePage() }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val listWidth = navigator.scaffoldDirective.defaultPanePreferredWidth
