@@ -127,6 +127,10 @@ The int8 encoder waits, without a date.
   written, the last drawing that worked stays. A diagram too wide to be read scrolls sideways; one
   Mermaid can't read shows its code and why; words that couldn't be read on a box coloured by hand take
   a colour that can. Still the bundled Mermaid, offline; the pictures are kept in memory only.
+- **The weather card, the sky filling it** (the owner's request and answer of 2026-12-26): the day's high
+  first and larger, then the sky and the town, beside the system's own 3D picture of the sky, the watch's,
+  on a large turning shape that runs off the card. An overcast day has a cloud and a word of its own where
+  it read "Partly Cloudy", and snow falls from a cloud, on the watch too.
 - **The Mood widget, one row and the whole check-in** (the owner's hand-off of 2026-12-21 and answers of
   2026-12-26): 4×1 instead of 4×2, the five faces each on a shape of its own, from red to green. A tap
   saves that face at once and opens the app's own check-in over the home screen: the energy, the words,

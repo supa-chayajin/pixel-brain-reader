@@ -53,12 +53,25 @@ data class WeatherData(
 /** The sky of a WMO [code] in words, as Daily's weather card and the watch say it; null for a code they don't know. */
 fun skyWords(code: Int): String? = when (code) {
     0 -> "Clear Skies"
-    1, 2, 3 -> "Partly Cloudy"
+    1, 2 -> "Partly Cloudy"
+    3 -> "Overcast"
     45, 48 -> "Foggy"
     51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82 -> "Rainy"
     71, 73, 75, 77, 85, 86 -> "Snowy"
     95, 96, 99 -> "Stormy"
     else -> null
+}
+
+/** The sky of a WMO [code] as the system's own picture: Daily's weather card, the watch and the briefing. */
+fun skyEmoji(code: Int): String = when (code) {
+    0 -> "☀️"
+    1, 2 -> "⛅"
+    3 -> "☁️"
+    45, 48 -> "🌫️"
+    51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82 -> "🌧️"
+    71, 73, 75, 77, 85, 86 -> "🌨️"
+    95, 96, 99 -> "⛈️"
+    else -> "🌡️"
 }
 
 /** Last successful reading for today, persisted so a cold start shows it instantly (no spinner). */
@@ -210,7 +223,7 @@ class WeatherRepository @Inject constructor(
         }
         val wmoCode = daily.weatherCodeAt(0) ?: 0
         return WeatherData(
-            emoji = mapWmoToEmoji(wmoCode),
+            emoji = skyEmoji(wmoCode),
             temperature = "${maxTemp.roundToInt()}°C",
             location = city(),
             description = description,
@@ -299,18 +312,6 @@ class WeatherRepository @Inject constructor(
         memoryCache = entry
         latestReading.value = entry
         prefs.edit { putString(KEY_TODAY, json.encodeToString(CachedWeather.serializer(), entry)) }
-    }
-
-    private fun mapWmoToEmoji(code: Int): String {
-        return when (code) {
-            0 -> "☀️"
-            1, 2, 3 -> "⛅"
-            45, 48 -> "🌫️"
-            51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82 -> "🌧️"
-            71, 73, 75, 77, 85, 86 -> "❄️"
-            95, 96, 99 -> "⛈️"
-            else -> "🌡️"
-        }
     }
 
     private companion object {
