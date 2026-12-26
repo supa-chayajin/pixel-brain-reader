@@ -1,17 +1,27 @@
 package cloud.wafflecommons.pixelbrainreader.wear.tile
 
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchAction
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchBlockKeys
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchCheckIn
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchDaily
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchDue
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchDueChores
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchDueItem
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchHabit
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchHabits
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchMeeting
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchModeStyle
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchModes
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchMoment
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchMood
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchMoodToday
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchNextAction
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchSessions
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchState
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchTask
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchTasks
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchVitals
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchWeather
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchWork
 import cloud.wafflecommons.pixelbrainreader.wear.bridge.Settled
 import java.time.Instant
@@ -52,6 +62,22 @@ internal object TileFixtures {
 
     val vitals = WatchVitals(sleepMinutes = 432, steps = 6430, recoveryLevel = "usual", measuredAt = at(9, 30))
 
+    /** The rest of Daily, as a 15.0 phone sends it. */
+    val daily = WatchDaily(
+        blocks = WatchBlockKeys.DEFAULT,
+        weather = WatchWeather("🌧️", "10°", "Rainy"),
+        timeline = listOf(WatchMoment("09:10", "Walk by the river"), WatchMoment("14:00", "Dentist"), WatchMoment("18:30", "Cinema")),
+        due = WatchDue(items = listOf(WatchDueItem("Renew the passport", "Papers", 2)), chores = WatchDueChores(6, "Kitchen, Bathroom", 9)),
+        gratitude = listOf("Coffee on the balcony"),
+        mantra = "One thing at a time"
+    )
+
+    val mood = WatchMood(
+        faces = listOf("😫", "😞", "😐", "🙂", "🤩"),
+        words = listOf("Awful", "Bad", "Okay", "Good", "Great"),
+        today = WatchMoodToday(count = 2, last = WatchCheckIn("09:20", 4, "🙂", "calm"))
+    )
+
     fun state(
         day: String = DAY,
         readOnly: Boolean = false,
@@ -61,7 +87,9 @@ internal object TileFixtures {
         sessions: WatchSessions = TileFixtures.sessions,
         work: WatchWork? = TileFixtures.work,
         vitals: WatchVitals? = TileFixtures.vitals,
-        publishedAt: Long = at(9, 55)
+        publishedAt: Long = at(9, 55),
+        daily: WatchDaily? = null,
+        mood: WatchMood = WatchMood()
     ) = WatchState(
         publishedAt = publishedAt,
         phoneVersionCode = 140100L,
@@ -72,7 +100,9 @@ internal object TileFixtures {
         habits = habits,
         sessions = sessions,
         work = work,
-        vitals = vitals
+        vitals = vitals,
+        daily = daily,
+        mood = mood
     )
 
     fun glance(

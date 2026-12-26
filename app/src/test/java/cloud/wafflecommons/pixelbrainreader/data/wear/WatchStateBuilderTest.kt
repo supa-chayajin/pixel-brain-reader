@@ -2,22 +2,36 @@ package cloud.wafflecommons.pixelbrainreader.data.wear
 
 import cloud.wafflecommons.pixelbrainreader.bridge.BridgeCodec
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchActions
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchBlockKeys
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchCheckIn
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchDaily
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchDue
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchDueChores
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchDueItem
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchFocus
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchHabit
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchLimits
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchModeKeys
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchModeStyle
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchMoment
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchNextAction
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchRecoveryKeys
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchWeather
+import cloud.wafflecommons.pixelbrainreader.data.daily.DueItem
+import cloud.wafflecommons.pixelbrainreader.data.daily.DueKind
 import cloud.wafflecommons.pixelbrainreader.data.focus.FocusSession
+import cloud.wafflecommons.pixelbrainreader.data.games.GameDayLine
+import cloud.wafflecommons.pixelbrainreader.data.games.GamePage
 import cloud.wafflecommons.pixelbrainreader.data.games.GameSessionGuard
+import cloud.wafflecommons.pixelbrainreader.data.games.GameState
+import cloud.wafflecommons.pixelbrainreader.data.games.GameTemplate
 import cloud.wafflecommons.pixelbrainreader.data.games.RunningGame
 import cloud.wafflecommons.pixelbrainreader.data.games.SessionCheck
 import cloud.wafflecommons.pixelbrainreader.data.health.DailyHealthMetrics
 import cloud.wafflecommons.pixelbrainreader.data.health.RecoveryStatus
 import cloud.wafflecommons.pixelbrainreader.data.local.entity.DailyTaskEntity
 import cloud.wafflecommons.pixelbrainreader.data.local.entity.TimelineEntryEntity
+import cloud.wafflecommons.pixelbrainreader.data.model.DailySection
 import cloud.wafflecommons.pixelbrainreader.data.model.HabitConfig
 import cloud.wafflecommons.pixelbrainreader.data.model.HabitLogEntry
 import cloud.wafflecommons.pixelbrainreader.data.model.HabitStatus
@@ -33,6 +47,7 @@ import cloud.wafflecommons.pixelbrainreader.data.mood.MeterWords
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEmojiSets
 import cloud.wafflecommons.pixelbrainreader.data.repository.MoodEntry
 import cloud.wafflecommons.pixelbrainreader.data.repository.MoodTagCategory
+import cloud.wafflecommons.pixelbrainreader.data.repository.WeatherData
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -126,6 +141,7 @@ class WatchStateBuilderTest {
 
         assertFalse(text.contains("the-child-label"))
         assertFalse(text.contains("a private line"))
+        // The timeline is Daily's (15.0): only when the phone reads it for that.
         assertFalse(text.contains("Lunch with a friend"))
         assertFalse(text.contains("Standup"))
         assertFalse(text.contains("Draft the watering schedule"))
@@ -418,6 +434,125 @@ class WatchStateBuilderTest {
         TimelineEntryEntity(date = day, time = time, content = content, googleEventId = id)
 
     private fun metrics(steps: Long, sleep: Long) = DailyHealthMetrics(date = "2026-12-12", steps = steps, sleepDurationMinutes = sleep, averageHeartRate = 0)
+    private val daily = WatchDailyInputs(
+        weather = WeatherData("🌧️", "10°C", "Somewhere", "Forecast", code = 61),
+        timeline = listOf(
+            TimelineEntryEntity(date = day, time = LocalTime.of(9, 10), content = "**Walk** with [[People/Someone|a friend]]"),
+            meeting("e1", LocalTime.of(14, 0), "[Work] Planning (room 2)"),
+            TimelineEntryEntity(date = day, time = LocalTime.of(18, 30), content = "Cinema\n")
+        ),
+        gratitude = listOf("Coffee on the balcony", "  "),
+        mantra = "One thing at a time",
+        due = listOf(
+            DueItem(DueKind.CHORE, "Sink", day.minusDays(9), "Kitchen"),
+            DueItem(DueKind.MILESTONE, "Renew the passport", day.minusDays(2), "Papers", "Papers.md"),
+            DueItem(DueKind.ACTION, "Send the `form`", day, "Garden", "Garden.md"),
+            DueItem(DueKind.CHORE, "Bath", day.minusDays(1), "Bathroom")
+        )
+    )
+
+    private fun game(title: String) = GamePage(
+        path = "Games/$title/$title.md", title = title, aliases = emptyList(),
+        template = GameTemplate.entries.first(), state = GameState.entries.first(), started = null, finished = null
+    )
+
+    private fun sent(inputs: WatchDailyInputs = daily, visibility: Visibility = personal) =
+        WatchStateBuilder.build(inputs(visibility).copy(daily = inputs)).daily!!
+
+    @Test
+    fun `Daily's blocks in the phone's order, the habits after the tasks`() {
+        assertEquals(WatchBlockKeys.DEFAULT, sent().blocks)
+
+        val order = listOf(DailySection.MANTRA, DailySection.PROJECTS, DailySection.TASKS, DailySection.WEATHER)
+        assertEquals(
+            listOf("mantra", "tasks", "habits", "weather", "vitals", "timeline", "gratitude", "due"),
+            sent(daily.copy(order = order)).blocks
+        )
+        // The bridge's keys are Daily's own, the habits aside.
+        val keys = DailySection.entries.map { it.key }
+        assertTrue((WatchBlockKeys.DEFAULT - WatchBlockKeys.HABITS).all { it in keys })
+    }
+
+    @Test
+    fun `nothing is sent of a block the mode hides`() {
+        val hidden = setOf("weather", "tasks", "timeline", "gratitude", "mantra", "due")
+        val sent = sent(visibility = personal.copy(hiddenBlocks = hidden))
+
+        // Hidden tasks leave the habits where they were.
+        assertEquals(WatchDaily(blocks = listOf("vitals", "habits")), sent)
+        assertEquals(listOf("weather", "tasks", "habits", "timeline", "gratitude", "mantra", "due"), sent(visibility = personal.copy(screenShareSafe = true)).blocks)
+    }
+
+    @Test
+    fun `the forecast without its unit or its place`() {
+        assertEquals(WatchWeather("🌧️", "10°", "Rainy"), sent().weather)
+        assertEquals(WatchWeather("🌧️", "10°", ""), sent(daily.copy(weather = daily.weather!!.copy(code = 1234))).weather)
+        assertNull(sent(daily.copy(weather = null)).weather)
+        assertFalse(BridgeCodec.encode(WatchStateBuilder.build(inputs().copy(daily = daily))).decodeToString().contains("Somewhere"))
+    }
+
+    @Test
+    fun `the timeline by time, the game sessions among it, in plain words`() {
+        val games = listOf(GameDayLine(game("Hades"), LocalTime.of(16, 5), 125))
+
+        assertEquals(
+            listOf(
+                WatchMoment("09:10", "Walk with a friend"),
+                WatchMoment("14:00", "Planning"),
+                WatchMoment("16:05", "🎮 Hades · 2 h 05"),
+                WatchMoment("18:30", "Cinema")
+            ),
+            sent(daily.copy(games = games)).timeline
+        )
+    }
+
+    @Test
+    fun `a long timeline keeps its latest entries and counts the others`() {
+        val entries = List(30) { TimelineEntryEntity(date = day, time = LocalTime.of(8, 0).plusMinutes(it * 20L), content = "Entry $it") }
+        val sent = sent(daily.copy(timeline = entries))
+
+        assertEquals(WatchLimits.TIMELINE, sent.timeline.size)
+        assertEquals(6, sent.earlier)
+        assertEquals("Entry 6", sent.timeline.first().text)
+        assertTrue(sent(daily.copy(timeline = listOf(entries[0].copy(content = "x".repeat(500))))).timeline.single().text.length <= WatchLimits.SENTENCE)
+    }
+
+    @Test
+    fun `what's due, the notes' lines then the chores as one`() {
+        assertEquals(
+            WatchDue(
+                items = listOf(WatchDueItem("Renew the passport", "Papers", 2), WatchDueItem("Send the form", "Garden", 0)),
+                chores = WatchDueChores(2, "Kitchen, Bathroom", 9)
+            ),
+            sent().due
+        )
+        val many = sent(daily.copy(due = List(11) { DueItem(DueKind.ACTION, "Action $it", day, "A note", "A.md") })).due!!
+        assertEquals(WatchLimits.DUE, many.items.size)
+        assertEquals(3, many.more)
+        assertEquals(11, many.count)
+        // Read and nothing due is not the same as not read.
+        assertEquals(WatchDue(), sent(daily.copy(due = emptyList())).due)
+        assertNull(sent(daily.copy(due = null)).due)
+    }
+
+    @Test
+    fun `the gratitude and the mantra, blank lines left out`() {
+        assertEquals(listOf("Coffee on the balcony"), sent().gratitude)
+        assertEquals("One thing at a time", sent().mantra)
+        assertNull(sent(daily.copy(mantra = " ")).mantra)
+        assertEquals(WatchLimits.GRATITUDE, sent(daily.copy(gratitude = List(9) { "Line $it" })).gratitude.size)
+    }
+
+    @Test
+    fun `the heart figures travel when they were measured`() {
+        val measured = WatchHealthInputs(metrics = metrics(steps = 1, sleep = 2).copy(hrvRmssdMs = 41.6, restingHeartRate = 58))
+        assertEquals(42, WatchStateBuilder.build(inputs().copy(health = measured)).vitals?.hrvMs)
+        assertEquals(58, WatchStateBuilder.build(inputs().copy(health = measured)).vitals?.restingHeartRate)
+
+        assertNull(WatchStateBuilder.build(inputs()).vitals?.hrvMs)
+        assertNull(WatchStateBuilder.build(inputs()).vitals?.restingHeartRate)
+    }
+
     @Test
     fun `the prompts the watch posts follow the mode, and a read-only phone sends none`() {
         val at = inputs().now

@@ -30,8 +30,7 @@ import java.util.UUID
  * The app's Today and Session pages (14.1, WO5): what they draw from (the phone's last state, what
  * waits in the outbox, the phone's reach, as the tiles), and their taps. A tap is built against the
  * state with what waits applied, read afresh, one tap at a time, so two quick taps act as two (a second
- * mode tap moves on from the mode the first one left); it is kept in the outbox until the phone
- * answers, then sent. The tap's moment is taken as it is made.
+ * tick takes the first one back); it is kept in the outbox until the phone answers, then sent. The tap's moment is taken as it is made.
  */
 class HomeViewModel(private val graph: WearGraph) : ViewModel() {
 
@@ -55,8 +54,6 @@ class HomeViewModel(private val graph: WearGraph) : ViewModel() {
     fun tickHabit(habitId: String) = act { view, _, id, at -> TodayTaps.habit(view, habitId, id, at) }
 
     fun setHabitValue(habitId: String, value: Double) = act { view, _, id, at -> TodayTaps.habitValue(view, habitId, value, id, at) }
-
-    fun cycleMode(from: String) = act { view, _, id, at -> TodayTaps.mode(view, from, id, at) }
 
     /** One of the Session page's taps, which are the Session tile's. */
     fun tap(tap: Tap) = act { view, pending, id, at -> TileTaps.action(tap, view, pending, id, at) }

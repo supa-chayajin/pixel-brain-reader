@@ -4,7 +4,7 @@
     <string name="tile_mood_label">Mood</string>
     <string name="tile_mood_description">Log a check-in with a face, then its energy, words and tags.</string>
     <string name="tile_today_label">Today</string>
-    <string name="tile_today_description">Today\'s tasks and habits, tick the next task, switch the mode.</string>
+    <string name="tile_today_description">Today\'s weather, tasks, habits, mood and health, and what comes next.</string>
     <string name="tile_session_label">Session</string>
     <string name="tile_session_description">Start Focus or a game, follow the one running, stop it.</string>
     <string name="tile_work_label">Work</string>

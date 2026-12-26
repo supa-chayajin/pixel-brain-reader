@@ -2,7 +2,12 @@ package cloud.wafflecommons.pixelbrainreader.data.wear
 
 import cloud.wafflecommons.pixelbrainreader.bridge.BridgeText
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchActions
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchBlockKeys
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchCheckIn
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchDaily
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchDue
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchDueChores
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchDueItem
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchFocus
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchGame
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchHabit
@@ -12,6 +17,7 @@ import cloud.wafflecommons.pixelbrainreader.bridge.WatchMeeting
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchModeKeys
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchModeStyle
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchModes
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchMoment
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchMood
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchMoodToday
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchNextAction
@@ -23,10 +29,16 @@ import cloud.wafflecommons.pixelbrainreader.bridge.WatchState
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchTask
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchTasks
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchVitals
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchWeather
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchWord
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchWork
+import cloud.wafflecommons.pixelbrainreader.data.daily.DueItem
+import cloud.wafflecommons.pixelbrainreader.data.daily.DueKind
+import cloud.wafflecommons.pixelbrainreader.data.daily.DueToday
 import cloud.wafflecommons.pixelbrainreader.data.focus.FocusSession
+import cloud.wafflecommons.pixelbrainreader.data.games.GameDayLine
 import cloud.wafflecommons.pixelbrainreader.data.games.GameSessionGuard
+import cloud.wafflecommons.pixelbrainreader.data.games.GameTimeline
 import cloud.wafflecommons.pixelbrainreader.data.games.RunningGame
 import cloud.wafflecommons.pixelbrainreader.data.games.SessionCheck
 import cloud.wafflecommons.pixelbrainreader.data.health.DailyHealthMetrics
@@ -34,6 +46,7 @@ import cloud.wafflecommons.pixelbrainreader.data.health.RecoveryStatus
 import cloud.wafflecommons.pixelbrainreader.data.local.entity.DailyTaskEntity
 import cloud.wafflecommons.pixelbrainreader.data.local.entity.TimelineEntryEntity
 import cloud.wafflecommons.pixelbrainreader.data.meetings.MeetingPrep
+import cloud.wafflecommons.pixelbrainreader.data.model.DailySection
 import cloud.wafflecommons.pixelbrainreader.data.model.HabitConfig
 import cloud.wafflecommons.pixelbrainreader.data.model.HabitLogEntry
 import cloud.wafflecommons.pixelbrainreader.data.model.HabitStatus
@@ -49,11 +62,18 @@ import cloud.wafflecommons.pixelbrainreader.data.mood.MoodQuadrant
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodRows
 import cloud.wafflecommons.pixelbrainreader.data.repository.MoodEntry
 import cloud.wafflecommons.pixelbrainreader.data.repository.MoodTagCategory
+import cloud.wafflecommons.pixelbrainreader.data.repository.WeatherData
+import cloud.wafflecommons.pixelbrainreader.data.repository.skyWords
+import cloud.wafflecommons.pixelbrainreader.data.work.ProjectFormat
 import cloud.wafflecommons.pixelbrainreader.ui.mood.MoodTagCategories
 import cloud.wafflecommons.pixelbrainreader.domain.lifeos.HabitScheduler
 import cloud.wafflecommons.pixelbrainreader.domain.lifeos.HabitValues
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+import java.util.Locale
+import kotlin.math.roundToInt
 
 /** The three modes under the bridge's keys ([WatchModeKeys]). */
 object WearModes {
@@ -129,6 +149,22 @@ data class WatchHealthInputs(
     val measuredAt: Long? = null
 )
 
+/** What Daily shows beside the tasks, the mood and the health (15.0). */
+data class WatchDailyInputs(
+    /** Daily's blocks as the screen lays them out: the shown ones, then "More today"'s, each in the owner's order. */
+    val order: List<DailySection> = DailySection.entries,
+    /** Today's forecast as last read; null before it. */
+    val weather: WeatherData? = null,
+    /** The board's entries, by time. */
+    val timeline: List<TimelineEntryEntity> = emptyList(),
+    /** The day's game sessions, which Daily shows among them. */
+    val games: List<GameDayLine> = emptyList(),
+    val gratitude: List<String> = emptyList(),
+    val mantra: String? = null,
+    /** Read only while the mode shows the block; null otherwise, or when it couldn't be read. */
+    val due: List<DueItem>? = null
+)
+
 /** What the phone knows at one moment ([WatchStateSource]); [WatchStateBuilder] turns it into the watch's state. */
 data class WatchStateInputs(
     val day: LocalDate,
@@ -151,14 +187,17 @@ data class WatchStateInputs(
     /** Read only while health can show; null otherwise, or when it couldn't be read. */
     val health: WatchHealthInputs? = null,
     /** The prompts the phone keeps for the watch (14.1, WO7), as [WatchPromptStore] holds them. */
-    val prompts: List<KeptPrompt> = emptyList()
+    val prompts: List<KeptPrompt> = emptyList(),
+    val daily: WatchDailyInputs = WatchDailyInputs()
 )
 
 /**
  * The watch's state (v14, WO2), pure: what the phone reads, cut to what the watch shows, under
- * RFC-010 §4's privacy rules. Never the private journal, People, a note's content, a check-in's
- * note or the child's name; the Work glances in Work mode only (never under screen-share safe); the
- * vitals and today's check-ins never under screen-share safe. Each list capped ([WatchLimits]), each
+ * RFC-010 §4's privacy rules as the owner amended them on 2026-12-26. Never the private journal,
+ * People, a check-in's note or the child's name; of the notes' content only what Daily shows (15.0:
+ * the day's timeline, gratitude and mantra, the lines due), nothing of a block the mode hides; the
+ * Work glances in Work mode only (never under screen-share safe); the vitals and today's check-ins
+ * never under screen-share safe. Each list capped ([WatchLimits]), each
  * text on one line.
  */
 object WatchStateBuilder {
@@ -179,7 +218,8 @@ object WatchStateBuilder {
             work = if (visibility.workContextHidden) null else work(inputs.work ?: WatchWorkInputs(), inputs.day, inputs.zone, inputs.now),
             vitals = if (visibility.hideHealth) null else vitals(inputs.health ?: WatchHealthInputs()),
             // A read-only phone posts none of them (settled decision #18).
-            prompts = if (inputs.readOnly) emptyList() else WatchPromptRules.forState(inputs.prompts, visibility, inputs.now)
+            prompts = if (inputs.readOnly) emptyList() else WatchPromptRules.forState(inputs.prompts, visibility, inputs.now),
+            daily = daily(inputs.daily, visibility, inputs.day)
         )
     }
 
@@ -373,9 +413,64 @@ object WatchStateBuilder {
                 RecoveryStatus.NO_DATA, RecoveryStatus.BUILDING_BASELINE, null -> null
             },
             // The time of what was read: none without today's metrics.
-            measuredAt = inputs.measuredAt?.takeIf { it > 0L && inputs.metrics != null }
+            measuredAt = inputs.measuredAt?.takeIf { it > 0L && inputs.metrics != null },
+            // 0 = not measured, as everywhere in the metrics.
+            hrvMs = inputs.metrics?.hrvRmssdMs?.takeIf { it.isFinite() && it >= 1.0 }?.roundToInt(),
+            restingHeartRate = inputs.metrics?.restingHeartRate?.takeIf { it > 0 }
         )
     }
+
+    /** The rest of Daily (15.0), only the blocks the mode shows. */
+    private fun daily(inputs: WatchDailyInputs, visibility: Visibility, day: LocalDate): WatchDaily {
+        val blocks = blocks(inputs.order, visibility)
+        val timeline = if (WatchBlockKeys.TIMELINE in blocks) timeline(inputs.timeline, inputs.games) else emptyList()
+        return WatchDaily(
+            blocks = blocks,
+            weather = inputs.weather?.takeIf { WatchBlockKeys.WEATHER in blocks }?.let {
+                WatchWeather(it.emoji, it.temperature.removeSuffix("C"), skyWords(it.code).orEmpty())
+            },
+            timeline = timeline.takeLast(WatchLimits.TIMELINE),
+            earlier = (timeline.size - WatchLimits.TIMELINE).coerceAtLeast(0),
+            due = inputs.due?.takeIf { WatchBlockKeys.DUE in blocks }?.let { due(it, day) },
+            gratitude = if (WatchBlockKeys.GRATITUDE in blocks) inputs.gratitude.mapNotNull(::sentence).take(WatchLimits.GRATITUDE) else emptyList(),
+            mantra = inputs.mantra?.takeIf { WatchBlockKeys.MANTRA in blocks }?.let(::sentence)
+        )
+    }
+
+    /**
+     * The blocks the watch shows, in Daily's order: the ones it can draw that the mode doesn't hide, the
+     * habits right after the tasks' place (Daily has no block for them), no health while it is hidden.
+     */
+    private fun blocks(order: List<DailySection>, visibility: Visibility): List<String> =
+        (order + DailySection.entries).distinct()
+            .flatMap { if (it == DailySection.TASKS) listOf(it.key, WatchBlockKeys.HABITS) else listOf(it.key) }
+            .filter { it in WatchBlockKeys.DEFAULT && it !in visibility.hiddenBlocks }
+            .filterNot { it == WatchBlockKeys.VITALS && visibility.hideHealth }
+
+    /** The board's entries and the day's game sessions by time, as Daily shows them; a calendar entry under its meeting's name. */
+    private fun timeline(entries: List<TimelineEntryEntity>, games: List<GameDayLine>): List<WatchMoment> =
+        (entries.map { it.time to if (it.googleEventId != null) MeetingPrep.topic(it.content) else it.content } + games.map { it.start to GameTimeline.shown(it) })
+            .sortedBy { (time, _) -> time }
+            .mapNotNull { (time, text) -> sentence(text)?.let { WatchMoment(CLOCK.format(time), it) } }
+
+    /** The notes' lines, the oldest first as the block lists them, then the chores as one line. */
+    private fun due(items: List<DueItem>, day: LocalDate): WatchDue {
+        val notes = items.filter { it.kind != DueKind.CHORE }
+        val listed = notes.take(WatchLimits.DUE).map {
+            WatchDueItem(BridgeText.line(ProjectFormat.plainText(it.text)), BridgeText.line(it.context), daysLate(it.due, day))
+        }
+        val chores = DueToday.choreSummary(items)?.let {
+            WatchDueChores(it.count, BridgeText.line(it.rooms.joinToString(", ")), daysLate(it.oldestDue, day))
+        }
+        return WatchDue(items = listed, more = notes.size - listed.size, chores = chores)
+    }
+
+    private fun daysLate(due: LocalDate, day: LocalDate): Int =
+        ChronoUnit.DAYS.between(due, day).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+
+    /** One line of the owner's words, without their markdown; null when nothing is left of it. */
+    private fun sentence(text: String): String? =
+        BridgeText.line(ProjectFormat.plainText(text), WatchLimits.SENTENCE).takeIf { it.isNotEmpty() }
 
     /** A game page's file name, when its title can't be read: "Games/A game/A game.md" → "A game". */
     private fun titleOf(page: String): String = page.substringAfterLast('/').removeSuffix(".md")
@@ -390,4 +485,5 @@ object WatchStateBuilder {
 
     private const val MINUTES_PER_HOUR = 60
     private const val TIME_LENGTH = 8
+    private val CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.US)
 }

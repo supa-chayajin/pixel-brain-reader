@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Today page (15.0), the timeline's heading: Material's Pentagon, white, tinted by the watch's colours. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="100"
+    android:viewportHeight="100">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M50.00,2.96C53.47,2.96 56.95,4.01 59.92,6.11C70.96,13.90 82.01,21.70 93.05,29.49C98.97,33.66 101.45,41.22 99.15,48.09C94.99,60.55 90.83,73.02 86.67,85.49C84.36,92.39 77.91,97.04 70.63,97.04C56.88,97.04 43.12,97.04 29.37,97.04C22.09,97.04 15.64,92.39 13.33,85.49C9.17,73.02 5.01,60.55 0.85,48.09C-1.45,41.22 1.03,33.66 6.95,29.49C17.99,21.70 29.04,13.90 40.08,6.11C43.05,4.01 46.53,2.96 50.00,2.96Z" />
+</vector>

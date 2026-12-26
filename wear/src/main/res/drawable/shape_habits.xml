@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Today page (15.0), the habits' heading: Material's Clover4Leaf, white, tinted by the watch's colours. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="100"
+    android:viewportHeight="100">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M50.00,7.42C50.51,7.03 51.02,6.63 51.53,6.24C63.52,-2.98 80.49,-1.87 91.18,8.82C101.87,19.51 102.98,36.48 93.76,48.47C93.37,48.98 92.97,49.49 92.58,50.00C92.97,50.51 93.37,51.02 93.76,51.53C102.98,63.52 101.87,80.49 91.18,91.18C80.49,101.87 63.52,102.98 51.53,93.76C51.02,93.37 50.51,92.97 50.00,92.58C49.49,92.97 48.98,93.37 48.47,93.76C36.48,102.98 19.51,101.87 8.82,91.18C-1.87,80.49 -2.98,63.52 6.24,51.53C6.63,51.02 7.03,50.51 7.42,50.00C7.03,49.49 6.63,48.98 6.24,48.47C-2.98,36.48 -1.87,19.51 8.82,8.82C19.51,-1.87 36.48,-2.98 48.47,6.24C48.98,6.63 49.49,7.03 50.00,7.42Z" />
+</vector>

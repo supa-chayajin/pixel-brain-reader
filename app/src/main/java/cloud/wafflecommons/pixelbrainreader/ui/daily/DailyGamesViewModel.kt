@@ -40,7 +40,7 @@ internal fun dailyGameRows(day: LocalDate, lines: List<GameDayLine>, arts: Map<S
                 id = "$GAME_ROW_PREFIX${line.start}|${line.page.path}",
                 date = day,
                 time = line.start,
-                content = "🎮 ${line.page.title} · ${GameTimeline.duration(line.minutes)}"
+                content = GameTimeline.shown(line)
             ),
             art = arts[line.page.path] ?: GameArtRules.initialsOnly(line.page.title)
         )

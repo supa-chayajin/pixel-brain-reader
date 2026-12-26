@@ -105,15 +105,21 @@ object WatchRecoveryKeys {
 }
 
 /**
- * The mode icons the watch can draw (14.1, WO3b), by the keys the phone stores for a mode's icon
- * ([WatchModeStyle.icon]). The phone's own list is held to this one by its test, so a new icon there
- * fails until the watch has it too; an icon the watch doesn't have shows the mode's name alone.
+ * Daily's blocks as the bridge names them (15.0; persisted, never renamed): the phone's own block keys,
+ * and [HABITS], which Daily has no block for: the watch shows them right after the tasks.
  */
-object WatchModeIcons {
-    val KEYS: List<String> = listOf(
-        "work", "business", "laptop", "code", "school", "book", "home", "family", "favorite", "weekend", "coffee", "pets",
-        "games", "music", "palette", "fitness", "zen", "park", "travel", "beach", "bedtime", "night", "dnd"
-    )
+object WatchBlockKeys {
+    const val WEATHER = "weather"
+    const val VITALS = "vitals"
+    const val TASKS = "tasks"
+    const val HABITS = "habits"
+    const val TIMELINE = "timeline"
+    const val GRATITUDE = "gratitude"
+    const val MANTRA = "mantra"
+    const val DUE = "due"
+
+    /** Every one, in Daily's default order: what a phone before 15.0 is read as showing. */
+    val DEFAULT: List<String> = listOf(WEATHER, VITALS, TASKS, HABITS, TIMELINE, GRATITUDE, MANTRA, DUE)
 }
 
 /** What the phone's builder keeps the state within: one small Data Layer message, and a watch screen. */
@@ -170,11 +176,23 @@ object WatchLimits {
     /** A prompt's steps: the one the phone is at, and the energy the watch walks by itself after a face. */
     const val PROMPT_STEPS = 2
 
+    /** The timeline's lines sent (15.0), the latest ones: a long day's, and the message stays small. */
+    const val TIMELINE = 24
+
+    /** The notes' lines due sent (15.0), the oldest first; the chores are one line whatever their number. */
+    const val DUE = 8
+
+    /** The day's gratitude lines sent (15.0). */
+    const val GRATITUDE = 6
+
+    /** A line of the timeline, of the gratitude, or the mantra (15.0): words, longer than a label. */
+    const val SENTENCE = 160
+
     /**
-     * A message larger than this is never decoded: far above any real state (well under 20 KB),
-     * below the Data Layer's message limit (about 100 KB).
+     * A message larger than this is never decoded: far above any real state (under 20 KB; the widest one,
+     * three bytes for every character, fits), below the Data Layer's message limit (100 KB).
      */
-    const val MAX_MESSAGE_BYTES = 64 * 1024
+    const val MAX_MESSAGE_BYTES = 96 * 1024
 }
 
 /** Text as the watch shows it, the same on the JVM and on Android (no regex). */

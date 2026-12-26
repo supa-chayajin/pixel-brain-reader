@@ -21,6 +21,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cloud.wafflecommons.pixelbrainreader.R
 import cloud.wafflecommons.pixelbrainreader.data.repository.WeatherData
+import cloud.wafflecommons.pixelbrainreader.data.repository.skyWords
 import androidx.compose.material3.Card
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
@@ -152,14 +153,16 @@ private fun AliveWeatherIcon(
     )
 }
 
+/** The code's picture, and its words as the watch says them too ([skyWords]). */
 private fun mapWeatherCode(code: Int): Pair<Int, String> {
-    return when (code) {
-        0 -> R.drawable.weather_sunny to "Clear Skies"
-        1, 2, 3 -> R.drawable.weather_partly_cloudy to "Partly Cloudy"
-        45, 48 -> R.drawable.weather_fog to "Foggy"
-        51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82 -> R.drawable.weather_rain to "Rainy"
-        71, 73, 75, 77, 85, 86 -> R.drawable.weather_snow to "Snowy"
-        95, 96, 99 -> R.drawable.weather_storm to "Stormy"
-        else -> R.drawable.weather_unknown to "Unknown"
+    val picture = when (code) {
+        0 -> R.drawable.weather_sunny
+        1, 2, 3 -> R.drawable.weather_partly_cloudy
+        45, 48 -> R.drawable.weather_fog
+        51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82 -> R.drawable.weather_rain
+        71, 73, 75, 77, 85, 86 -> R.drawable.weather_snow
+        95, 96, 99 -> R.drawable.weather_storm
+        else -> R.drawable.weather_unknown
     }
+    return picture to (skyWords(code) ?: "Unknown")
 }

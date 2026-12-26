@@ -5,6 +5,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -29,6 +30,7 @@ import cloud.wafflecommons.pixelbrainreader.wear.today.HabitNumberPage
 import cloud.wafflecommons.pixelbrainreader.wear.today.TodayActions
 import cloud.wafflecommons.pixelbrainreader.wear.today.TodayLook
 import cloud.wafflecommons.pixelbrainreader.wear.today.TodayPage
+import kotlinx.coroutines.launch
 
 /**
  * The watch app (14.1, WO5; the owner's Q52): Today · Mood · Session side by side, the page dots at
@@ -47,6 +49,7 @@ fun WatchApp(home: HomeViewModel, mood: MoodViewModel, startPage: WatchPage) {
             val glance = rememberGlance(inputs)
             // Above the pages, so the page shown survives a check-in or a number page.
             val pagerState = rememberPagerState(initialPage = startPage.ordinal) { WatchPage.entries.size }
+            val scope = rememberCoroutineScope()
             var numberOf by rememberSaveable { mutableStateOf<String?>(null) }
             val today = remember(glance) { TodayLook.of(glance) }
             val numberHabit = numberOf?.let { id -> today.habits.firstOrNull { it.id == id } }
@@ -85,10 +88,10 @@ fun WatchApp(home: HomeViewModel, mood: MoodViewModel, startPage: WatchPage) {
                                         look = today,
                                         notKept = notKept,
                                         actions = TodayActions(
-                                            cycleMode = home::cycleMode,
                                             tickTask = home::tickTask,
                                             tickHabit = home::tickHabit,
-                                            openNumber = { numberOf = it }
+                                            openNumber = { numberOf = it },
+                                            openMood = { scope.launch { pagerState.animateScrollToPage(WatchPage.MOOD.ordinal) } }
                                         )
                                     )
                                     WatchPage.MOOD -> {

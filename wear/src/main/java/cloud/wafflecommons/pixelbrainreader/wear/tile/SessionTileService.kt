@@ -96,7 +96,7 @@ class SessionTileService : GlanceTileService() {
                     text(LayoutString("Play again"), typography = Typography.LABEL_SMALL, color = colorScheme.onTertiaryContainer),
                     text(LayoutString(game.title), typography = Typography.LABEL_MEDIUM, color = colorScheme.onTertiaryContainer, maxLines = 1)
                 )
-                val content = row(drawable(R.drawable.ic_mode_games, "mode_games", GAME_ICON_DP, colorScheme.onTertiaryContainer), spacer(width = dp(8f)), words)
+                val content = row(drawable(R.drawable.ic_tile_game, "tile_game", GAME_ICON_DP, colorScheme.onTertiaryContainer), spacer(width = dp(8f)), words)
                 parts += pill(content, colorScheme.tertiaryContainer, game.tap?.let { tapClick(it, nonce) } ?: openSession(),
                     if (game.tap != null) "Play ${game.title} again" else "Last played: ${game.title}")
             }

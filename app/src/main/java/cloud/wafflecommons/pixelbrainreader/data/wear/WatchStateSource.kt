@@ -3,14 +3,19 @@ package cloud.wafflecommons.pixelbrainreader.data.wear
 import cloud.wafflecommons.pixelbrainreader.BuildConfig
 import android.util.Log
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchState
+import cloud.wafflecommons.pixelbrainreader.data.daily.DueItem
+import cloud.wafflecommons.pixelbrainreader.data.daily.DueTodayRepository
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.focus.FocusRepository
+import cloud.wafflecommons.pixelbrainreader.data.games.GameDayLine
 import cloud.wafflecommons.pixelbrainreader.data.games.GameSessionController
 import cloud.wafflecommons.pixelbrainreader.data.games.GamesRepository
 import cloud.wafflecommons.pixelbrainreader.data.health.RecoveryMath
 import cloud.wafflecommons.pixelbrainreader.data.health.RecoveryRepository
 import cloud.wafflecommons.pixelbrainreader.data.local.dao.FileDao
+import cloud.wafflecommons.pixelbrainreader.data.local.dao.GratitudeDao
 import cloud.wafflecommons.pixelbrainreader.data.local.preferences.GamificationPreferences
+import cloud.wafflecommons.pixelbrainreader.data.model.DailySection
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
 import cloud.wafflecommons.pixelbrainreader.data.modes.Visibility
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodTagBook
@@ -21,6 +26,10 @@ import cloud.wafflecommons.pixelbrainreader.data.repository.HealthMetricsReposit
 import cloud.wafflecommons.pixelbrainreader.data.repository.MoodRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.MoodTagCategory
 import cloud.wafflecommons.pixelbrainreader.data.repository.MoodTagRepository
+import cloud.wafflecommons.pixelbrainreader.data.repository.UserPreferencesRepository
+import cloud.wafflecommons.pixelbrainreader.data.repository.WeatherData
+import cloud.wafflecommons.pixelbrainreader.data.repository.WeatherRepository
+import cloud.wafflecommons.pixelbrainreader.ui.daily.DEFAULT_MANTRA
 import cloud.wafflecommons.pixelbrainreader.ui.mood.MoodTagCategories
 import cloud.wafflecommons.pixelbrainreader.data.system.AppClock
 import cloud.wafflecommons.pixelbrainreader.data.work.ProjectArrangementRepository
@@ -75,7 +84,11 @@ class WatchStateSource @Inject constructor(
     private val fileDao: FileDao,
     private val healthMetrics: HealthMetricsRepository,
     private val recovery: RecoveryRepository,
-    private val prompts: WatchPromptStore
+    private val prompts: WatchPromptStore,
+    private val preferences: UserPreferencesRepository,
+    private val weather: WeatherRepository,
+    private val gratitude: GratitudeDao,
+    private val due: DueTodayRepository
 ) {
 
     private val modeNudges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -96,8 +109,9 @@ class WatchStateSource @Inject constructor(
                     combine(sessions(), work(day, visibility), health(day, visibility)) { sessionInputs, workInputs, healthInputs ->
                         Triple(sessionInputs, workInputs, healthInputs)
                     },
-                    prompts.prompts.orEmptyOnFailure("prompts", emptyList())
-                ) { (taskRows, habitRows, moodInputs), (sessionInputs, workInputs, healthInputs), kept ->
+                    prompts.prompts.orEmptyOnFailure("prompts", emptyList()),
+                    daily(day, visibility)
+                ) { (taskRows, habitRows, moodInputs), (sessionInputs, workInputs, healthInputs), kept, dailyInputs ->
                     WatchStateBuilder.build(
                         WatchStateInputs(
                             day = day,
@@ -113,7 +127,8 @@ class WatchStateSource @Inject constructor(
                             sessions = sessionInputs,
                             work = workInputs,
                             health = healthInputs?.copy(sleepFromHabit = habitRows.sleepMinutes),
-                            prompts = kept
+                            prompts = kept,
+                            daily = dailyInputs
                         )
                     )
                 }
@@ -262,6 +277,42 @@ class WatchStateSource @Inject constructor(
             }
             .orEmptyOnFailure("health", null)
     }
+
+    /**
+     * The rest of Daily (15.0), each part by its own source: the order of the screen, the forecast the
+     * phone last read (never fetched from here), the board and the day's game sessions, the gratitude,
+     * the mantra (Daily's own line without one), and what's due while the mode shows it.
+     */
+    private fun daily(day: LocalDate, visibility: Visibility): Flow<WatchDailyInputs> =
+        combine(
+            combine(preferences.dailySectionOrder, preferences.dailyShownSections) { order, shown -> order.sortedBy { it !in shown } }
+                .orEmptyOnFailure("order", DailySection.entries),
+            combine(forecast(day), dashboard.getDashboard(day).map { it?.dailyMantra }.orEmptyOnFailure("mantra", null)) { forecast, mantra ->
+                forecast to (mantra?.takeIf { it.isNotBlank() } ?: DEFAULT_MANTRA)
+            },
+            combine(dashboard.getLiveTimeline(day).orEmptyOnFailure("timeline", emptyList()), gameLines(day)) { entries, lines -> entries to lines },
+            gratitude.getGratitudesForDate(day.toString()).map { lines -> lines.map { it.content } }.orEmptyOnFailure("gratitude", emptyList()),
+            dueItems(day, visibility)
+        ) { order, (forecast, mantra), (entries, lines), thanks, items ->
+            WatchDailyInputs(
+                order = order, weather = forecast, timeline = entries, games = lines,
+                gratitude = thanks, mantra = mantra, due = items
+            )
+        }
+
+    /** Today's forecast as the phone last read it, from its saved copy first, then as a screen reads a new one. */
+    private fun forecast(day: LocalDate): Flow<WeatherData?> = flow {
+        weather.getCachedWeather(day)
+        emitAll(weather.readingsFor(day))
+    }.orEmptyOnFailure("forecast", null)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun gameLines(day: LocalDate): Flow<List<GameDayLine>> =
+        gamesRepository.changes.mapLatest { gamesRepository.dayLines(day) }.orEmptyOnFailure("games' lines", emptyList())
+
+    /** Reads every note, so only while the mode shows the block ([DueTodayRepository.dueFlow]). */
+    private fun dueItems(day: LocalDate, visibility: Visibility): Flow<List<DueItem>?> =
+        if (DailySection.DUE.key in visibility.hiddenBlocks) flowOf(null) else due.dueFlow(day, visibility).orEmptyOnFailure("due", null)
 
     /**
      * A part whose sources fail shows as [empty] and stops following them until the day or the mode

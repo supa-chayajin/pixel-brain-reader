@@ -13,10 +13,17 @@ class HomeTicksTest {
 
     @Test
     fun `with nothing ahead, the watch's midnight, read again at least every minute`() {
-        val glance = TileFixtures.glance(TileFixtures.state())
+        val glance = TileFixtures.glance(TileFixtures.state(vitals = null))
 
         assertEquals(Instant.ofEpochMilli(TileFixtures.at(0, 0, day = 18)), HomeTicks.nextChange(glance))
         assertEquals(HomeTicks.MAX_WAIT_MS, HomeTicks.waitMillis(glance))
+    }
+
+    @Test
+    fun `an entry of the timeline going by`() {
+        val glance = TileFixtures.glance(TileFixtures.state(daily = TileFixtures.daily, vitals = null))
+
+        assertEquals(Instant.ofEpochMilli(TileFixtures.at(14, 0)), HomeTicks.nextChange(glance))
     }
 
     @Test

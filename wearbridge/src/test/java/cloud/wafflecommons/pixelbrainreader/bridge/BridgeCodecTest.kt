@@ -121,6 +121,22 @@ class BridgeCodecTest {
     }
 
     @Test
+    fun `a phone before 15_0 sends no Daily, and a part it leaves out reads as none`() {
+        val old = BridgeCodec.decodeState("""{"v":1,"body":{"day":"2026-12-12","vitals":{"steps":4321}}}""".encodeToByteArray())
+        assertNull(old?.daily)
+        assertEquals(WatchVitals(steps = 4321), old?.vitals)
+
+        val bare = BridgeCodec.decodeState("""{"v":1,"body":{"daily":{"blocks":["habits"],"due":{}}}}""".encodeToByteArray())
+        assertEquals(WatchDaily(blocks = listOf(WatchBlockKeys.HABITS), due = WatchDue()), bare?.daily)
+        assertEquals(0, bare?.daily?.due?.count)
+    }
+
+    @Test
+    fun `what's due counts every line and every chore`() {
+        assertEquals(12, WatchDue(items = List(2) { WatchDueItem("A") }, more = 4, chores = WatchDueChores(6)).count)
+    }
+
+    @Test
     fun `an ack status a newer phone sends reads as failed, so the watch tries again`() {
         val bytes = """{"v":1,"body":{"id":"a1","status":"postponed"}}""".encodeToByteArray()
 
@@ -254,10 +270,10 @@ class BridgeCodecTest {
     }
 
     @Test
-    fun `a full state with every list at its cap stays under 20 KB`() {
+    fun `a full state with every list at its cap stays under 24 KB`() {
         val size = BridgeCodec.encode(fullState()).size
 
-        assertTrue("the full state takes $size bytes", size < 20 * 1024)
+        assertTrue("the full state takes $size bytes", size < 24 * 1024)
     }
 
     @Test
@@ -348,7 +364,23 @@ class BridgeCodecTest {
         ),
         vitals = WatchVitals(
             sleepMinutes = 432, steps = 12_345, recovery = "In your usual range",
-            recoveryLevel = WatchRecoveryKeys.USUAL, measuredAt = at - 3_600_000L
+            recoveryLevel = WatchRecoveryKeys.USUAL, measuredAt = at - 3_600_000L, hrvMs = 42, restingHeartRate = 58
+        ),
+        daily = WatchDaily(
+            blocks = WatchBlockKeys.DEFAULT,
+            weather = WatchWeather("🌧️", "-12°", "Partly Cloudy"),
+            timeline = List(WatchLimits.TIMELINE) { WatchMoment("09:%02d".format(it), sentence(text)) },
+            earlier = 12,
+            due = WatchDue(
+                items = List(WatchLimits.DUE) { WatchDueItem(text, text, daysLate = 120) },
+                more = 40,
+                chores = WatchDueChores(30, text, 90)
+            ),
+            gratitude = List(WatchLimits.GRATITUDE) { sentence(text) },
+            mantra = sentence(text)
         )
     )
+
+    /** [text]'s first character over a whole [WatchLimits.SENTENCE] when it is the widest one, else the text as it is. */
+    private fun sentence(text: String): String = if (text.all { it == text[0] }) text.take(1).repeat(WatchLimits.SENTENCE) else text
 }

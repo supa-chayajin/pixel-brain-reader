@@ -32,6 +32,9 @@ object GameTimeline {
         else -> "${minutes / 60} h %02d".format(minutes % 60)
     }
 
+    /** The line as Daily and the watch show it, without the note's marker. */
+    fun shown(line: GameDayLine): String = "🎮 ${line.page.title} · ${duration(line.minutes)}"
+
     /** What follows the time on the line. */
     fun text(line: GameDayLine): String =
         "🎮 ${MarkdownBurner.singleLine(line.page.title)} · ${duration(line.minutes)} <!--game:${line.page.key}-->"

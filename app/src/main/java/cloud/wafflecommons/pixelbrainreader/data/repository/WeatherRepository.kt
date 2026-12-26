@@ -50,6 +50,17 @@ data class WeatherData(
     val fetchedAt: Long = 0L
 )
 
+/** The sky of a WMO [code] in words, as Daily's weather card and the watch say it; null for a code they don't know. */
+fun skyWords(code: Int): String? = when (code) {
+    0 -> "Clear Skies"
+    1, 2, 3 -> "Partly Cloudy"
+    45, 48 -> "Foggy"
+    51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82 -> "Rainy"
+    71, 73, 75, 77, 85, 86 -> "Snowy"
+    95, 96, 99 -> "Stormy"
+    else -> null
+}
+
 /** Last successful reading for today, persisted so a cold start shows it instantly (no spinner). */
 @Serializable
 private data class CachedWeather(

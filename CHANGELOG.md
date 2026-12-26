@@ -127,6 +127,15 @@ The int8 encoder waits, without a date.
   the tags, a note. Leaving it halfway keeps what was picked, and Delete takes back a tap that slipped.
   The widget no longer counts the day's check-ins, nor asks the energy itself for ten minutes. A widget
   already on the home screen keeps its two rows until it is resized.
+- **The whole day on the watch, without the mode switch** (the owner's hand-off of 2026-12-21 and answers
+  of 2026-12-26): the Today tile's title is the forecast and the date, over six figures (tasks, habits,
+  what's due, the last mood, the sleep, the steps) and what comes next, an event or a task. A tap still
+  ticks a task there, and the mood's box opens the check-in. The app's Today page shows Daily's blocks in
+  the phone's order: the forecast, mood & health with the HRV and the resting heart rate, the tasks, the
+  habits, the timeline, the gratitude, the mantra and what's due; a block the mode hides on Daily is
+  hidden there too. The mode no longer shows on the watch nor changes from it. The lines go from the
+  phone to the watch near it, never through a cloud, and the forecast, the sleep and the steps are what
+  the phone last read that day.
 - **The search index reads faster** (15.0's BM): the first question after a start and a new brain map
   read the stored vectors about four times faster (each value read in place, the same floats to the
   bit, and nothing boxed on the way), and checking whether the index changed, the indexer's look at

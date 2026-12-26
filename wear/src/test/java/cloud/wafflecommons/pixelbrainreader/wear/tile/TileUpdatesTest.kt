@@ -1,11 +1,9 @@
 package cloud.wafflecommons.pixelbrainreader.wear.tile
 
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchAction
-import cloud.wafflecommons.pixelbrainreader.bridge.WatchModeIcons
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchDaily
 import cloud.wafflecommons.pixelbrainreader.wear.bridge.Settled
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 class TileUpdatesTest {
@@ -38,15 +36,20 @@ class TileUpdatesTest {
     }
 
     @Test
-    fun `new vitals ask the Vitals tile only`() {
+    fun `new steps ask the two tiles that show them`() {
         val state = TileFixtures.state(vitals = TileFixtures.vitals.copy(steps = 7000))
 
-        assertEquals(listOf(WatchTile.VITALS), changed(before.copy(state = state)))
+        assertEquals(listOf(WatchTile.TODAY, WatchTile.VITALS), changed(before.copy(state = state)))
     }
 
     @Test
-    fun `every mode icon the phone sends has its drawable`() {
-        WatchModeIcons.KEYS.forEach { assertNotNull(it, ModeIconRes.of(it)) }
-        assertNull(ModeIconRes.of("rocket"))
+    fun `a part of Daily no tile shows asks none`() {
+        val daily = TileFixtures.daily
+        val shown = before.copy(state = TileFixtures.state(daily = daily))
+        fun after(changed: WatchDaily) =
+            TileUpdates.changed(shown, shown.copy(state = TileFixtures.state(daily = changed)), TileFixtures.now, TileFixtures.zone)
+
+        assertEquals(emptyList<WatchTile>(), after(daily.copy(mantra = "Another line", gratitude = emptyList())))
+        assertEquals(listOf(WatchTile.TODAY), after(daily.copy(timeline = emptyList())))
     }
 }

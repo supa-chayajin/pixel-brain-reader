@@ -1,10 +1,9 @@
 package cloud.wafflecommons.pixelbrainreader.wear.tile
 
-import cloud.wafflecommons.pixelbrainreader.bridge.MoodMeterRules
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchAction
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchState
+import cloud.wafflecommons.pixelbrainreader.wear.mood.LastMood
 import cloud.wafflecommons.pixelbrainreader.wear.mood.MoodVocabulary
-import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -61,43 +60,15 @@ data class MoodTileLook(
             }
             if (vocabulary.readOnly) return MoodTileLook(faces, READ_ONLY, "The phone is read-only: check in there", tappable = false)
             if (line != null) return MoodTileLook(faces, TileGlance.stacked(line).split("\n"), line, tappable = true, highlighted = false)
-            waitingCheckIn(pending, today, zone)?.let { mine ->
-                val details = pending.filterIsInstance<WatchAction.MoodDetails>().lastOrNull { it.checkIn == mine.id }
-                // A part the details leave null is the check-in's; "" clears it.
-                val energy = (details?.energy ?: mine.energy)?.takeIf { it.isNotEmpty() }
-                val picked = (details?.quadrant ?: mine.quadrant)?.takeIf { it.isNotEmpty() }
-                val quadrant = MoodMeterRules.quadrantOf(mine.score, energy, picked)?.let(vocabulary::quadrantLabel)
-                return lastLook(faces, vocabulary.face(mine.score), TileGlance.time(mine.at, zone), vocabulary.scoreWord(mine.score), mine.score, quadrant, waiting = true)
-            }
-            val last = state?.mood?.today?.last?.takeIf { state.day == today.toString() && it.score in 1..5 }
+            val last = LastMood.of(state, today, pending, zone)
                 ?: return MoodTileLook(faces, bottom = emptyList(), bottomDescription = null, tappable = true)
-            val quadrant = last.quadrant?.takeIf { it.isNotBlank() }?.let(vocabulary::quadrantLabel)
-            return lastLook(faces, last.face.ifBlank { vocabulary.face(last.score) }, last.time, vocabulary.scoreWord(last.score), last.score, quadrant, waiting = false)
-        }
-
-        /** The newest check-in logged on the watch on [today] and still waiting for the phone. */
-        private fun waitingCheckIn(pending: List<WatchAction>, today: LocalDate, zone: ZoneId): WatchAction.LogMood? =
-            pending.filterIsInstance<WatchAction.LogMood>()
-                .filter { it.score in 1..5 && Instant.ofEpochMilli(it.at).atZone(zone).toLocalDate() == today }
-                .maxByOrNull { it.at }
-
-        private fun lastLook(
-            faces: List<Face>,
-            face: String,
-            time: String,
-            scoreWord: String?,
-            score: Int,
-            quadrant: String?,
-            waiting: Boolean
-        ): MoodTileLook {
-            val word = scoreWord ?: "$score out of 5"
             return MoodTileLook(
                 faces = faces,
-                bottom = listOfNotNull("Last $face $time", quadrant),
-                bottomDescription = "Last check-in at $time: $word" + (quadrant?.let { ", $it" } ?: "") +
-                    if (waiting) ", waiting for the phone" else "",
+                bottom = listOfNotNull("Last ${last.face} ${last.time}", last.quadrant),
+                bottomDescription = "Last check-in at ${last.time}: ${last.said}" + (last.quadrant?.let { ", $it" } ?: "") +
+                    if (last.waiting) ", waiting for the phone" else "",
                 tappable = true,
-                waiting = waiting
+                waiting = last.waiting
             )
         }
     }

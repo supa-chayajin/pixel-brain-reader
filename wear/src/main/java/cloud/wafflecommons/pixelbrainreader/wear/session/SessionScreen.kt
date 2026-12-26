@@ -164,7 +164,7 @@ private fun PlayAgain(game: SessionTileLook.Game, onTap: (Tap) -> Unit) {
             secondaryContentColor = colors.onTertiaryContainer,
             iconColor = colors.onTertiaryContainer
         ),
-        icon = { Icon(painterResource(R.drawable.ic_mode_games), contentDescription = null) },
+        icon = { Icon(painterResource(R.drawable.ic_tile_game), contentDescription = null) },
         secondaryLabel = { Text(game.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         label = { Text(PLAY_AGAIN) }
     )

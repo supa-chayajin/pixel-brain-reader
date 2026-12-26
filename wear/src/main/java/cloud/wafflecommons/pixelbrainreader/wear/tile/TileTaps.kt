@@ -9,9 +9,6 @@ sealed interface Tap {
     /** Ticks the next open task. */
     data class TickTask(val taskId: String) : Tap
 
-    /** The next mode after [from], the mode the edge button showed. */
-    data class CycleMode(val from: String) : Tap
-
     /** A Focus session of [minutes]. */
     data class StartFocus(val minutes: Int) : Tap
 
@@ -40,7 +37,6 @@ object TileTaps {
     /** The clickable id of [tap] in the layout drawn as [nonce]. */
     fun id(tap: Tap, nonce: String): String = nonce + SEPARATOR + when (tap) {
         is Tap.TickTask -> "t" + SEPARATOR + tap.taskId
-        is Tap.CycleMode -> "m" + SEPARATOR + tap.from
         is Tap.StartFocus -> "f" + SEPARATOR + tap.minutes
         is Tap.PlayAgain -> "g" + SEPARATOR + tap.gameKey
         is Tap.StopFocus -> "sf" + SEPARATOR + tap.startedAt
@@ -54,7 +50,6 @@ object TileTaps {
         val arg = parts[2]
         return when (parts[1]) {
             "t" -> arg.takeIf { it.isNotEmpty() }?.let(Tap::TickTask)
-            "m" -> arg.takeIf { it.isNotEmpty() }?.let(Tap::CycleMode)
             "f" -> arg.toIntOrNull()?.takeIf { it > 0 }?.let(Tap::StartFocus)
             "g" -> Tap.PlayAgain(arg)
             "sf" -> arg.toLongOrNull()?.let(Tap::StopFocus)
@@ -66,9 +61,8 @@ object TileTaps {
 
     /**
      * The action [tap] sends, as [id] tapped [at], when it still applies to [view] (the task still open,
-     * the mode still the one shown, no session running or the last one over by time as the looks show
-     * it, the session shown still running): null
-     * otherwise, so a tap answered twice never acts twice. A stop or a keep names a start still in
+     * no session running or the last one over by time as the looks show it, the session shown still
+     * running): null otherwise, so a tap answered twice never acts twice. A stop or a keep names a start still in
      * [pending] by its id, which the outbox sends only after it; else the start the tile showed.
      */
     fun action(tap: Tap, view: PendingView, pending: List<WatchAction>, id: String, at: Long): WatchAction? {
@@ -78,7 +72,6 @@ object TileTaps {
         return when (tap) {
             is Tap.TickTask -> state.tasks.items.firstOrNull { it.id == tap.taskId && !it.done }
                 ?.let { WatchAction.ToggleTask(id, at, taskId = it.id, done = true) }
-            is Tap.CycleMode -> if (state.mode.current == tap.from) WatchAction.CycleMode(id, at, from = tap.from) else null
             is Tap.StartFocus -> if (sessions.focus?.isOver(at) != false && sessions.focusOffered) WatchAction.StartFocus(id, at, tap.minutes) else null
             is Tap.PlayAgain -> if (sessions.game?.isOver(at) != false && !sessions.nextGame.isNullOrBlank()) {
                 WatchAction.StartGame(id, at, page = tap.gameKey.takeIf { it.isNotBlank() })

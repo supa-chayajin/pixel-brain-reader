@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Today page (15.0), what's due, its heading: Material's Gem, white, tinted by the watch's colours. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="100"
+    android:viewportHeight="100">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M49.94,100.00C49.13,100.00 48.31,99.96 47.51,99.87C43.55,99.46 39.75,97.72 32.15,94.24C25.99,91.42 19.83,88.59 13.66,85.77C5.26,81.91 0.40,72.98 1.74,63.83C3.12,54.36 4.50,44.89 5.89,35.41C6.78,29.28 10.14,23.77 15.18,20.16C22.72,14.76 30.26,9.35 37.80,3.95C41.39,1.37 45.71,-0.01 50.13,0.00C54.55,0.01 58.86,1.41 62.44,4.00C69.96,9.43 77.48,14.86 85.00,20.29C90.03,23.93 93.36,29.44 94.23,35.58C95.58,45.06 96.93,54.54 98.28,64.01C99.58,73.17 94.68,82.09 86.26,85.91C80.09,88.71 73.92,91.51 67.74,94.31C60.13,97.76 56.33,99.49 52.37,99.88C51.56,99.96 50.75,100.00 49.94,100.00Z" />
+</vector>

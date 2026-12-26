@@ -20,7 +20,7 @@ class TileTapsTest {
     @Test
     fun `every tap comes back from its id`() {
         val taps = listOf(
-            Tap.TickTask("t1"), Tap.TickTask("a|b"), Tap.CycleMode("work"), Tap.StartFocus(25), Tap.PlayAgain("k1"),
+            Tap.TickTask("t1"), Tap.TickTask("a|b"), Tap.StartFocus(25), Tap.PlayAgain("k1"),
             Tap.PlayAgain(""), Tap.StopFocus(started), Tap.StopGame(started), Tap.KeepPlaying(started)
         )
         taps.forEach { assertEquals(it, TileTaps.parse(TileTaps.id(it, "n1"))) }
@@ -28,7 +28,7 @@ class TileTapsTest {
 
     @Test
     fun `an id no tile drew is no tap`() {
-        listOf(null, "", "n1", "n1|t", "|t|t1", "n1|t|", "n1|m|", "n1|x|1", "n1|f|0", "n1|f|ten", "n1|sf|soon", "today_tasks_n1")
+        listOf(null, "", "n1", "n1|t", "|t|t1", "n1|t|", "n1|m|work", "n1|x|1", "n1|f|0", "n1|f|ten", "n1|sf|soon", "today_tasks_n1")
             .forEach { assertNull(it, TileTaps.parse(it)) }
     }
 
@@ -40,14 +40,6 @@ class TileTapsTest {
         // Answered twice: the tick already waiting shows the task done, so the second does nothing.
         val waiting = listOf(WatchAction.ToggleTask("a", at - 1, taskId = "t1", done = true))
         assertNull(action(Tap.TickTask("t1"), TileFixtures.state(), waiting))
-    }
-
-    @Test
-    fun `a mode tap names the mode it showed, and does nothing once the mode moved`() {
-        assertEquals(WatchAction.CycleMode("id", at, from = "work"), action(Tap.CycleMode("work"), TileFixtures.state()))
-        val moved = listOf(WatchAction.CycleMode("a", at - 1, from = "work"))
-        assertNull(action(Tap.CycleMode("work"), TileFixtures.state(), moved))
-        assertEquals(WatchAction.CycleMode("id", at, from = "personal"), action(Tap.CycleMode("personal"), TileFixtures.state(), moved))
     }
 
     @Test
@@ -109,7 +101,7 @@ class TileTapsTest {
     @Test
     fun `nothing acts on a read-only phone`() {
         val readOnly = TileFixtures.state(readOnly = true)
-        listOf(Tap.TickTask("t1"), Tap.CycleMode("work"), Tap.StartFocus(25), Tap.PlayAgain("k1"))
+        listOf(Tap.TickTask("t1"), Tap.StartFocus(25), Tap.PlayAgain("k1"))
             .forEach { assertNull(it.toString(), action(it, readOnly)) }
     }
 }

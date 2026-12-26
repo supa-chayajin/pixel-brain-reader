@@ -6,9 +6,10 @@ import kotlinx.serialization.Serializable
  * What the watch shows (v14, WO2; RFC-010 §3): its tiles, complications and app read this one
  * snapshot, which the phone sends when it changes (never on a timer) and when the watch says hello.
  *
- * Built by the phone's pure builder, which applies the privacy rules (RFC-010 §4): never the private
- * journal, People or any note's content; [work] in Work mode only; [vitals] and today's mood never
- * under screen-share safe. Every field of the state itself has a default, so a part a newer phone
+ * Built by the phone's pure builder, which applies the privacy rules (RFC-010 §4, amended by the owner
+ * on 2026-12-26): never the private journal or People; of the notes' content, only what Daily shows
+ * ([daily]: the day's timeline, gratitude and mantra, and the lines due), between the two devices
+ * alone; [work] in Work mode only; [vitals] and today's mood never under screen-share safe. Every field of the state itself has a default, so a part a newer phone
  * adds or drops never makes an older watch drop the whole state. Inside the parts, a field without a
  * default (an id, a label) is never dropped, renamed or made nullable, and a default never changes:
  * a value equal to its default isn't written, so the default is part of the protocol.
@@ -40,7 +41,9 @@ data class WatchState(
      * (a meeting's and a 1:1's), never a note's text, People or the private journal. A 14.0 watch
      * ignores them, and the phone's own copies then reach its wrist as before.
      */
-    val prompts: List<WatchPrompt> = emptyList()
+    val prompts: List<WatchPrompt> = emptyList(),
+    /** The rest of Daily (15.0, the owner's answers of 2026-12-26); null from an older phone. */
+    val daily: WatchDaily? = null
 )
 
 /**
@@ -230,8 +233,57 @@ data class WatchVitals(
     /** Last night's recovery in a few words, as Daily's Mood & health says it. */
     val recovery: String? = null,
     val recoveryLevel: String? = null,
-    val measuredAt: Long? = null
+    val measuredAt: Long? = null,
+    /** Last night's heart rate variability (RMSSD), milliseconds (15.0). */
+    val hrvMs: Int? = null,
+    /** The resting heart rate, beats a minute (15.0). */
+    val restingHeartRate: Int? = null
 )
+
+/**
+ * What Daily shows beside the tasks, the mood and the health (15.0): the blocks the phone's mode shows,
+ * in the owner's order ([blocks], [WatchBlockKeys]; a key this version doesn't know is skipped), and
+ * the ones the watch only reads. Nothing of a block the mode hides is sent.
+ */
+@Serializable
+data class WatchDaily(
+    val blocks: List<String> = emptyList(),
+    val weather: WatchWeather? = null,
+    /** The day's events and moments by time, its game sessions among them; the latest [WatchLimits.TIMELINE]. */
+    val timeline: List<WatchMoment> = emptyList(),
+    /** How many entries before [timeline]'s first were left out. */
+    val earlier: Int = 0,
+    val due: WatchDue? = null,
+    val gratitude: List<String> = emptyList(),
+    val mantra: String? = null
+)
+
+/** The day's forecast as the phone last read it: its picture, its high ("12°") and its sky ("Rainy", "" when unknown). Never the place. */
+@Serializable
+data class WatchWeather(val emoji: String, val temperature: String, val sky: String = "")
+
+/** A line of the timeline: its time ("HH:mm") and its words, without their markdown. */
+@Serializable
+data class WatchMoment(val time: String, val text: String)
+
+/** What's due today or overdue: the first [WatchLimits.DUE] lines of the notes, how many [more] there are, and the chores as one line. */
+@Serializable
+data class WatchDue(
+    val items: List<WatchDueItem> = emptyList(),
+    val more: Int = 0,
+    val chores: WatchDueChores? = null
+) {
+    /** Everything due, each chore counted. */
+    val count: Int get() = items.size + more + (chores?.count ?: 0)
+}
+
+/** A milestone or an action due: its words, what it belongs to, how many days late (0 = today). */
+@Serializable
+data class WatchDueItem(val text: String, val context: String = "", val daysLate: Int = 0)
+
+/** The chores due: how many, their rooms (the most urgent first), the oldest one's days late. */
+@Serializable
+data class WatchDueChores(val count: Int, val rooms: String = "", val daysLate: Int = 0)
 
 /**
  * A notification the watch posts itself (14.1, WO7; the owner's Q53–Q59): the evening check-in,

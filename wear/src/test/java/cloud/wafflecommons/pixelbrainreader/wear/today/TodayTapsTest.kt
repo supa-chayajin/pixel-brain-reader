@@ -4,7 +4,6 @@ import cloud.wafflecommons.pixelbrainreader.bridge.WatchAction
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchActions
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchHabit
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchHabits
-import cloud.wafflecommons.pixelbrainreader.bridge.WatchModes
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchState
 import cloud.wafflecommons.pixelbrainreader.wear.bridge.PendingView
 import cloud.wafflecommons.pixelbrainreader.wear.tile.TileFixtures
@@ -67,20 +66,5 @@ class TodayTapsTest {
         assertNull(TodayTaps.habitValue(view(), "h2", 3.0, "a", at))
         assertNull(TodayTaps.habitValue(view(TileFixtures.state().copy(phoneVersionCode = 140000L)), "h1", 1750.0, "a", at))
         assertNull(TodayTaps.habitValue(view(TileFixtures.state(readOnly = true)), "h1", 1750.0, "a", at))
-    }
-
-    @Test
-    fun `the mode moves on from the mode the page showed, never from another`() {
-        assertEquals(WatchAction.CycleMode("a", at, from = "work"), TodayTaps.mode(view(), "work", "a", at))
-        assertNull(TodayTaps.mode(view(), "personal", "a", at))
-        // A first tap still waiting: the page shows Perso, and the second tap moves on from it.
-        val moved = view(pending = listOf(WatchAction.CycleMode("x", at, from = "work")))
-        assertEquals(WatchAction.CycleMode("a", at, from = "personal"), TodayTaps.mode(moved, "personal", "a", at))
-    }
-
-    @Test
-    fun `no mode tap on a read-only phone or from a mode this version doesn't know`() {
-        assertNull(TodayTaps.mode(view(TileFixtures.state(readOnly = true)), "work", "a", at))
-        assertNull(TodayTaps.mode(view(TileFixtures.state(mode = WatchModes(current = "custom"))), "custom", "a", at))
     }
 }

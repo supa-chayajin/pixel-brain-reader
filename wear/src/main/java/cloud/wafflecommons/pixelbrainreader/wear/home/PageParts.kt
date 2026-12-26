@@ -4,6 +4,8 @@ import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.Looper
 import android.view.Display
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,6 +19,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -52,20 +55,35 @@ object PageText {
     const val WAITING = "Waiting for the phone"
 }
 
-/** A page's title. */
+/** A page's title, with a quieter line under it (Today's date) when it has one. */
 @Composable
-fun PageHeader(title: String) {
+fun PageHeader(title: String, detail: String? = null) {
     ListHeader {
-        Text(title, textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(title, textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
+            if (detail != null) {
+                Text(detail, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
     }
 }
 
-/** A section's heading, with its count ("Tasks · 3/7") when it has one: one heading for TalkBack, "Tasks, 3 of 7 done". */
+/**
+ * A section's heading, with its count ("Tasks · 3/7") when it has one: one heading for TalkBack, "Tasks,
+ * 3 of 7 done". With an [emblem] (15.0's Today page), Daily's block heading in small.
+ */
 @Composable
-fun PageSubHeader(title: String, count: String? = null) {
+fun PageSubHeader(title: String, count: String? = null, emblem: (@Composable BoxScope.() -> Unit)? = null) {
     val spoken = if (count != null) "$title, ${count.replace("/", " of ")} done" else title
-    ListSubHeader(modifier = Modifier.clearAndSetSemantics { contentDescription = spoken; heading() }) {
-        Text(if (count != null) "$title · $count" else title, style = MaterialTheme.typography.labelMedium)
+    ListSubHeader(modifier = Modifier.clearAndSetSemantics { contentDescription = spoken; heading() }, icon = emblem) {
+        if (emblem == null) {
+            Text(if (count != null) "$title · $count" else title, style = MaterialTheme.typography.labelMedium)
+        } else {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+            if (count != null) {
+                Text(count, modifier = Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
     }
 }
 
