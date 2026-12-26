@@ -5,7 +5,9 @@ import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.local.dao.DailyDashboardDao
 import cloud.wafflecommons.pixelbrainreader.data.local.dao.FileContentDao
 import cloud.wafflecommons.pixelbrainreader.data.local.entity.DailyTaskEntity
+import cloud.wafflecommons.pixelbrainreader.data.modes.CalendarLeaves
 import cloud.wafflecommons.pixelbrainreader.data.modes.ContextMode
+import cloud.wafflecommons.pixelbrainreader.data.modes.LeavePeriod
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesConfig
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
 import cloud.wafflecommons.pixelbrainreader.data.modes.Visibility
@@ -56,6 +58,19 @@ class ShutdownTest {
         // The schedule switched off still has its days and hours.
         assertTrue(Shutdown.isDue(config.copy(scheduleEnabled = false), wednesday.atTime(17, 45), null))
         assertTrue(Shutdown.isDue(config.copy(workEnd = "16:30"), wednesday.atTime(16, 0), null))
+    }
+
+    @Test
+    fun `on leave there is no day to close, its first and last day included`() {
+        val evening = { day: LocalDate -> day.atTime(18, 0) }
+        val typed = config.copy(leavePeriods = listOf(LeavePeriod(start = "2026-11-10", end = "2026-11-12")))
+        assertTrue(Shutdown.isDue(typed, evening(wednesday.minusDays(2)), null))
+        listOf(-1L, 0L, 1L).forEach { assertFalse(Shutdown.isDue(typed, evening(wednesday.plusDays(it)), null)) }
+        assertTrue(Shutdown.isDue(typed, evening(wednesday.plusDays(2)), null))
+        // A leave the calendar made counts too, whatever the schedule does; a mistyped one doesn't hide anything.
+        val calendar = LeavePeriod(start = wednesday.toString(), end = wednesday.toString(), source = CalendarLeaves.SOURCE, eventId = "e1")
+        assertFalse(Shutdown.isDue(config.copy(scheduleEnabled = false, leavePeriods = listOf(calendar)), evening(wednesday), null))
+        assertTrue(Shutdown.isDue(config.copy(leavePeriods = listOf(LeavePeriod(start = "11/11/2026", end = "12/11/2026"))), evening(wednesday), null))
     }
 
     // --- What ---
@@ -139,6 +154,18 @@ class ShutdownTest {
         coEvery { modesRepository.currentVisibility() } returns Visibility(mode = ContextMode.PERSONAL)
         assertFalse(repository.state(wednesday.atTime(18, 5))!!.canLogWin)
         assertNull(repository.state(wednesday.atTime(16, 0)))
+    }
+
+    @Test
+    fun `on leave the banner neither shows nor wakes, and it does the day after`() = runTest {
+        assertEquals(wednesday.atTime(17, 30), repository.nextStart(wednesday.atTime(9, 0)))
+        every { modesRepository.config } returns MutableStateFlow(config.copy(leavePeriods = listOf(LeavePeriod(start = wednesday.toString(), end = wednesday.toString()))))
+
+        assertNull(repository.state(wednesday.atTime(17, 40)))
+        assertNull(repository.nextStart(wednesday.atTime(9, 0)))
+
+        assertTrue(repository.state(wednesday.plusDays(1).atTime(17, 40)) != null)
+        assertEquals(wednesday.plusDays(1).atTime(17, 30), repository.nextStart(wednesday.plusDays(1).atTime(9, 0)))
     }
 
     @Test

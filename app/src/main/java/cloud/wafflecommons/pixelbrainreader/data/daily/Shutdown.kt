@@ -1,6 +1,7 @@
 package cloud.wafflecommons.pixelbrainreader.data.daily
 
 import cloud.wafflecommons.pixelbrainreader.data.local.entity.DailyTaskEntity
+import cloud.wafflecommons.pixelbrainreader.data.modes.ModeResolver
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesConfig
 import cloud.wafflecommons.pixelbrainreader.data.vault.VaultSchema
 import java.time.DayOfWeek
@@ -9,9 +10,9 @@ import java.time.LocalDateTime
 
 /**
  * The shutdown ritual (D8, owner 2026-11-11), pure: one Daily banner from [LEAD_MINUTES] before
- * work ends on a work day (Modes' days and hours, whether or not the schedule switches modes) until
- * the day is closed. Unfinished tasks go to tomorrow, to the someday note or nowhere; the rollover
- * (D1) leaves each one alone through its handled key.
+ * work ends on a day worked ([isWorked]: Modes' days and hours, whether or not the schedule switches
+ * modes, never a leave) until the day is closed. Unfinished tasks go to tomorrow, to the someday note
+ * or nowhere; the rollover (D1) leaves each one alone through its handled key.
  */
 object Shutdown {
 
@@ -20,11 +21,18 @@ object Shutdown {
     const val SOMEDAY_TITLE = "Un jour"
     const val WIN_TAG = "victoire"
 
-    /** True from [LEAD_MINUTES] before work ends on a work day until midnight, unless the day was closed. */
+    /**
+     * One of Modes' work days, outside every leave, typed or the calendar's (the owner, 2026-12-21: on
+     * leave there is no day to close).
+     */
+    fun isWorked(config: ModesConfig, day: LocalDate): Boolean =
+        DayOfWeek.from(day).value in config.workDays && ModeResolver.activeLeave(config, day) == null
+
+    /** True from [LEAD_MINUTES] before work ends on a day worked until midnight, unless the day was closed. */
     fun isDue(config: ModesConfig, now: LocalDateTime, closedDay: LocalDate?): Boolean {
         val today = now.toLocalDate()
         if (closedDay == today) return false
-        if (DayOfWeek.from(today).value !in config.workDays) return false
+        if (!isWorked(config, today)) return false
         return !now.isBefore(startOf(config, today))
     }
 

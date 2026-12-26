@@ -48,7 +48,7 @@ class ShutdownRepository @Inject constructor(
 ) {
     private val somedayMutex = Mutex()
 
-    /** The banner at [now], or null when it isn't due (not a work day, too early, closed, read-only). */
+    /** The banner at [now], or null when it isn't due (not a day worked, too early, closed, read-only). */
     suspend fun state(now: LocalDateTime): ShutdownState? = withContext(Dispatchers.IO) {
         if (VaultWriteGate.readOnly) return@withContext null
         val today = now.toLocalDate()
@@ -65,10 +65,10 @@ class ShutdownRepository @Inject constructor(
         )
     }
 
-    /** When the banner starts next today, or null when it already has (or today isn't a work day). */
+    /** When the banner starts next today, or null when it already has (or today isn't worked). */
     fun nextStart(now: LocalDateTime): LocalDateTime? {
         val config = modesRepository.config.value
-        if (java.time.DayOfWeek.from(now).value !in config.workDays) return null
+        if (!Shutdown.isWorked(config, now.toLocalDate())) return null
         return Shutdown.startOf(config, now.toLocalDate()).takeIf { it.isAfter(now) }
     }
 

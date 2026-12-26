@@ -61,8 +61,9 @@ data class ModeOffer(val mode: ContextMode, val label: String)
 
 /**
  * The shutdown ritual's banner (D8, owner 2026-11-11): from 30 minutes before work ends on a work
- * day until the day is closed, re-read on a day change, a return to the app, a task handled, a
- * mode change and a game night (12.17), and woken at its start time. Nothing on a read-only device.
+ * day (never a leave) until the day is closed, re-read on a day change, a return to the app, a task
+ * handled, a mode change, a change in Modes' settings (a leave added after hours changes no mode) and
+ * a game night (12.17), and woken at its start time. Nothing on a read-only device.
  */
 @HiltViewModel
 class ShutdownViewModel @Inject constructor(
@@ -85,6 +86,7 @@ class ShutdownViewModel @Inject constructor(
         viewModelScope.launch { appClock.foregroundEvents.collect { reload() } }
         viewModelScope.launch { preferences.rolloverHandled.collect { reload() } }
         viewModelScope.launch { modesRepository.visibility.collect { reload() } }
+        viewModelScope.launch { modesRepository.config.collect { reload() } }
         viewModelScope.launch { preferences.gameNightDay.collect { reload() } }
     }
 
