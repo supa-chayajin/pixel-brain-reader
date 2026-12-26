@@ -102,4 +102,12 @@ class NoteSegmentsTest {
         val s = NoteSegments.split("Before\n```\n## inside\n| a | b |\n|---|---|")
         assertEquals(1, s.size)
     }
+
+    @Test
+    fun `a line of inline code between three backticks opens no block`() {
+        val note = "```like this``` in a line\n\n## Next\n\n```mermaid\npie\n```"
+        assertEquals(listOf("Next"), NoteSegments.outline(NoteSegments.split(note)).map { it.second.text })
+        assertEquals(listOf(NoteSegment.Mermaid("pie")), NoteSegments.split(note).filterIsInstance<NoteSegment.Mermaid>())
+        assertEquals(listOf("```mermaid\npie\n```"), NoteSegments.codeBlocks(note).map { note.substring(it) })
+    }
 }

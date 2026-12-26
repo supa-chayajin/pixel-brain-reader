@@ -20,6 +20,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.sp
+import cloud.wafflecommons.pixelbrainreader.data.editor.NoteSegments
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -137,11 +138,14 @@ class MarkdownVisualTransformation(
     }
 
     private fun parseMarkdown(text: String): AnnotatedString {
+        val blocks = NoteSegments.codeBlocks(text)
+        // Nothing inside a code block is markdown: a shell script's "# comment" is no heading.
+        fun Regex.outsideCode() = findAll(text).filter { match -> blocks.none { match.groups[1]!!.range.first in it } }
         return buildAnnotatedString {
             append(text)
 
             // 1. Headers (# H1, ## H2...)
-            HEADER.findAll(text).forEach { match ->
+            HEADER.outsideCode().forEach { match ->
                 val hashtags = match.groups[1]!!
                 val content = match.groups[2]!!
 
@@ -171,7 +175,7 @@ class MarkdownVisualTransformation(
             }
 
             // 2. Bold (**text**)
-            BOLD.findAll(text).forEach { match ->
+            BOLD.outsideCode().forEach { match ->
                 val content = match.groups[2]!!
 
                 // Symbols (Subtle)
@@ -187,7 +191,7 @@ class MarkdownVisualTransformation(
             }
 
             // 3. Italic (*text*)
-            ITALIC.findAll(text).forEach { match ->
+            ITALIC.outsideCode().forEach { match ->
                 val content = match.groups[2]!!
 
                 // Symbols (Subtle)
@@ -202,7 +206,7 @@ class MarkdownVisualTransformation(
             }
 
             // 4. Bullets (- item or * item)
-            BULLET.findAll(text).forEach { match ->
+            BULLET.outsideCode().forEach { match ->
                 val symbol = match.groups[1]!!
                 // Style bullet (Muted Gray / highlightColor dimmed)
                 addStyle(
@@ -212,21 +216,12 @@ class MarkdownVisualTransformation(
                 )
             }
 
-            // 5. Code (`text`)
-            CODE.findAll(text).forEach { match ->
-                addStyle(
-                    SpanStyle(
-                        fontFamily = FontFamily.Monospace,
-                        background = codeBackground,
-                        color = highlightColor
-                    ),
-                    match.range.first,
-                    match.range.last + 1
-                )
-            }
+            // 5. Code (`text`, and the blocks between their fences)
+            val code = SpanStyle(fontFamily = FontFamily.Monospace, background = codeBackground, color = highlightColor)
+            (blocks + CODE.outsideCode().map { it.range }).forEach { addStyle(code, it.first, it.last + 1) }
 
             // 6. WikiLinks ([[target]] or [[target|label]]) and Markdown links ([label](url))
-            WIKI_LINK.findAll(text).forEach { match ->
+            WIKI_LINK.outsideCode().forEach { match ->
                 addStyle(
                     SpanStyle(
                         color = highlightColor,
@@ -236,7 +231,7 @@ class MarkdownVisualTransformation(
                     match.range.last + 1
                 )
             }
-            MD_LINK.findAll(text).forEach { match ->
+            MD_LINK.outsideCode().forEach { match ->
                 val label = match.groups[1]
                 val url = match.groups[2]
                 if (label != null) {
@@ -262,7 +257,8 @@ class MarkdownVisualTransformation(
         val BOLD = Regex("(\\*\\*|__)(.*?)\\1")
         val ITALIC = Regex("(?<!\\*)(\\*|_)(?!\\s)(.*?)(?<!\\s)\\1(?!\\*)")
         val BULLET = Regex("^\\s*([-*])\\s+(.*)", RegexOption.MULTILINE)
-        val CODE = Regex("`([^`]+)`")
+        // On one line: a backtick alone, or a fence's, must not pair with another further down.
+        val CODE = Regex("`([^`\\n]+)`")
         val WIKI_LINK = Regex("\\[\\[([^\\]]+)\\]\\]")
         val MD_LINK = Regex("\\[([^\\]]+)\\]\\(([^)]+)\\)")
     }

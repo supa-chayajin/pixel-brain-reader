@@ -89,6 +89,27 @@ object NoteSegments {
     fun outline(segments: List<NoteSegment>): List<Pair<Int, NoteHeading>> =
         segments.withIndex().mapNotNull { (index, s) -> (s as? NoteSegment.Markdown)?.heading?.let { index to it } }
 
+    /** Where the fenced code of [text] is, its fence lines included; a block left open runs to the end. */
+    fun codeBlocks(text: String): List<IntRange> {
+        val out = mutableListOf<IntRange>()
+        var open: Fence? = null
+        var start = 0
+        var at = 0
+        for (line in text.split('\n')) {
+            val fence = open
+            if (fence == null) {
+                open = fenceOf(line)
+                start = at
+            } else if (closes(line, fence)) {
+                out += start until at + line.length
+                open = null
+            }
+            at += line.length + 1
+        }
+        if (open != null) out += start until text.length
+        return out
+    }
+
     fun headingOf(line: String): NoteHeading? =
         HEADING.matchEntire(line)?.let { NoteHeading(it.groupValues[1].length, it.groupValues[2].trim()) }
 
@@ -110,7 +131,10 @@ object NoteSegments {
         val char = trimmed.firstOrNull()?.takeIf { it == '`' || it == '~' } ?: return null
         val length = trimmed.takeWhile { it == char }.length
         if (length < 3) return null
-        return Fence(char, length, trimmed.drop(length).trim())
+        val info = trimmed.drop(length).trim()
+        // "```like this```" on one line is inline code, not a block that opens.
+        if (char == '`' && '`' in info) return null
+        return Fence(char, length, info)
     }
 
     private fun closes(line: String, fence: Fence): Boolean {

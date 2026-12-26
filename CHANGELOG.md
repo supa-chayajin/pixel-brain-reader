@@ -261,6 +261,9 @@ The int8 encoder waits, without a date.
   on Daily did nothing, and coming back to Daily from another tab showed that page again; so did a
   widget's or a notice's "open Daily". Daily shows Daily now, and the tab you're in goes back to its own
   page (Projects: the list). Between the other tabs, each still comes back as you left it.
+- **Code blocks in the editor** (found while checking the diagrams drawn in a note): the text between two
+  code blocks was coloured as code, and a script's "# comment" as a heading. A block is now read as the
+  reader reads it, from its opening fence to its closing one.
 - **No day to close on leave** (the owner's report of 2026-12-21): Daily's "Close the day" banner came
   up on a work day of a leave. It stays away for the whole leave, typed in Settings › Modes or brought
   by the calendar, first and last day included, and goes at once when a leave is added.
