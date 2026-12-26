@@ -21,6 +21,7 @@ import cloud.wafflecommons.pixelbrainreader.data.repository.FileRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.PrivateNoteRepository
 import cloud.wafflecommons.pixelbrainreader.data.sync.GitSyncCoordinator
 import cloud.wafflecommons.pixelbrainreader.data.sync.VaultPushScheduler
+import cloud.wafflecommons.pixelbrainreader.ui.utils.launchToTheEnd
 import com.google.zxing.common.BitMatrix
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -232,28 +233,29 @@ class ConfidentialityViewModel @Inject constructor(
 
     /**
      * Encrypts the note into the private vault and deletes the clear copy. The password must open
-     * the existing private notes; an existing private note with the same title is never replaced.
+     * the existing private notes; an existing private note with the same title is never replaced. It runs
+     * to its end: cut between the two, the clear copy stayed.
      */
     fun moveToPrivate(path: String, title: String, password: CharArray) {
-        viewModelScope.launch {
+        launchToTheEnd {
             try {
                 val safeTitle = title.trim().replace('/', '-').replace('\\', '-').removeSuffix(".md")
                 if (safeTitle.isBlank()) {
                     _messages.send("Give the private note a title.")
-                    return@launch
+                    return@launchToTheEnd
                 }
                 if (!privateNoteRepository.verifyPassword(password)) {
                     _messages.send("Wrong password")
-                    return@launch
+                    return@launchToTheEnd
                 }
                 if (privateNoteRepository.getPrivateNotes().any { it.name == "$safeTitle.md.enc" }) {
                     _messages.send("A private note with this title already exists.")
-                    return@launch
+                    return@launchToTheEnd
                 }
                 val content = fileRepository.readFile(path)
                 if (content == null) {
                     _messages.send("The note is no longer there.")
-                    return@launch
+                    return@launchToTheEnd
                 }
                 privateNoteRepository.createNote(safeTitle, content, password)
                 fileRepository.deleteFile(path).getOrThrow()

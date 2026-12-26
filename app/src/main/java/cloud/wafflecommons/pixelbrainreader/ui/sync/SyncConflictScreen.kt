@@ -66,6 +66,7 @@ import cloud.wafflecommons.pixelbrainreader.ui.components.connectedShapes
 import cloud.wafflecommons.pixelbrainreader.ui.settings.SettingsPage
 import cloud.wafflecommons.pixelbrainreader.ui.settings.SettingsPageScaffold
 import cloud.wafflecommons.pixelbrainreader.ui.utils.isMediumOrWider
+import cloud.wafflecommons.pixelbrainreader.ui.utils.launchToTheEnd
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -158,7 +159,8 @@ class SyncConflictViewModel @Inject constructor(
 
     fun resolve() {
         val chosen = choices.toMap()
-        viewModelScope.launch {
+        // To its end: the sync that follows brings what GitHub's side changed into the app.
+        launchToTheEnd {
             _ui.update { it.copy(resolving = true, error = null) }
             jGitProvider.resolveConflicts(chosen).fold(
                 onSuccess = { pushed ->

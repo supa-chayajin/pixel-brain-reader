@@ -52,6 +52,9 @@ import cloud.wafflecommons.pixelbrainreader.ui.components.FormScaffold
 import cloud.wafflecommons.pixelbrainreader.ui.components.ReadOnlyNotice
 import cloud.wafflecommons.pixelbrainreader.ui.components.PickDateRangeDialog
 import cloud.wafflecommons.pixelbrainreader.ui.components.SectionCard
+import cloud.wafflecommons.pixelbrainreader.ui.utils.launchToTheEnd
+import cloud.wafflecommons.pixelbrainreader.ui.utils.pageOpen
+import cloud.wafflecommons.pixelbrainreader.ui.utils.rememberSay
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
@@ -120,24 +123,31 @@ class LeaveViewModel @Inject constructor(
         }
     }
 
-    fun createHandover(scope: String, start: LocalDate, end: LocalDate, withSummary: Boolean, open: (String) -> Unit) =
-        work("Couldn't write the handover") { open(leaveRepository.createHandover(scope, start, end, withSummary)) }
+    /** Writes the handover and [open]s it; when the page has closed meanwhile (15.0), [say]s where it is. */
+    fun createHandover(scope: String, start: LocalDate, end: LocalDate, withSummary: Boolean, open: (String) -> Unit, say: (String) -> Unit) =
+        work("handover", open, say) { leaveRepository.createHandover(scope, start, end, withSummary) }
 
-    fun createBriefing(withSummary: Boolean, open: (String) -> Unit) = work("Couldn't write the briefing") {
-        val path = leaveRepository.createBriefing(withSummary)
-        if (path == null) _messages.send("No leave ended in the last days.") else open(path)
-    }
+    /** The briefing, as [createHandover]. */
+    fun createBriefing(withSummary: Boolean, open: (String) -> Unit, say: (String) -> Unit) =
+        work("briefing", open, say) { leaveRepository.createBriefing(withSummary) }
 
-    private fun work(failure: String, block: suspend () -> Unit) {
+    /** [write] gives the path of the [what] it wrote, null when there was no leave to write it for. */
+    private fun work(what: String, open: (String) -> Unit, say: (String) -> Unit, write: suspend () -> String?) {
         if (_working.value) return
         _working.value = true
-        viewModelScope.launch {
+        launchToTheEnd {
+            suspend fun tell(line: String) = if (pageOpen) _messages.send(line) else say(line)
             try {
-                block()
+                val path = write()
+                when {
+                    path == null -> tell("No leave ended in the last days.")
+                    pageOpen -> open(path)
+                    else -> say("Your $what is written: ${path.substringAfterLast('/')}")
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _messages.send("$failure: ${e.message}")
+                tell("Couldn't write the $what: ${e.message}")
             } finally {
                 _working.value = false
             }
@@ -160,6 +170,7 @@ fun LeaveScreen(
     val working by viewModel.working.collectAsStateWithLifecycle()
     val visibility by viewModel.visibility.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val say = rememberSay()
     LaunchedEffect(Unit) {
         viewModel.load()
         viewModel.messages.collect { snackbarHostState.showSnackbar(it) }
@@ -214,7 +225,7 @@ fun LeaveScreen(
                     enabled = !readOnly && !working && scope != null && period != null, shapes = ButtonDefaults.shapes(),
                     onClick = {
                         val (start, end) = period ?: return@Button
-                        viewModel.createHandover(scope ?: return@Button, start, end, withSummary, onOpenNote)
+                        viewModel.createHandover(scope ?: return@Button, start, end, withSummary, onOpenNote, say)
                     }
                 ) { Text("Write the handover") }
                 if (working) LoadingIndicator(modifier = Modifier.size(24.dp))
@@ -229,7 +240,7 @@ fun LeaveScreen(
             } ?: "In the ${cloud.wafflecommons.pixelbrainreader.data.work.LeaveDocuments.RETURN_WINDOW_DAYS} days after a leave, a briefing of what changed in your work folders shows here and on the Daily screen."
         ) {
             if (returning != null) {
-                FilledTonalButton(enabled = !readOnly && !working, shapes = ButtonDefaults.shapes(), onClick = { viewModel.createBriefing(withSummary, onOpenNote) }) { Text("Brief me") }
+                FilledTonalButton(enabled = !readOnly && !working, shapes = ButtonDefaults.shapes(), onClick = { viewModel.createBriefing(withSummary, onOpenNote, say) }) { Text("Brief me") }
             }
         }
     }
@@ -248,6 +259,7 @@ fun BackFromLeaveCard(onOpenNote: (String) -> Unit, viewModel: LeaveViewModel = 
     val returning by viewModel.returning.collectAsStateWithLifecycle()
     val visibility by viewModel.visibility.collectAsStateWithLifecycle()
     val working by viewModel.working.collectAsStateWithLifecycle()
+    val say = rememberSay()
     val r = returning ?: return
     if (visibility.hideWork) return
     ElevatedCard(
@@ -263,7 +275,7 @@ fun BackFromLeaveCard(onOpenNote: (String) -> Unit, viewModel: LeaveViewModel = 
                 color = MaterialTheme.colorScheme.onTertiaryContainer
             )
             if (!VaultWriteGate.readOnly) {
-                FilledTonalButton(enabled = !working, shapes = ButtonDefaults.shapes(), onClick = { viewModel.createBriefing(false, onOpenNote) }) { Text("Brief me") }
+                FilledTonalButton(enabled = !working, shapes = ButtonDefaults.shapes(), onClick = { viewModel.createBriefing(false, onOpenNote, say) }) { Text("Brief me") }
             }
         }
     }

@@ -46,6 +46,8 @@ import cloud.wafflecommons.pixelbrainreader.ui.components.EmptyHint
 import cloud.wafflecommons.pixelbrainreader.ui.components.FormScaffold
 import cloud.wafflecommons.pixelbrainreader.ui.components.ReadOnlyNotice
 import cloud.wafflecommons.pixelbrainreader.ui.components.SectionCard
+import cloud.wafflecommons.pixelbrainreader.ui.utils.launchToTheEnd
+import cloud.wafflecommons.pixelbrainreader.ui.utils.pageOpen
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
@@ -55,12 +57,41 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
+import javax.inject.Singleton
+
+/** Where a hand-off composer was opened from: a project or a note's folder, and the text it was given. */
+data class HandoffPlace(val root: String?, val given: String)
+
+/** What a composer holds: the project picked, the kind (null for a plain note) and the text. */
+data class HandoffDraft(val root: String?, val kind: String?, val text: String)
+
+/**
+ * The hand-offs typed and not sent, until they are (15.0): a tap on a tab closes the composer opened over
+ * Daily, and what was typed in it finds its place again when it opens from there. In memory only.
+ */
+@Singleton
+class HandoffDrafts @Inject constructor() {
+    private val unsent = ConcurrentHashMap<HandoffPlace, HandoffDraft>()
+
+    fun of(place: HandoffPlace): HandoffDraft? = unsent[place]
+
+    /** Keeps [draft]; one with no text of its own (blank, or only what the composer was given) is forgotten. */
+    fun keep(place: HandoffPlace, draft: HandoffDraft) {
+        if (draft.text.isBlank() || draft.text == DeskHandoffFormat.split(place.given).second) unsent.remove(place) else unsent[place] = draft
+    }
+
+    fun sent(place: HandoffPlace) {
+        unsent.remove(place)
+    }
+}
 
 @HiltViewModel
 class HandoffViewModel @Inject constructor(
     private val projectRepository: ProjectRepository,
-    private val handoffRepository: DeskHandoffRepository
+    private val handoffRepository: DeskHandoffRepository,
+    private val drafts: HandoffDrafts
 ) : ViewModel() {
 
     private val _projects = MutableStateFlow<List<ProjectSummary>?>(null)
@@ -85,14 +116,20 @@ class HandoffViewModel @Inject constructor(
         }
     }
 
-    /** Appends the hand-off to the project's `Handoff.md` (read from disk first), then [onSent]. */
-    fun send(project: ProjectSummary, kind: String?, text: String, onSent: () -> Unit) {
+    /** What was typed at [place] and never sent, or null. */
+    fun unsent(place: HandoffPlace): HandoffDraft? = drafts.of(place)
+
+    fun typed(place: HandoffPlace, draft: HandoffDraft) = drafts.keep(place, draft)
+
+    /** Appends the hand-off to the project's `Handoff.md` (read from disk first), then [onSent] if the page is still open. */
+    fun send(place: HandoffPlace, project: ProjectSummary, kind: String?, text: String, onSent: () -> Unit) {
         if (_sending.value || text.isBlank()) return
         _sending.value = true
-        viewModelScope.launch {
+        launchToTheEnd {
             try {
                 handoffRepository.add(project.root, project.title, DeskHandoffFormat.typed(kind, text))
-                onSent()
+                drafts.sent(place)
+                if (pageOpen) onSent()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -125,10 +162,16 @@ fun HandoffScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { viewModel.messages.collect { snackbarHostState.showSnackbar(it) } }
 
-    var root by rememberSaveable { mutableStateOf(initialRoot?.takeIf { it.isNotBlank() }) }
-    // A text given with its kind ("question: …", from a game's Ask Claude) selects that chip.
-    var kind by rememberSaveable { mutableStateOf(DeskHandoffFormat.split(initialText).first) }
-    var text by rememberSaveable { mutableStateOf(DeskHandoffFormat.split(initialText).second) }
+    val place = remember(initialRoot, initialText) { HandoffPlace(initialRoot?.takeIf { it.isNotBlank() }, initialText) }
+    // Typed here before and not sent, else what the composer is given: a text given with its kind
+    // ("question: …", from a game's Ask Claude) selects that chip.
+    val start = remember(place) {
+        viewModel.unsent(place) ?: DeskHandoffFormat.split(initialText).let { (kind, text) -> HandoffDraft(place.root, kind, text) }
+    }
+    var root by rememberSaveable { mutableStateOf(start.root) }
+    var kind by rememberSaveable { mutableStateOf(start.kind) }
+    var text by rememberSaveable { mutableStateOf(start.text) }
+    LaunchedEffect(root, kind, text) { if (!sending) viewModel.typed(place, HandoffDraft(root, kind, text)) }
     val list = projects
     // The project holding what was given (a note's folder: its sub-project before its parent), else
     // the most recently active one.
@@ -172,7 +215,7 @@ fun HandoffScreen(
                     minLines = 3
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Button(enabled = !readOnly && !sending && chosen != null && text.isNotBlank(), shapes = ButtonDefaults.shapes(), onClick = { chosen?.let { viewModel.send(it, kind, text, onSent) } }) {
+                    Button(enabled = !readOnly && !sending && chosen != null && text.isNotBlank(), shapes = ButtonDefaults.shapes(), onClick = { chosen?.let { viewModel.send(place, it, kind, text, onSent) } }) {
                         Text("Hand off")
                     }
                     if (sending) LoadingIndicator(modifier = Modifier.size(24.dp))

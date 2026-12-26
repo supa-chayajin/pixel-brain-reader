@@ -2,17 +2,16 @@ package cloud.wafflecommons.pixelbrainreader.ui.settings
 
 import android.util.Log
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.repository.ChoreRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.HabitRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.VaultListFile
+import cloud.wafflecommons.pixelbrainreader.ui.utils.launchToTheEnd
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
@@ -35,7 +34,7 @@ class RepairViewModel @Inject constructor(
      */
     fun reload(onDone: (Boolean) -> Unit) {
         if (_running.value) return
-        viewModelScope.launch {
+        launchToTheEnd {
             _running.value = true
             try {
                 habitRepository.syncWithFileSystem()
@@ -59,7 +58,7 @@ class RepairViewModel @Inject constructor(
      */
     fun writeBack(onDone: (WriteBackOutcome) -> Unit) {
         if (_running.value || VaultWriteGate.refuses()) return
-        viewModelScope.launch {
+        launchToTheEnd {
             _running.value = true
             try {
                 onDone(WriteBackOutcome.Done(habitRepository.performBulkConfigSync()))

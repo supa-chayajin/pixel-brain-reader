@@ -60,6 +60,9 @@ import cloud.wafflecommons.pixelbrainreader.data.work.ReportPeriod
 import cloud.wafflecommons.pixelbrainreader.ui.components.FormScaffold
 import cloud.wafflecommons.pixelbrainreader.ui.components.ReadOnlyNotice
 import cloud.wafflecommons.pixelbrainreader.ui.components.SectionCard
+import cloud.wafflecommons.pixelbrainreader.ui.utils.launchToTheEnd
+import cloud.wafflecommons.pixelbrainreader.ui.utils.pageOpen
+import cloud.wafflecommons.pixelbrainreader.ui.utils.rememberSay
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -137,16 +140,19 @@ class EvidenceViewModel @Inject constructor(
         _period.value = _period.value.next()
     }
 
-    fun write(withSummary: Boolean, open: (String) -> Unit) {
+    /** Writes the report and [open]s it; when the page has closed meanwhile (15.0), [say]s where it is. */
+    fun write(withSummary: Boolean, open: (String) -> Unit, say: (String) -> Unit) {
         if (_working.value) return
         _working.value = true
-        viewModelScope.launch {
+        launchToTheEnd {
             try {
-                open(repository.write(_period.value, withSummary, _scope.value))
+                val path = repository.write(_period.value, withSummary, _scope.value)
+                if (pageOpen) open(path) else say("Your report is written: ${path.substringAfterLast('/')}")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _messages.send("Couldn't write the report: ${e.message}")
+                val line = "Couldn't write the report: ${e.message}"
+                if (pageOpen) _messages.send(line) else say(line)
             } finally {
                 _working.value = false
             }
@@ -174,6 +180,7 @@ fun EvidenceScreen(
     val working by viewModel.working.collectAsStateWithLifecycle()
     val visibility by viewModel.visibility.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val say = rememberSay()
     LaunchedEffect(Unit) { viewModel.messages.collect { snackbarHostState.showSnackbar(it) } }
     var withSummary by remember { mutableStateOf(false) }
     val work = scope == EvidenceScope.WORK
@@ -258,7 +265,7 @@ fun EvidenceScreen(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Button(
                 enabled = !readOnly && !working && figures != null && !(work && visibility.hideWork), shapes = ButtonDefaults.shapes(),
-                onClick = { viewModel.write(withSummary, onOpenNote) }
+                onClick = { viewModel.write(withSummary, onOpenNote, say) }
             ) { Text("Write the report") }
             figures?.takeIf { !(work && visibility.hideWork) }?.let { f ->
                 if (!VaultWriteGate.readOnly) { // no AI on a read-only device
