@@ -56,7 +56,8 @@ object HabitScheduler {
 
     /**
      * @param lastCompleted the most recent date this habit was completed (COMPLETED status),
-     *   or null if never — only consulted for INTERVAL mode.
+     *   or null if never — only consulted for INTERVAL mode: completed on [date] itself, the habit
+     *   stays on that day's list, ticked, as a weekly one does.
      */
     fun isScheduledOn(habit: HabitConfig, date: LocalDate, lastCompleted: LocalDate?, custody: CustodySchedule?): Boolean =
         isScheduledOn(habit.scheduleMode, habit.frequency, habit.intervalCount, habit.intervalUnit, date, lastCompleted, habit.custody, custody)
@@ -132,6 +133,7 @@ object HabitScheduler {
             "INTERVAL" -> {
                 if (intervalCount <= 0) return true
                 val anchor = lastCompleted ?: return true // never completed → due now
+                if (anchor == date) return true // done today: ticked, not gone (15.0, the owner's answer)
                 val elapsed = when (intervalUnit.uppercase()) {
                     "WEEK" -> ChronoUnit.WEEKS.between(anchor, date)
                     "MONTH" -> ChronoUnit.MONTHS.between(anchor, date)

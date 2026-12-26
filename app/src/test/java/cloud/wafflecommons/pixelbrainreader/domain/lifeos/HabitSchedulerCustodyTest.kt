@@ -64,6 +64,9 @@ class HabitSchedulerCustodyTest {
         val interval = habit(HabitScheduler.WITH_CHILD, mode = "INTERVAL").copy(intervalCount = 2, intervalUnit = "DAY")
         assertFalse(HabitScheduler.isScheduledOn(interval, day(11, 18), day(11, 16), custody))
         assertTrue(HabitScheduler.isScheduledOn(interval, day(11, 23), day(11, 16), custody))
+        // Done that day: it stays on the list, on a day the choice allows.
+        assertTrue(HabitScheduler.isScheduledOn(interval, day(11, 23), day(11, 23), custody))
+        assertFalse(HabitScheduler.isScheduledOn(interval, day(11, 18), day(11, 18), custody))
     }
 
     @Test

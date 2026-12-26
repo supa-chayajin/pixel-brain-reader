@@ -365,9 +365,13 @@ class WatchStateBuilderTest {
             HabitConfig(id = "first", title = "First", sortOrder = 1, type = HabitType.MEASURABLE, targetValue = 6.0),
             HabitConfig(id = "monday", title = "Mondays", frequency = listOf("MON")),
             HabitConfig(id = "archived", title = "Archived", archived = true),
-            HabitConfig(id = "auto", title = "Auto", sortOrder = 3, autoSource = "steps")
+            HabitConfig(id = "auto", title = "Auto", sortOrder = 3, autoSource = "steps"),
+            HabitConfig(id = "third", title = "Every 3 days", sortOrder = 4, scheduleMode = "INTERVAL", intervalCount = 3),
+            HabitConfig(id = "weekly", title = "Every week", sortOrder = 5, scheduleMode = "INTERVAL", intervalCount = 1, intervalUnit = "WEEK")
         )
         val logs = mapOf(
+            "third" to listOf(HabitLogEntry("third", "2026-12-12", 1.0, HabitStatus.COMPLETED)),
+            "weekly" to listOf(HabitLogEntry("weekly", "2026-12-10", 1.0, HabitStatus.COMPLETED)),
             "first" to listOf(HabitLogEntry("first", "2026-12-12", 6.0, HabitStatus.COMPLETED)),
             "late" to listOf(HabitLogEntry("late", "2026-12-12", 0.0, HabitStatus.SKIPPED))
         )
@@ -380,7 +384,8 @@ class WatchStateBuilderTest {
             listOf(
                 WatchHabitRow("first", "First", done = true, automatic = false, target = 6.0, unit = "", value = 6.0),
                 WatchHabitRow("late", "Late", done = false, automatic = false),
-                WatchHabitRow("auto", "Auto", done = false, automatic = true)
+                WatchHabitRow("auto", "Auto", done = false, automatic = true),
+                WatchHabitRow("third", "Every 3 days", done = true, automatic = false) // ticked today, it stays
             ),
             rows
         )

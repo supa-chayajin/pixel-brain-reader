@@ -239,6 +239,10 @@ The int8 encoder waits, without a date.
   copy's changes were held. They go with it now. And a second device waits for its phone's list again:
   the list read from another vault's phone let its changes out in the new one, whose names it had
   never checked. The names it brought stay protected; what it allowed doesn't.
+- **A habit repeated every few days stays once ticked** (15.0, the owner's answer of 2026-12-26): ticking
+  one set to "every N days" took it off today's list and out of the count, on the Habits page, the
+  widget, the watch and Life Stats ("0/5 done today" became "0/4"). It stays, ticked, until midnight,
+  as the other habits do, and a slip can be unticked from there; then it waits for its next day.
 - **No day to close on leave** (the owner's report of 2026-12-21): Daily's "Close the day" banner came
   up on a work day of a leave. It stays away for the whole leave, typed in Settings › Modes or brought
   by the calendar, first and last day included, and goes at once when a leave is added.

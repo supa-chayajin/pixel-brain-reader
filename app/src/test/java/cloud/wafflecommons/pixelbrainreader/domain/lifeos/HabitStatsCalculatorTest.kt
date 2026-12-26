@@ -5,6 +5,7 @@ import cloud.wafflecommons.pixelbrainreader.data.model.HabitLogEntry
 import cloud.wafflecommons.pixelbrainreader.data.model.HabitStatus
 import cloud.wafflecommons.pixelbrainreader.data.model.HabitType
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 import kotlin.random.Random
@@ -76,6 +77,19 @@ class HabitStatsCalculatorTest {
         val logs = listOf(done("interval", "2026-12-28"), done("interval", "2026-12-31"), done("interval", "2027-01-02"))
 
         assertEquals(1, HabitStatsCalculator.compute(interval, logs, jan2).currentStreak)
+    }
+
+    @Test
+    fun `an interval habit done today stays on today's list, ticked, then waits for its next day`() {
+        val everyThreeDays = habits.first { it.id == "interval" }
+        val logs = listOf(done("interval", today.toString()))
+
+        val onTheDay = HabitStatsCalculator.compute(everyThreeDays, logs, today)
+        assertTrue(onTheDay.isCompletedToday)
+        assertTrue("it counts among today's: 1/5 done, never 0/4", onTheDay.isScheduledToday)
+
+        val nextDays = (1L..3L).map { HabitStatsCalculator.compute(everyThreeDays, logs, today.plusDays(it)).isScheduledToday }
+        assertEquals(listOf(false, false, true), nextDays)
     }
 
     @Test
