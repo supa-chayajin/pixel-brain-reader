@@ -1,6 +1,7 @@
 package cloud.wafflecommons.pixelbrainreader.data.device
 
 import android.content.Context
+import cloud.wafflecommons.pixelbrainreader.data.guard.ConfidentialityGuard
 import cloud.wafflecommons.pixelbrainreader.data.local.AppDatabase
 import cloud.wafflecommons.pixelbrainreader.data.local.dao.ChatDao
 import cloud.wafflecommons.pixelbrainreader.data.remote.GitFileAges
@@ -12,6 +13,7 @@ import cloud.wafflecommons.pixelbrainreader.data.sync.SyncDigestRepository
 import cloud.wafflecommons.pixelbrainreader.data.sync.VaultPingCheck
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -46,10 +48,11 @@ class LocalCopyResetTest {
     private val fileAges = mockk<GitFileAges>(relaxed = true)
     private val digest = SyncDigestRepository(context, jGit, { mockk<VaultPingCheck>() }, { mockk<PulledMoveFollower>() })
     private val pings = mockk<VaultPingCheck>(relaxed = true)
+    private val guard = mockk<ConfidentialityGuard>(relaxed = true)
 
     private val reset = LocalCopyReset(
         context, jGit, database, mockk(relaxed = true), mockk(relaxed = true), GitSyncCoordinator(),
-        { fileAges }, { digest }, { pings }
+        { fileAges }, { digest }, { pings }, { guard }
     )
 
     private fun cache(name: String, text: String = "{}") = File(folder.root, name).apply { writeText(text) }
@@ -73,10 +76,14 @@ class LocalCopyResetTest {
         assertTrue("a file the clone didn't make stays", kept.exists())
         verify(exactly = 1) { fileAges.forget() }
         coVerify(exactly = 1) { pings.afterCopyReset() }
+        coVerifyOrder {
+            guard.afterCopyReset() // first: a reset cut short must not leave the old phone's list in force
+            jGit.deleteLocalClone()
+        }
     }
 
     @Test
-    fun `a clone that can't be removed keeps everything, in memory too`() = runBlocking {
+    fun `a clone that can't be removed keeps what was read from it, in memory too`() = runBlocking {
         coEvery { jGit.deleteLocalClone() } returns false
         cache("sync_digest.json", Json.encodeToString(SyncDigest.serializer(), SyncDigest(1L, emptyList(), listOf("a.md"), emptyList())))
         digest.load()
@@ -91,5 +98,6 @@ class LocalCopyResetTest {
         assertTrue(File(folder.root, "sync_digest.json").exists())
         verify(exactly = 0) { fileAges.forget() }
         coVerify(exactly = 0) { pings.afterCopyReset() }
+        verify(exactly = 1) { guard.afterCopyReset() } // the guard's part alone: it only ever holds more
     }
 }

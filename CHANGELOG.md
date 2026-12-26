@@ -234,6 +234,11 @@ The int8 encoder waits, without a date.
   opens the confidentiality guard, where the phone's code is photographed) and leaves once the list
   is read; Changed files and the guard's page say the same (its first card said "Nothing held"). A
   change in a place only the phone writes is said too, its notice opening Changed files.
+- **A fresh copy starts with a clean guard** (found in 15.0's SD8 check): after a login that replaces
+  the device's copy of the vault, the confidentiality guard's page and notice kept saying the old
+  copy's changes were held. They go with it now. And a second device waits for its phone's list again:
+  the list read from another vault's phone let its changes out in the new one, whose names it had
+  never checked. The names it brought stay protected; what it allowed doesn't.
 - **No day to close on leave** (the owner's report of 2026-12-21): Daily's "Close the day" banner came
   up on a work day of a leave. It stays away for the whole leave, typed in Settings › Modes or brought
   by the calendar, first and last day included, and goes at once when a leave is added.

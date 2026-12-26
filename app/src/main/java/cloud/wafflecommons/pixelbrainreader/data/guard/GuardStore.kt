@@ -67,6 +67,14 @@ class GuardStore @Inject constructor(
         }
     }
 
+    /** The phone's list is no longer this device's (another vault): the [settings] left without it, in one write. */
+    fun forgetPhoneList(settings: GuardSettings) {
+        prefs.edit(commit = true) {
+            putString(KEY_SETTINGS, json.encodeToString(GuardSettings.serializer(), settings))
+            remove(KEY_PHONE_LIST_AT)
+        }
+    }
+
     private fun create(): SharedPreferences = EncryptedSharedPreferences.create(
         context,
         FILE,

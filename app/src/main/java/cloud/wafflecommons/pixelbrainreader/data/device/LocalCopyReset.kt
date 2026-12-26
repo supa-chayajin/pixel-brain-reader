@@ -1,6 +1,7 @@
 package cloud.wafflecommons.pixelbrainreader.data.device
 
 import android.content.Context
+import cloud.wafflecommons.pixelbrainreader.data.guard.ConfidentialityGuard
 import cloud.wafflecommons.pixelbrainreader.data.local.AppDatabase
 import cloud.wafflecommons.pixelbrainreader.data.remote.GitFileAges
 import cloud.wafflecommons.pixelbrainreader.data.remote.JGitProvider
@@ -35,7 +36,8 @@ class LocalCopyReset @Inject constructor(
     private val gitSyncCoordinator: GitSyncCoordinator,
     private val gitFileAges: dagger.Lazy<GitFileAges>,
     private val syncDigest: dagger.Lazy<SyncDigestRepository>,
-    private val vaultPings: dagger.Lazy<VaultPingCheck>
+    private val vaultPings: dagger.Lazy<VaultPingCheck>,
+    private val guard: dagger.Lazy<ConfidentialityGuard>
 ) {
 
     /** True when a clone exists and this login changes the role or the repository. */
@@ -72,6 +74,9 @@ class LocalCopyReset @Inject constructor(
     }
 
     private suspend fun resetLocked() {
+        // The guard first: stopped halfway (the app killed), this leaves no clone, so the next login doesn't
+        // come back here, and a second device must never commit on another vault's phone's word (#14).
+        guard.get().afterCopyReset()
         if (!jGitProvider.deleteLocalClone()) throw IOException("Couldn't remove this device's old copy of the vault.")
         val chat = database.chatDao().getAllMessages()
         database.clearAllTables()

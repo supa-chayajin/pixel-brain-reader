@@ -109,6 +109,29 @@ class ConfidentialityGuard @Inject constructor(
         publish(ConfidentialityScanner.stillHeld(_held.value, next), checked = false)
     }
 
+    /**
+     * A fresh clone ([cloud.wafflecommons.pixelbrainreader.data.device.LocalCopyReset]): what the old copy
+     * held back goes with it, so the hold leaves this page and its notice. A list read from the old vault's
+     * phone says nothing of the new one's: a second device waits for its own phone's again. The names it
+     * brought stay protected; what it allowed, in the old vault's notes, doesn't. Keystore-backed: off the
+     * main thread.
+     */
+    fun afterCopyReset() {
+        synchronized(lock) {
+            if (store.hasPhoneList()) {
+                val kept = current().copy(allowed = emptyList())
+                store.forgetPhoneList(kept)
+                _settings.value = kept
+            }
+            notifiedSignature = null
+            notificationCleared = true
+        }
+        _held.value = emptyList()
+        _secondDeviceHold.value = null
+        _lastCheckMillis.value = null
+        NotificationHelper.cancelGuardHold(context)
+    }
+
     /** Applies [transform] to the stored settings; findings it clears stop holding right away. */
     fun update(transform: (GuardSettings) -> GuardSettings) {
         val next = synchronized(lock) {

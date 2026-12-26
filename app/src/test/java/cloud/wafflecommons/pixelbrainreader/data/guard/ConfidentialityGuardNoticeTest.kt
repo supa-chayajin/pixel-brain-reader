@@ -13,6 +13,7 @@ import io.mockk.unmockkObject
 import io.mockk.verify
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -31,6 +32,7 @@ class ConfidentialityGuardNoticeTest {
         every { wasReset } returns false
         every { save(any()) } just Runs
         every { savePhoneList(any(), any()) } answers { listRead = true }
+        every { forgetPhoneList(any()) } answers { listRead = false }
         every { hasPhoneList() } answers { listRead }
         every { phoneListAt() } answers { if (listRead) 1L else null }
     }
@@ -142,5 +144,45 @@ class ConfidentialityGuardNoticeTest {
 
         guard.heldOnSecondDevice(outside)
         assertEquals(2, said.size)
+    }
+
+    @Test
+    fun `a fresh copy takes the old one's hold and its notice away`() {
+        guard.review(listOf(staged("Zorblax, the launch\n")))
+        guard.heldOnSecondDevice(outside)
+
+        guard.afterCopyReset()
+
+        assertTrue(guard.held.value.isEmpty())
+        assertNull(guard.secondDeviceHold.value)
+        assertNull("nothing was checked in the new copy", guard.lastCheckMillis.value)
+        verify(exactly = 1) { NotificationHelper.cancelGuardHold(any()) }
+
+        guard.heldOnSecondDevice(outside)
+        assertEquals("the new copy's own hold is said", 2, said.size)
+    }
+
+    @Test
+    fun `a list read from the old vault's phone never stands for the new one's`() {
+        val allowed = AllowEntry(scope = "00_Inbox/", ruleKey = "secrets")
+        guard.importPhoneList(GuardListCode.PhoneList(terms = listOf("Quuxly"), allowed = listOf(allowed)), atMillis = 1L)
+        assertTrue(guard.ready())
+
+        guard.afterCopyReset()
+
+        assertFalse("it waits for the new vault's phone", guard.ready())
+        assertEquals("the names stay protected", setOf("Zorblax", "Quuxly"), guard.settings.value.terms.toSet())
+        assertTrue("what the old phone allowed doesn't", guard.settings.value.allowed.isEmpty())
+        verify(exactly = 1) { store.forgetPhoneList(guard.settings.value) }
+    }
+
+    @Test
+    fun `a phone keeps what it allowed`() {
+        guard.update { it.copy(allowed = listOf(AllowEntry(scope = "00_Inbox/", ruleKey = "secrets"))) }
+
+        guard.afterCopyReset()
+
+        assertEquals(1, guard.settings.value.allowed.size)
+        verify(exactly = 0) { store.forgetPhoneList(any()) }
     }
 }
