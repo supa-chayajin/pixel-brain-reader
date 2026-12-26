@@ -343,23 +343,8 @@ fun MainScreen(
         animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
         label = "navBarHide"
     )
-    val navigateToTab: (String) -> Unit = { route ->
-        navController.navigate(route) {
-            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-            launchSingleTop = true
-            restoreState = true
-        }
-    }
     // 13.5 (MD15): Daily's mood face opens the Mood tab, as the bar does. Stable, so the static local never invalidates.
-    val openMoodTab: () -> Unit = remember(navController) {
-        {
-            navController.navigate(Screen.MoodTracker) {
-                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                launchSingleTop = true
-                restoreState = true
-            }
-        }
-    }
+    val openMoodTab: () -> Unit = remember(navController) { { navController.openTab(Screen.MoodTracker) } }
 
     // SAF launcher: export the whole vault as a ZIP to a user-picked location (outside the app).
     val vaultExportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -378,6 +363,9 @@ fun MainScreen(
     val today by viewModel.today.collectAsStateWithLifecycle()
     val todayName = remember(today) { "$today.md" }
     val isViewingDailyNote = uiState.selectedFileName == todayName
+    val navigateToTab: (String) -> Unit = { route ->
+        navController.openTab(route, shown = isOpenTab(route, currentRoute, isViewingDailyNote))
+    }
 
     // The open tab's emblem (13.2.1): a shape drawn each time a tab opens, never the last one, in
     // the tone of the tab's place; the bar, the rail and the tab's page header all show it.
@@ -453,12 +441,17 @@ fun MainScreen(
     // Hotfix: Programmatic Navigation (Daily Note)
     LaunchedEffect(uiState.navigationTrigger) {
         uiState.navigationTrigger?.let { route ->
-            navController.navigate(route) {
-                popUpTo(navController.graph.findStartDestination().id) {
-                    saveState = true
+            // Daily or a tab, asked by a widget, a notice or a note to open: as its own tap (15.0).
+            if (route == Screen.DailyNote || NavTabs.of(route) != null) {
+                navController.openTab(route)
+            } else {
+                navController.navigate(route) {
+                    popUpTo(navController.graph.findStartDestination().id) {
+                        saveState = true
+                    }
+                    launchSingleTop = true
+                    restoreState = true
                 }
-                launchSingleTop = true
-                restoreState = true
             }
             viewModel.consumeNavigationTrigger()
         }

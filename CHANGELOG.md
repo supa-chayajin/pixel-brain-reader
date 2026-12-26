@@ -247,6 +247,10 @@ The int8 encoder waits, without a date.
   private", which only the phone can do; the page now names what works there, editing or allowing. Its
   two buttons are readable on the red, and the phone's code no longer covers its own title and
   instructions on a nearly square screen such as the open Fold.
+- **A tab always answers** (the owner's answer of 2026-12-26): on a Settings page opened from Daily, a tap
+  on Daily did nothing, and coming back to Daily from another tab showed that page again; so did a
+  widget's or a notice's "open Daily". Daily shows Daily now, and the tab you're in goes back to its own
+  page (Projects: the list). Between the other tabs, each still comes back as you left it.
 - **No day to close on leave** (the owner's report of 2026-12-21): Daily's "Close the day" banner came
   up on a work day of a leave. It stays away for the whole leave, typed in Settings › Modes or brought
   by the calendar, first and last day included, and goes at once when a leave is added.

@@ -160,7 +160,7 @@ internal fun navDestinations(
  * project page opened directly too (the Projects widget, a deep link), Games on a game's page too
  * (12.17, RFC-009).
  */
-private fun isOpenTab(key: String, currentRoute: String?, isViewingDailyNote: Boolean): Boolean = when (key) {
+internal fun isOpenTab(key: String, currentRoute: String?, isViewingDailyNote: Boolean): Boolean = when (key) {
     Screen.Home -> currentRoute == Screen.Home && !isViewingDailyNote
     V11Routes.PROJECTS -> currentRoute == V11Routes.PROJECTS || currentRoute == V11Routes.PROJECT
     GamesRoutes.GAMES -> currentRoute == GamesRoutes.GAMES || currentRoute == GamesRoutes.GAME
