@@ -13,7 +13,7 @@ import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.remote.model.GithubFileDto
 import cloud.wafflecommons.pixelbrainreader.ui.main.FileListPane
 import org.junit.Assert.assertEquals
-import org.junit.Assume.assumeFalse
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -35,8 +35,8 @@ class FileListSwipeDeviceTest {
 
     @Before
     fun writingDevice() {
-        // A read-only device turns the swipe off: nothing to check there.
-        assumeFalse(VaultWriteGate.readOnly)
+        // A read-only device turns the swipe off: nothing to check there. A second device keeps it for a note.
+        assumeTrue(VaultWriteGate.allowsNote("00_Inbox/$NAME"))
     }
 
     @Test

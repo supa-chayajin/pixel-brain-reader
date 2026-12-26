@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
@@ -50,7 +49,7 @@ class GamePictureDeviceTest {
         val art = GameArtRules.initialsOnly("Glass Tower")
         var container = Color.Unspecified
         compose.setContent {
-            MaterialTheme {
+            SystemTheme {
                 container = toneFor(art.key).container
                 // A backdrop of a colour no tone has: it shows wherever the shape leaves the square.
                 Box(Modifier.safeDrawingPadding().size(120.dp).background(BACKDROP)) {
@@ -85,7 +84,7 @@ class GamePictureDeviceTest {
         val art = GameArtRules.initialsOnly("The Long Road to Lantern Bay and the Tin Orchard Beyond")
         assertEquals("TL", art.initials)
         compose.setContent {
-            MaterialTheme {
+            SystemTheme {
                 Column(Modifier.safeDrawingPadding()) {
                     GamePicture(art, Modifier.size(GamePictureSizes.Row).testTag(SMALL))
                     GamePicture(art, Modifier.size(GamePictureSizes.Page).testTag(LARGE))
