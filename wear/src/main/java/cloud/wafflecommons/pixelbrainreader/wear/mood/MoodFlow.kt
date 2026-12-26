@@ -124,8 +124,7 @@ object MoodFlow {
     const val AUTO_ADVANCE_MS = 300L
 
     /**
-     * How long the screen stays on a check-in it comes back to: as long as the phone asks a quick
-     * check-in's energy (MoodQuickEnergy.ASK_MINUTES).
+     * How long the screen stays on a check-in it comes back to.
      */
     const val DRAFT_MINUTES = 10L
 

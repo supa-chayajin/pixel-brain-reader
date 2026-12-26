@@ -8,7 +8,7 @@
     <string name="widget_health_label">Health Today</string>
     <string name="widget_health_desc">Steps, sleep, heart rate, calories and more for today.</string>
     <string name="widget_mood_label">Mood Check-in</string>
-    <string name="widget_mood_desc">Log how you feel with a single tap.</string>
+    <string name="widget_mood_desc">Tap how you feel: it is saved at once, and a sheet asks the rest.</string>
     <string name="widget_habits_label">Habits</string>
     <string name="widget_habits_desc">Check off today\'s habits without opening the app.</string>
     <string name="widget_today_label">Today\'s Tasks</string>

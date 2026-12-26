@@ -118,6 +118,19 @@
             android:theme="@style/Theme.PixelBrainReader"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- The Mood widget's check-in (15.0): the app's own sheet over the home screen, in a see-through
+             window of its own, out of the recents. Opened by the widget's faces only. -->
+        <activity
+            android:name=".ui.mood.WidgetCheckInActivity"
+            android:exported="false"
+            android:label="@string/widget_mood_label"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|density|fontScale"
+            android:theme="@style/Theme.PixelBrainReader.OverHome"
+            android:windowSoftInputMode="adjustResize" />
+
         <activity
             android:name=".ui.crash.CrashActivity"
             android:process=":crash"

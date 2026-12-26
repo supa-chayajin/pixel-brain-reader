@@ -121,6 +121,12 @@ The int8 encoder waits, without a date.
 
 ### Changed
 
+- **The Mood widget, one row and the whole check-in** (the owner's hand-off of 2026-12-21 and answers of
+  2026-12-26): 4×1 instead of 4×2, the five faces each on a shape of its own, from red to green. A tap
+  saves that face at once and opens the app's own check-in over the home screen: the energy, the words,
+  the tags, a note. Leaving it halfway keeps what was picked, and Delete takes back a tap that slipped.
+  The widget no longer counts the day's check-ins, nor asks the energy itself for ten minutes. A widget
+  already on the home screen keeps its two rows until it is resized.
 - **The search index reads faster** (15.0's BM): the first question after a start and a new brain map
   read the stored vectors about four times faster (each value read in place, the same floats to the
   bit, and nothing boxed on the way), and checking whether the index changed, the indexer's look at

@@ -311,8 +311,8 @@ class MoodRepository @Inject constructor(
     /**
      * The quick logs' check-in (v14, MM4: the evening check-in, the Mood widget): [addEntryUnlessRepeated],
      * giving back the check-in as its day file holds it, with its id and place: the one written, or the
-     * same-minute, same-face one a repeated tap found there. The energy asked next changes that one
-     * ([setEnergy]).
+     * same-minute, same-face one a repeated tap found there. What is asked next changes that one: the
+     * evening's energy ([setEnergy]), the widget's sheet ([updateEntry]).
      */
     suspend fun addQuickCheckIn(date: LocalDate, entry: MoodEntry): QuickCheckIn =
         add(date, entry, unlessRepeated = true)
@@ -380,11 +380,10 @@ class MoodRepository @Inject constructor(
     }
 
     /**
-     * Gives a quick log's check-in its energy (v14, MM4: the evening check-in's second step, the Mood
-     * widget's energy row): [original] found in its day file as read now (by its id), its energy set
-     * and nothing else chosen anew ([MoodDayEdits.withEnergy]), so a fix made meanwhile in the app keeps
-     * its words. A check-in no longer there is [MoodWrite.Changed]; the energy it already has writes
-     * nothing.
+     * Gives a quick log's check-in its energy (v14, MM4: the evening check-in's second step): [original]
+     * found in its day file as read now (by its id), its energy set and nothing else chosen anew
+     * ([MoodDayEdits.withEnergy]), so a fix made meanwhile in the app keeps its words. A check-in no longer
+     * there is [MoodWrite.Changed]; the energy it already has writes nothing.
      */
     suspend fun setEnergy(date: LocalDate, original: MoodEntry, energy: MoodEnergy): MoodWrite {
         if (VaultWriteGate.refuses()) return MoodWrite.ReadOnly

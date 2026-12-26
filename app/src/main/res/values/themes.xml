@@ -8,4 +8,14 @@
              odd light halos — when the system (or a device force-dark override) is dark. -->
         <item name="android:forceDarkAllowed">false</item>
     </style>
+
+    <!-- A see-through window over the home screen: the Mood widget's check-in (WidgetCheckInActivity)
+         shows its sheet alone, which brings its own scrim and its own way in. -->
+    <style name="Theme.PixelBrainReader.OverHome" parent="Theme.PixelBrainReader">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
 </resources>

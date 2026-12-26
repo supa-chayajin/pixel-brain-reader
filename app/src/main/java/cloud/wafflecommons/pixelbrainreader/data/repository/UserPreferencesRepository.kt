@@ -77,7 +77,9 @@ class UserPreferencesRepository @Inject constructor(
         booleanPreferencesKey("briefing_expanded_state"),
         booleanPreferencesKey("oracle_expanded_state"),
         // 14.1 (Q88): the weekly review's last week written; the review went.
-        stringPreferencesKey("weekly_review_written")
+        stringPreferencesKey("weekly_review_written"),
+        // 15.0: the check-in the Mood widget asked the energy of; its sheet asks now.
+        stringPreferencesKey("mood_widget_energy")
     )
 
     /**
@@ -576,21 +578,6 @@ class UserPreferencesRepository @Inject constructor(
 
     suspend fun forgetRetiredWatchCard() {
         context.dataStore.edit { preferences -> retiredWatchCardKeys.forEach { preferences.remove(it) } }
-    }
-
-    // --- The Mood widget's energy question (v14, MM4): the check-in it asks the energy of ---
-    private val KEY_MOOD_WIDGET_ENERGY = stringPreferencesKey("mood_widget_energy")
-
-    /** The check-in the Mood widget asks about (`MoodQuickEnergy.encode`); device-only. */
-    val moodWidgetEnergy: Flow<String?> = setting { it[KEY_MOOD_WIDGET_ENERGY] }
-
-    suspend fun setMoodWidgetEnergy(encoded: String) {
-        context.dataStore.edit { it[KEY_MOOD_WIDGET_ENERGY] = encoded }
-    }
-
-    /** Ends the question only while it is still [expected], in one edit: a newer face's question stays. */
-    suspend fun clearMoodWidgetEnergy(expected: String) {
-        context.dataStore.edit { if (it[KEY_MOOD_WIDGET_ENERGY] == expected) it.remove(KEY_MOOD_WIDGET_ENERGY) }
     }
 
     // --- Task rollover (12.11.0): the earlier days' tasks brought or dismissed on this phone ---

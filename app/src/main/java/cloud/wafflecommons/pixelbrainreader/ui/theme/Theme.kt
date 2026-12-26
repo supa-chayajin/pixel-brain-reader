@@ -75,6 +75,9 @@ fun PixelBrainReaderTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     // Material You — use the wallpaper palette on Android 12+.
     dynamicColor: Boolean = true,
+    // False for a see-through window (the Mood widget's sheet over the home screen): nothing is painted
+    // behind the content, and the status bar's icons stay as the window set them.
+    fillWindow: Boolean = true,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
@@ -87,7 +90,7 @@ fun PixelBrainReaderTheme(
     }
 
     val view = LocalView.current
-    if (!view.isInEditMode) {
+    if (fillWindow && !view.isInEditMode) {
         SideEffect {
             val window = (view.context as Activity).window
             // Status-bar icons follow the theme (dark bg → light icons, and vice-versa).
@@ -105,10 +108,14 @@ fun PixelBrainReaderTheme(
     ) {
         // Paint the theme background across the whole window so the system window
         // background never shows through (this kept the foldable from washing out).
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = colorScheme.background
-        ) {
+        if (fillWindow) {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = colorScheme.background
+            ) {
+                content()
+            }
+        } else {
             content()
         }
     }

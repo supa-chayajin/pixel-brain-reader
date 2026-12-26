@@ -1,15 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- One row (15.0, the owner's look): 4 × 1. It can still be two rows high: a widget placed before 15.0
+     was 4 × 2 and keeps that room until it is resized. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:description="@string/widget_mood_desc"
     android:initialLayout="@layout/glance_default_loading_layout"
-    android:minWidth="180dp"
-    android:minHeight="90dp"
-    android:minResizeWidth="150dp"
-    android:minResizeHeight="80dp"
+    android:minWidth="250dp"
+    android:minHeight="40dp"
+    android:minResizeWidth="220dp"
+    android:minResizeHeight="40dp"
     android:maxResizeWidth="720dp"
-    android:maxResizeHeight="400dp"
+    android:maxResizeHeight="240dp"
     android:targetCellWidth="4"
-    android:targetCellHeight="2"
+    android:targetCellHeight="1"
     android:resizeMode="horizontal|vertical"
     android:updatePeriodMillis="1800000"
     android:widgetCategory="home_screen" />

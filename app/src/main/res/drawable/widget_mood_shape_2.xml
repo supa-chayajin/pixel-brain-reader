@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Mood widget's shape for score 2 (15.0): Material's Ghostish, white, tinted by MoodPalette. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="64dp"
+    android:height="64dp"
+    android:viewportWidth="100"
+    android:viewportHeight="100">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M50,0C77.61,0 99.99,22.38 99.99,49.99C99.99,59.9 99.99,69.81 99.99,79.72C99.99,95.13 83.47,104.89 69.98,97.46C67.68,96.2 65.38,94.93 63.08,93.66C59.42,91.65 55.31,90.59 51.12,90.59C50.37,90.59 49.63,90.59 48.88,90.59C44.69,90.59 40.58,91.65 36.92,93.66C34.62,94.93 32.32,96.2 30.02,97.46C16.53,104.89 0.01,95.13 0.01,79.72C0.01,69.81 0.01,59.9 0.01,49.99C0.01,22.38 22.39,0 50,0Z" />
+</vector>

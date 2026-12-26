@@ -80,8 +80,7 @@ fun WidgetHeader(
     onTitleClick: Action? = null,
     trailingEmoji: String? = null,
     onTrailingClick: Action? = null,
-    subtitle: String? = null,
-    trailingDescription: String? = null
+    subtitle: String? = null
 ) {
     Row(
         modifier = GlanceModifier.fillMaxWidth(),
@@ -112,7 +111,7 @@ fun WidgetHeader(
             }
         }
         if (trailingEmoji != null && onTrailingClick != null) {
-            IconChip(trailingEmoji, onTrailingClick, contentDescription = trailingDescription)
+            IconChip(trailingEmoji, onTrailingClick)
         }
     }
 }
@@ -301,33 +300,45 @@ fun WidgetModePlaceholder(context: Context, hold: WidgetLiveData.ModeHold) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = GlanceModifier
-                    .size(52.dp)
-                    .background(GlanceTheme.colors.secondaryContainer)
-                    .cornerRadius(26.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                if (hold.emblem != null) {
-                    Image(
-                        provider = ImageProvider(hold.emblem),
-                        contentDescription = null,
-                        modifier = GlanceModifier.size(28.dp),
-                        colorFilter = ColorFilter.tint(GlanceTheme.colors.onSecondaryContainer)
-                    )
-                }
-            }
+            WidgetModeEmblem(hold, badge = 52.dp, emblem = 28.dp)
             Spacer(GlanceModifier.height(8.dp))
-            Text(
-                hold.label,
-                maxLines = 1,
-                style = TextStyle(
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    textAlign = TextAlign.Center,
-                    color = GlanceTheme.colors.onSurfaceVariant
-                )
+            WidgetModeName(hold)
+        }
+    }
+}
+
+/** The mode's emblem on its round badge ([WidgetModePlaceholder], and the Mood widget's one row). */
+@Composable
+fun WidgetModeEmblem(hold: WidgetLiveData.ModeHold, badge: Dp, emblem: Dp) {
+    Box(
+        modifier = GlanceModifier
+            .size(badge)
+            .background(GlanceTheme.colors.secondaryContainer)
+            .cornerRadius(badge / 2),
+        contentAlignment = Alignment.Center
+    ) {
+        if (hold.emblem != null) {
+            Image(
+                provider = ImageProvider(hold.emblem),
+                contentDescription = null,
+                modifier = GlanceModifier.size(emblem),
+                colorFilter = ColorFilter.tint(GlanceTheme.colors.onSecondaryContainer)
             )
         }
     }
+}
+
+/** The mode's name, as [WidgetModePlaceholder] says it. */
+@Composable
+fun WidgetModeName(hold: WidgetLiveData.ModeHold) {
+    Text(
+        hold.label,
+        maxLines = 1,
+        style = TextStyle(
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            textAlign = TextAlign.Center,
+            color = GlanceTheme.colors.onSurfaceVariant
+        )
+    )
 }

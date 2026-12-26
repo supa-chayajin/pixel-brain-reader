@@ -54,6 +54,8 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetDefaults
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
@@ -62,6 +64,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -137,6 +140,7 @@ data class MoodCheckInDraft(
 )
 
 /** Daily's sheet (MainScreen): a new check-in, now, saved through [viewModel]. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MoodCheckInSheet(onDismiss: () -> Unit, viewModel: MoodViewModel = hiltViewModel()) {
     // Canonical activity tags, curated in Settings › Life OS › Moods and synced via the vault.
@@ -179,6 +183,9 @@ private val NamesSaver: Saver<List<String>, Any> = Saver(
  * - The moment is taken at Save while the chip says Now; a past [day] starts at the current time of
  *   day on that day; a moment still to come is refused. An edit keeps its day and time (MD4).
  * - The whole draft survives a rotation (the tab keeps the sheet open and wraps it in `key`).
+ * - The Mood widget's sheet (15.0) completes a check-in its tap already wrote: [loggedAt] is its time,
+ *   shown and fixed; [onDraft] gets what the sheet holds at each change, since leaving it halfway keeps
+ *   it; Delete takes back a slip of the finger; and [properties] are its window's, over the home screen.
  */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -193,7 +200,10 @@ fun MoodCheckInSheet(
     initialScore: Int? = null,
     day: LocalDate? = null,
     editing: MoodEntry? = null,
-    onDelete: (() -> Unit)? = null
+    onDelete: (() -> Unit)? = null,
+    loggedAt: LocalDateTime? = null,
+    onDraft: ((MoodCheckInDraft) -> Unit)? = null,
+    properties: ModalBottomSheetProperties = ModalBottomSheetDefaults.properties
 ) {
     val haptic = LocalHapticFeedback.current
     val dark = isSystemInDarkTheme()
@@ -236,7 +246,7 @@ fun MoodCheckInSheet(
     val editingMoment = remember(editing, day, today) {
         editing?.let { MoodSheetRules.initialMoment(day, today, it, day, LocalDateTime.now()) }
     }
-    val chipMoment = editingMoment ?: at
+    val chipMoment = editingMoment ?: loggedAt ?: at
 
     val moods = remember(emojiSet) { emojiSet.faces.mapIndexed { index, face -> (index + 1) to face } }
     val energy = MoodEnergy.fromKey(energyKey)
@@ -328,21 +338,32 @@ fun MoodCheckInSheet(
         meterTouched = true
     }
 
+    // What the sheet holds, saved at [draftAt]; null while no face is picked.
+    fun draftOf(draftAt: LocalDateTime?): MoodCheckInDraft? {
+        val chosen = score ?: return null
+        val current = tags.filter { it.name in picked }.map { it.name }
+        val old = startTags.kept.filter { it in keptOld }
+        val meter = MoodSheetSteps.choice(editing != null, meterTouched, MoodEnergy.fromKey(energyKey), MoodQuadrant.fromKey(pickedKey), feelings)
+        return MoodCheckInDraft(chosen, current + old, note, draftAt, meter)
+    }
+
     val save: () -> Unit = save@{
         val chosen = score ?: return@save
-        // The time is taken at Save (MD17); an edit keeps its own (the repository never moves it).
+        // The time is taken at Save (MD17); an edit keeps its own (the repository never moves it), and so
+        // does a check-in already written.
         val now = LocalDateTime.now()
-        val draftAt = if (editing != null) null else at
+        val draftAt = if (editing != null || loggedAt != null) null else at
         if (!MoodSheetRules.canSave(chosen, draftAt, now)) {
             refusedFuture = true
             return@save
         }
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        val current = tags.filter { it.name in picked }.map { it.name }
-        val old = startTags.kept.filter { it in keptOld }
-        val meter = MoodSheetSteps.choice(editing != null, meterTouched, MoodEnergy.fromKey(energyKey), MoodQuadrant.fromKey(pickedKey), feelings)
-        onSave(MoodCheckInDraft(chosen, current + old, note, draftAt, meter))
+        draftOf(draftAt)?.let(onSave)
         onDismiss()
+    }
+    if (onDraft != null) {
+        val held = draftOf(null)
+        SideEffect { held?.let(onDraft) }
     }
 
     ModalBottomSheet(
@@ -353,6 +374,7 @@ fun MoodCheckInSheet(
         ),
         containerColor = surface,
         tonalElevation = 0.dp,
+        properties = properties,
         // The mood's wash runs from the sheet's top edge, drag handle included, into the surface. It is
         // drawn inside the sheet: on the sheet's own modifier it was painted before the sheet moved into
         // place, at the top of the window (hidden while the sheet was tall; v14's short pages showed it).
@@ -390,7 +412,7 @@ fun MoodCheckInSheet(
             MomentChip(
                 label = MoodSheetRules.chipLabel(chipMoment, today),
                 error = refusedFuture,
-                enabled = editing == null,
+                enabled = editing == null && loggedAt == null,
                 onChange = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     picker = SheetPicker.DATE
@@ -529,8 +551,8 @@ fun MoodCheckInSheet(
                 Text(if (editing != null) "Save" else "Save mood", style = MaterialTheme.typography.titleMedium)
             }
 
-            // No confirmation: the snackbar's Undo is the safety (MD4).
-            if (editing != null && onDelete != null) {
+            // No confirmation: the snackbar's Undo is the safety (MD4); from the widget, the face is one tap away.
+            if (onDelete != null) {
                 TextButton(
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
