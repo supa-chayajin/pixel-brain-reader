@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import cloud.wafflecommons.pixelbrainreader.di.ApplicationScope
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -63,6 +64,9 @@ class MermaidPainter @Inject constructor(
     private var page: WebView? = null
     private var closing: Job? = null
     private var lastId = 0
+
+    /** The question the page hasn't answered yet: it never will once the page is gone. */
+    private var asking: CancellableContinuation<String?>? = null
 
     /** What is already drawn for [request], at once. */
     internal fun ready(request: MermaidRequest): MermaidDrawing? = drawn[request]
@@ -127,6 +131,9 @@ class MermaidPainter @Inject constructor(
             allowFileAccess = false
             allowContentAccess = false
             blockNetworkLoads = true
+            // The page measures the words, and its picture draws them, at their own size: the note enlarges
+            // the picture with the phone's font size, and the web view would enlarge the words measured too.
+            textZoom = 100
         }
         view.webViewClient = OfflineMermaidClient(onGone = { gone -> if (page === gone) close() else gone.destroy() })
         // A viewport: some kinds measure the page they are laid out on.
@@ -139,6 +146,8 @@ class MermaidPainter @Inject constructor(
     private fun close() {
         page?.destroy()
         page = null
+        asking?.takeIf { it.isActive }?.resume(null)
+        asking = null
     }
 
     private fun closeLater() {
@@ -150,6 +159,7 @@ class MermaidPainter @Inject constructor(
     }
 
     private suspend fun WebView.ask(script: String): String? = suspendCancellableCoroutine { waiting ->
+        asking = waiting
         evaluateJavascript(script) { if (waiting.isActive) waiting.resume(it) }
     }
 

@@ -34,6 +34,9 @@ import cloud.wafflecommons.pixelbrainreader.ui.main.MermaidPage
 import cloud.wafflecommons.pixelbrainreader.ui.main.MermaidRequest
 import cloud.wafflecommons.pixelbrainreader.ui.main.MermaidStyle
 import dagger.hilt.android.EntryPointAccessors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.hamcrest.Matchers.containsString
 import org.junit.Assert.assertEquals
@@ -133,6 +136,27 @@ class MermaidDiagramDeviceTest {
         source = "sequenceDiagram\n  Phone->>Tablet: hello"
         waitForDescription("Sequence diagram")
         compose.onNodeWithText("This diagram can't be drawn.", substring = true).assertDoesNotExist()
+    }
+
+    /**
+     * A note left before its diagram is drawn, the next one opened: the page still has the first drawing in
+     * hand, and used to take the second one's place away (the review of 2026-12-26).
+     */
+    @Test
+    fun aDrawingGivenUpHalfwayLeavesTheNextOneAlone() {
+        val style = MermaidStyle.of(lightColorScheme())
+        draw(FLOWCHART, style) // the page is open
+        val spoiled = (0..240 step 40).mapNotNull { wait ->
+            // A source of its own each time, or the answer kept from before comes back.
+            val drawing = runBlocking {
+                val left = launch(Dispatchers.Default) { painter.draw(MermaidRequest("$FLOWCHART\n  Z$wait --> Y$wait", style, 600, 2f)) }
+                delay(wait.toLong())
+                left.cancel()
+                painter.draw(MermaidRequest("stateDiagram-v2\n  [*] --> S$wait\n  S$wait --> [*]", style, 600, 2f))
+            }
+            (drawing as? MermaidDrawing.Problem)?.let { "left after $wait ms: ${it.reason}" }
+        }
+        assertEquals(emptyList<String>(), spoiled)
     }
 
     /** A page that never answers would hold every diagram after it. */

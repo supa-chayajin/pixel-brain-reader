@@ -166,20 +166,21 @@ internal object MermaidPage {
         <!doctype html>
         <html><head><meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
-        <style>html,body{margin:0;font-family:sans-serif}#host{position:absolute;left:0;top:0}</style>
+        <style>html,body{margin:0;font-family:sans-serif}body>div{position:absolute;left:0;top:0}</style>
         <script src="mermaid.min.js"></script>
-        </head><body><div id="host"></div>
+        </head><body>
         <script>$LEGIBLE
         (function () {
           var current = 0, answer = null;
           window.isReady = function () { return typeof mermaid !== 'undefined'; };
           window.take = function (id) { var a = id === current ? answer : null; if (a) answer = null; return a; };
           window.draw = function (id, source, config, width, sharpness, maxPixels, maxSide) {
-            var host = document.getElementById('host');
-            function done(a) { host.textContent = ''; if (id === current) answer = a; }
+            // A place of its own: a drawing given up halfway ends beside the next one and leaves it alone.
+            var host = document.createElement('div');
+            function done(a) { host.remove(); if (id === current) answer = a; }
             function fail(e) { done({ error: String(e && e.message ? e.message : e) }); }
             current = id; answer = null;
-            host.textContent = ''; host.style.width = width + 'px';
+            document.body.appendChild(host); host.style.width = width + 'px';
             config.xyChart = { width: width, height: Math.round(width * 0.62) };
             try {
               mermaid.initialize(config);
