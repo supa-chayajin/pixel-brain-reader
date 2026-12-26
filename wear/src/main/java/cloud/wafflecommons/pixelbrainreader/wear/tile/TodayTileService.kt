@@ -28,7 +28,6 @@ import androidx.wear.protolayout.types.LayoutString
 import cloud.wafflecommons.pixelbrainreader.wear.MainActivity
 import cloud.wafflecommons.pixelbrainreader.wear.R
 import cloud.wafflecommons.pixelbrainreader.wear.mood.MoodActivity
-import java.time.Instant
 
 /**
  * The Today tile (14.1, WO3b; 15.0, the owner's look of 2026-12-26): the forecast and the date, the
@@ -38,8 +37,6 @@ import java.time.Instant
 class TodayTileService : GlanceTileService() {
 
     override val tile = WatchTile.TODAY
-
-    override fun changesAfter(glance: TileGlance): List<Instant> = TodayTileLook.changesAfter(glance)
 
     override fun MaterialScope.layout(glance: TileGlance, nonce: String): LayoutElement {
         val look = TodayTileLook.of(glance)

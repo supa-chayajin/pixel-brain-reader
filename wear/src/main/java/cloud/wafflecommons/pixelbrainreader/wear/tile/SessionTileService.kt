@@ -28,7 +28,6 @@ import androidx.wear.protolayout.modifiers.padding
 import androidx.wear.protolayout.types.LayoutString
 import cloud.wafflecommons.pixelbrainreader.wear.MainActivity
 import cloud.wafflecommons.pixelbrainreader.wear.R
-import java.time.Instant
 
 /**
  * The Session tile (14.1, WO3b; the owner's Q32, Q50, Q86, Q87): idle, Focus's lengths and the game to
@@ -39,8 +38,6 @@ import java.time.Instant
 class SessionTileService : GlanceTileService() {
 
     override val tile = WatchTile.SESSION
-
-    override fun changesAfter(glance: TileGlance): List<Instant> = SessionTileLook.changesAfter(glance)
 
     override fun MaterialScope.layout(glance: TileGlance, nonce: String): LayoutElement {
         val look = SessionTileLook.of(glance)

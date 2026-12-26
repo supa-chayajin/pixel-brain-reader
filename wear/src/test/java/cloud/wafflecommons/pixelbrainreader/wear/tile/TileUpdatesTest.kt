@@ -2,9 +2,12 @@ package cloud.wafflecommons.pixelbrainreader.wear.tile
 
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchAction
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchDaily
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchMeeting
+import cloud.wafflecommons.pixelbrainreader.bridge.WatchMoment
 import cloud.wafflecommons.pixelbrainreader.wear.bridge.Settled
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import java.time.Instant
 
 class TileUpdatesTest {
 
@@ -51,5 +54,42 @@ class TileUpdatesTest {
 
         assertEquals(emptyList<WatchTile>(), after(daily.copy(mantra = "Another line", gratitude = emptyList())))
         assertEquals(listOf(WatchTile.TODAY), after(daily.copy(timeline = emptyList())))
+    }
+
+    /** The tile already holds its later cards: "Next" is the same at 10:00, and would be wrong from 14:00. */
+    @Test
+    fun `an event added or cancelled after the next one asks the Today tile`() {
+        val shown = before.copy(state = TileFixtures.state(daily = TileFixtures.daily))
+        fun after(timeline: List<WatchMoment>) =
+            TileUpdates.changed(
+                shown, shown.copy(state = TileFixtures.state(daily = TileFixtures.daily.copy(timeline = timeline))), TileFixtures.now, TileFixtures.zone
+            )
+        val day = TileFixtures.daily.timeline
+
+        assertEquals(listOf(WatchTile.TODAY), after(day + WatchMoment("20:00", "A call")))
+        assertEquals(listOf(WatchTile.TODAY), after(day.filterNot { it.text == "Cinema" }))
+        assertEquals(emptyList<WatchTile>(), after(day.filterNot { it.text == "Walk by the river" }))
+    }
+
+    @Test
+    fun `a meeting added after the next one asks the Work tile`() {
+        val work = TileFixtures.work.copy(meetings = TileFixtures.work.meetings + WatchMeeting(TileFixtures.at(16, 0), "Planning"))
+
+        assertEquals(listOf(WatchTile.WORK), changed(before.copy(state = TileFixtures.state(work = work))))
+    }
+
+    @Test
+    fun `a day with more changes than a timeline holds asks the tile again at the first left out`() {
+        val meetings = (1..13).map { WatchMeeting(TileFixtures.at(10, it), "Meeting $it") }
+        val busy = TileFixtures.glance(TileFixtures.state(work = TileFixtures.work.copy(meetings = meetings)))
+
+        val moments = WatchTile.WORK.moments(busy)
+
+        assertEquals(TileMoments.MAX, moments.starts.size)
+        assertEquals(TileFixtures.now, moments.starts.first())
+        assertEquals(Instant.ofEpochMilli(TileFixtures.at(10, 11)), moments.starts.last())
+        assertEquals(Instant.ofEpochMilli(TileFixtures.at(10, 12)), moments.until)
+        // An ordinary day fits: until midnight.
+        assertEquals(Instant.ofEpochMilli(TileFixtures.at(0, 0, day = 18)), WatchTile.WORK.moments(TileFixtures.glance(TileFixtures.state())).until)
     }
 }

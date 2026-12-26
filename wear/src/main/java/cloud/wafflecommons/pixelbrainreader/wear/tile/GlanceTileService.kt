@@ -69,9 +69,6 @@ abstract class GlanceTileService : Material3TileService() {
     /** The look at [glance]'s moment, drawn; [nonce] names this layout's taps. */
     protected abstract fun MaterialScope.layout(glance: TileGlance, nonce: String): LayoutElement
 
-    /** When the look changes by itself after [glance]'s moment (a session's end, a meeting's start). */
-    protected open fun changesAfter(glance: TileGlance): List<Instant> = emptyList()
-
     final override suspend fun MaterialScope.tileResponse(requestParams: RequestBuilders.TileRequest): TileBuilders.Tile {
         val graph = (application as WearApp).graph
         if (schemaLogged.compareAndSet(false, true)) {
@@ -90,13 +87,7 @@ abstract class GlanceTileService : Material3TileService() {
         val zone = ZoneId.systemDefault()
         val glance = TileGlance(inputs.state, inputs.pending, inputs.reachable, now, zone, inputs.settled)
         val nonce = java.lang.Long.toString(now.toEpochMilli(), Character.MAX_RADIX)
-        val midnight = now.atZone(zone).toLocalDate().plusDays(1).atStartOfDay(zone).toInstant()
-        val moments = (changesAfter(glance) + listOfNotNull(glance.awayChange()))
-            .filter { it.isAfter(now) && it.isBefore(midnight) }
-            .distinct()
-            .sorted()
-            .take(MAX_ENTRIES - 1)
-        val starts = listOf(now) + moments
+        val (starts, until) = tile.moments(glance)
         // Each look until the next change; the last one without validity: the renderer shows the entry
         // with the shortest validity holding the time, and one without is the default (an empty
         // interval, or one ending at Long.MAX_VALUE, reads as never valid).
@@ -109,8 +100,7 @@ abstract class GlanceTileService : Material3TileService() {
                 .build()
             timelineEntry(layout, interval)
         }
-        // Fresh until midnight: a day's counts are no longer today's after it.
-        val fresh = Duration.between(now, midnight).toMillis().coerceAtLeast(MIN_FRESHNESS_MS)
+        val fresh = Duration.between(now, until).toMillis().coerceAtLeast(MIN_FRESHNESS_MS)
         return tile(timeline = timeline(*entries.toTypedArray()), freshness = fresh.milliseconds)
     }
 
@@ -188,9 +178,6 @@ abstract class GlanceTileService : Material3TileService() {
     companion object {
         private const val TAG = "GlanceTile"
         private val schemaLogged = AtomicBoolean(false)
-
-        /** A tile's timeline entries at most: the first and its changes before midnight. */
-        const val MAX_ENTRIES = 12
 
         const val MIN_FRESHNESS_MS = 60_000L
         const val MARK_DP = 14f

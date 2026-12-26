@@ -17,7 +17,6 @@ import androidx.wear.protolayout.modifiers.clickable
 import androidx.wear.protolayout.modifiers.clip
 import androidx.wear.protolayout.modifiers.contentDescription
 import androidx.wear.protolayout.types.LayoutString
-import java.time.Instant
 
 /**
  * The Vitals tile (14.1, WO3b; the owner's Q32, Q49, Q86): last night's sleep and today's steps in their
@@ -27,8 +26,6 @@ import java.time.Instant
 class VitalsTileService : GlanceTileService() {
 
     override val tile = WatchTile.VITALS
-
-    override fun changesAfter(glance: TileGlance): List<Instant> = VitalsTileLook.changesAfter(glance)
 
     override fun MaterialScope.layout(glance: TileGlance, nonce: String): LayoutElement {
         val look = VitalsTileLook.of(glance)

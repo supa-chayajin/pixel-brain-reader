@@ -16,7 +16,6 @@ import androidx.wear.protolayout.modifiers.clickable
 import androidx.wear.protolayout.modifiers.clip
 import androidx.wear.protolayout.modifiers.contentDescription
 import androidx.wear.protolayout.types.LayoutString
-import java.time.Instant
 
 /**
  * The Work tile (14.1, WO3b; the owner's Q32 and Q86): the next meeting and the next action, in Work
@@ -26,8 +25,6 @@ import java.time.Instant
 class WorkTileService : GlanceTileService() {
 
     override val tile = WatchTile.WORK
-
-    override fun changesAfter(glance: TileGlance): List<Instant> = WorkTileLook.changesAfter(glance)
 
     override fun MaterialScope.layout(glance: TileGlance, nonce: String): LayoutElement {
         val look = WorkTileLook.of(glance)
