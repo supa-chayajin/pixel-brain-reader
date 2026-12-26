@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 The int8 encoder waits, without a date.
 
+## [15.0.0] — 2026-12-26
+
+What came after the watch, from the owner's answers of 17 to 26 December
+(`documentation/plans/2026-12-17-15.0-what-comes-after-v14.md`, R1–R46): notes that move and keep their
+links and their history; vault pings, which say what the desktop left without pulling it; a second
+writing device beside the phone; the brain map; the day's places; the Mood Meter in the owner's own
+words; and a start-up profile shipped with each build. Then the week's feedback: Mermaid diagrams drawn
+in the note, a new weather card, the Mood widget in one row with the whole check-in, the whole day on
+the watch, and a tab that always answers.
+
 ### Added
 
 - **Index on this read-only device** (debug builds only; 15.0's IX, the owner's R17): a switch on
@@ -178,7 +188,8 @@ The int8 encoder waits, without a date.
   and measures a cold start with and without it (the release how-to's step 1a); it brings the
   Baseline Profile Gradle plugin and Macrobenchmark 1.5.0 and UiAutomator 2.4.1, approved by the
   owner, none of them inside the app. On the emulator a cold start barely moves (an x86 image on a
-  desktop processor); the Fold is measured before the release.
+  desktop processor). On the Fold, 14.1.0 started in 0.27 s once Android had compiled it overnight and in
+  0.34 s right after an update: the profile gives that tenth of a second or less from the first start.
 - **The install script installs each build's profile** (15.0's CS; the owner's answer of 18 December):
   `scripts/install-release.sh` installs the phone's and the watch's builds with the profile Android
   Studio writes beside each APK (the `.dm` in `<module>/release/baselineProfiles/`), so Android
@@ -259,14 +270,43 @@ The int8 encoder waits, without a date.
   instructions on a nearly square screen such as the open Fold.
 - **A tab always answers** (the owner's answer of 2026-12-26): on a Settings page opened from Daily, a tap
   on Daily did nothing, and coming back to Daily from another tab showed that page again; so did a
-  widget's or a notice's "open Daily". Daily shows Daily now, and the tab you're in goes back to its own
-  page (Projects: the list). Between the other tabs, each still comes back as you left it.
+  widget's or a notice's "open Daily". Daily shows Daily now, and a tap on the tab you're in goes back to
+  its first page: Projects to its list, Repo to the vault's top folder with its note, map or search closed.
+  Between the other tabs, each still comes back as you left it.
+- **A notice opens its own page** (found in 15.0's review): with a meeting's prep still open, the next
+  meeting's reminder showed the first one's again. The Log tile showed the log without its new entry, a
+  second error shared to the app the first one's page, another game's map the one opened before. Each now
+  opens on what it was asked for, and a note opened from anywhere is never under a page Repo was left on.
+- **What you started outlives its page**: a tab now closes what was opened over Daily, so an evidence
+  report, a handover, a leave briefing, a conflict being resolved, a Repair or a note moving to the private
+  journal finishes on its own, and a line says so for the documents. A hand-off being typed is there again
+  when the composer opens from the same place, until it's sent.
+- **The Work tile follows a change later in the day** (found in 15.0's review): a meeting added, moved or
+  cancelled after the next one reached the watch's tile only when something else redrew it, so it could
+  announce the old one.
 - **Code blocks in the editor** (found while checking the diagrams drawn in a note): the text between two
   code blocks was coloured as code, and a script's "# comment" as a heading. A block is now read as the
   reader reads it, from its opening fence to its closing one.
 - **No day to close on leave** (the owner's report of 2026-12-21): Daily's "Close the day" banner came
   up on a work day of a leave. It stays away for the whole leave, typed in Settings › Modes or brought
   by the calendar, first and last day included, and goes at once when a leave is added.
+
+### Notes
+
+- Room goes from version 36 to 38 in place, the chat history and the search vectors kept: v37 adds an
+  index on the vectors, v38 the day's places on the board.
+- One new library in the app, approved by the owner: ZXing core 3.5.4 (pure Java), for the
+  confidentiality list's QR code. The start-up profile's generator is a test module of its own
+  (`:baselineprofile`: the Baseline Profile plugin and Macrobenchmark 1.5.0, UiAutomator 2.4.1); none of
+  it ships.
+- One new permission, the precise location, asked only once the day's places are switched on.
+- New persisted keys: `vault_pings`, `places`, `places_last_look` and `places_removed` in the settings;
+  the `vault_pings` work; in the vault, `10_Journal/data/config/mood_meter_words.json` (the Meter's
+  words) and `10_Journal/data/devices/` (a second device's habit ticks and chores, a folder each).
+  Retired: `mood_widget_energy`, with the widget's energy row.
+- The phone and the watch can be updated in either order: a 14.1 watch keeps its Today and its mode
+  switch, which the phone still answers, and a 15.0 watch shows what a 14.1 phone sends.
+- A second device may write in the real vault only once the phone runs 15.0.
 
 ## [14.1.0] — 2026-12-17
 

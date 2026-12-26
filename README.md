@@ -2,9 +2,9 @@
 
 A **native Android, local-first Markdown vault reader and life-OS** that turns a GitHub repository of `.md` notes into a working second brain — with calendar, health, habits, mood, news, and on-device AI all wired into the same vault.
 
-- Single Gradle module (`:app`) · Kotlin · Jetpack Compose · Material 3 (adaptive)
-- Min/compile SDK **36**, JVM target **17**, package `cloud.wafflecommons.pixelbrainreader`
-- Current version: **9.4.0** (`versionCode = 940`)
+- Five Gradle modules: the phone (`:app`), its Wear OS companion (`:wear`), the messages both share (`:wearbridge`), the watch face (`:watchface`) and the start-up profile's generator (`:baselineprofile`) · Kotlin · Jetpack Compose · Material 3 Expressive
+- Min SDK **36**, compile SDK **37**, JVM target **17**, package `cloud.wafflecommons.pixelbrainreader`
+- Current version: the first numbered section of the [CHANGELOG](CHANGELOG.md)
 
 ---
 
@@ -21,7 +21,8 @@ On top of that vault, the app layers:
 - **Google ecosystem (read-only sync)** — Calendar + Tasks via Google Auth + AuthorizationClient.
 - **Cortex AI** — chat over your vault, **100% on-device** (Gemini Nano via ML Kit GenAI + a local TFLite MiniLM RAG index). No cloud, no API key. Chat, briefing, oracle, folder-insight and the web-import summary all run locally, and **all AI output is in French** (see `data/ai/AiLanguage.kt`).
 - **Private Vault** — a separate journal surface (`PrivateJournalActivity`).
-- **Home-screen widget** — Jetpack Glance, reads pre-rendered snapshots.
+- **Home-screen widgets** — eleven, in Jetpack Glance.
+- **On the watch** — tiles, complications, a watch face and the day at a glance; the phone decides, the watch shows.
 
 The entire app runs in a **single Compose Activity** (`MainActivity`) using a Material 3 adaptive `ListDetailPaneScaffold`, so the same UI handles phones, tablets, and the Pixel Fold's inner display.
 
