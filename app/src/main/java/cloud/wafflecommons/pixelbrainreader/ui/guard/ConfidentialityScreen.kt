@@ -6,6 +6,7 @@ import android.content.ActivityNotFoundException
 import android.graphics.Bitmap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -136,6 +137,8 @@ fun ConfidentialityScreen(
                 path = path,
                 findings = findings,
                 onOpen = { onOpenNote(path) },
+                // The private vault is the phone's: a second device never writes there (#18).
+                canMoveToPrivate = !VaultWriteGate.secondDevice,
                 onMoveToPrivate = { movingPath = path },
                 onAllow = viewModel::allow
             )
@@ -280,11 +283,7 @@ private fun StatusCard(
                 "Only your phone writes that place: your changes stay on this device. Changed files lists them."
             held.isEmpty() ->
                 "Pending changes are checked before every commit. " + (lastCheck?.let { "Last check at ${it.clockTime()}." } ?: "")
-            else -> {
-                val items = if (held.size == 1) "1 item" else "${held.size} items"
-                val where = if (notes == 1) "1 note" else "$notes notes"
-                "$items in $where. Nothing reaches your git remote until each one is edited, moved to the private vault, or allowed."
-            }
+            else -> heldLine(held.size, notes, VaultWriteGate.secondDevice)
         },
         trailing = {
             if (checking) {
@@ -305,9 +304,13 @@ private fun HeldNote(
     path: String,
     findings: List<GuardFinding>,
     onOpen: () -> Unit,
+    canMoveToPrivate: Boolean,
     onMoveToPrivate: () -> Unit,
     onAllow: (GuardFinding, Boolean) -> Unit
 ) {
+    // The red's own text colour: the default one was hard to read on it.
+    val buttonColors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onErrorContainer)
+    val buttonBorder = BorderStroke(1.dp, MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.6f))
     SettingsGroup {
         row {
             HeldSegment {
@@ -320,13 +323,13 @@ private fun HeldNote(
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (path.endsWith(".md")) {
-                            OutlinedButton(onClick = onOpen, shapes = ButtonDefaults.shapes()) {
+                            OutlinedButton(onClick = onOpen, shapes = ButtonDefaults.shapes(), colors = buttonColors, border = buttonBorder) {
                                 Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text("Open")
                             }
-                            if (!path.startsWith("99_Private/")) {
-                                OutlinedButton(onClick = onMoveToPrivate, shapes = ButtonDefaults.shapes()) {
+                            if (canMoveToPrivate && !path.startsWith("99_Private/")) {
+                                OutlinedButton(onClick = onMoveToPrivate, shapes = ButtonDefaults.shapes(), colors = buttonColors, border = buttonBorder) {
                                     Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
                                     Text("Move to private")
@@ -451,6 +454,14 @@ internal fun phoneListLine(readAt: Long?): String =
         "Read on ${Instant.ofEpochMilli(readAt).atZone(ZoneId.systemDefault()).format(READ_DATE)}. Read it again after you change the list on your phone."
     }
 
+/** What is held, and what lets it go: a second device has no private vault to move a note to (15.0's SD8). */
+internal fun heldLine(items: Int, notes: Int, secondDevice: Boolean): String {
+    val what = if (items == 1) "1 item" else "$items items"
+    val where = if (notes == 1) "1 note" else "$notes notes"
+    val ways = if (secondDevice) "edited or allowed" else "edited, moved to the private vault, or allowed"
+    return "$what in $where. Nothing reaches your git remote until each one is $ways."
+}
+
 private val READ_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", java.util.Locale.ENGLISH)
 
 @Composable
@@ -464,14 +475,18 @@ private fun GuardCodeDialog(shown: GuardCodeShown, onDismiss: () -> Unit) {
         title = { Text("Your list, as a code") },
         text = {
             when (shown) {
-                is GuardCodeShown.Ready -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                is GuardCodeShown.Ready -> Column(
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
                     val image = remember(shown.matrix) { shown.matrix.toImageBitmap() }
-                    // A code reads only dark on light: white and black whatever the theme.
+                    // A code reads only dark on light: white and black whatever the theme. It takes the height
+                    // the words leave: as wide as the dialog, it covered them on a square window (the Fold open).
                     Image(
                         bitmap = image,
                         contentDescription = "Your confidentiality list as a QR code",
                         filterQuality = FilterQuality.None,
-                        modifier = Modifier.fillMaxWidth().aspectRatio(1f).background(Color.White)
+                        modifier = Modifier.weight(1f, fill = false).aspectRatio(1f).background(Color.White)
                     )
                     Text(
                         "On your second device: Settings › Confidentiality guard › Photograph your phone's code. " +

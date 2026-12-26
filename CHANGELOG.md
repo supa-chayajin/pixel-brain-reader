@@ -243,6 +243,10 @@ The int8 encoder waits, without a date.
   one set to "every N days" took it off today's list and out of the count, on the Habits page, the
   widget, the watch and Life Stats ("0/5 done today" became "0/4"). It stays, ticked, until midnight,
   as the other habits do, and a slip can be unticked from there; then it waits for its next day.
+- **The guard's page on a second device** (found in 15.0's SD8 check): a held note offered "Move to
+  private", which only the phone can do; the page now names what works there, editing or allowing. Its
+  two buttons are readable on the red, and the phone's code no longer covers its own title and
+  instructions on a nearly square screen such as the open Fold.
 - **No day to close on leave** (the owner's report of 2026-12-21): Daily's "Close the day" banner came
   up on a work day of a leave. It stays away for the whole leave, typed in Settings › Modes or brought
   by the calendar, first and last day included, and goes at once when a leave is added.
