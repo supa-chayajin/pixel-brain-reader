@@ -137,10 +137,15 @@ class WidgetCheckInViewModel @Inject constructor(
         val day = _at.value?.toLocalDate() ?: return
         if (ended) return
         ended = true
+        // A face that couldn't be written is said by the sheet ([failed]); once it has ended, here.
+        val saidBySheet = _failed.value
         scope.launch {
-            // Null: the face wasn't written, which [failed] says.
-            val checkIn = written.await() ?: return@launch
-            val line = last(day, checkIn)
+            val checkIn = written.await()
+            val line = when {
+                checkIn != null -> last(day, checkIn)
+                saidBySheet -> return@launch
+                else -> NOT_SAVED
+            }
             withContext(Dispatchers.Main) { say(line) }
         }
     }
@@ -148,6 +153,7 @@ class WidgetCheckInViewModel @Inject constructor(
     private companion object {
         const val TAG = "WidgetCheckIn"
         const val SAVED = "Check-in saved"
+        const val NOT_SAVED = "Couldn't save the check-in"
 
         /** The XP history's source for the widget's check-ins, as "mood_watch" for the watch's: never renamed. */
         const val XP_SOURCE = "mood_widget"

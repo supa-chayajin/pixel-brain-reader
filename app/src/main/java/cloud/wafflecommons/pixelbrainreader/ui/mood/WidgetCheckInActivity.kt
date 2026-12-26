@@ -94,7 +94,8 @@ class WidgetCheckInActivity : ComponentActivity() {
         val at by checkIn.at.collectAsStateWithLifecycle()
         val failed by checkIn.failed.collectAsStateWithLifecycle()
         LaunchedEffect(failed) {
-            if (failed) {
+            // Already leaving: the check-in's own end says it.
+            if (failed && !isFinishing) {
                 say("Couldn't save the check-in")
                 finish()
             }

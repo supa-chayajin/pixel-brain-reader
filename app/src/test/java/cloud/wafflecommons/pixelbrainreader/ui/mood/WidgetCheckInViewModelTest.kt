@@ -152,6 +152,22 @@ class WidgetCheckInViewModelTest {
     }
 
     @Test
+    fun `a face that can't be written after its sheet ended is said`() {
+        val disk = CompletableDeferred<Unit>()
+        coEvery { moods.addQuickCheckIn(any(), any()) } coAnswers {
+            disk.await()
+            throw IOException("disk")
+        }
+        viewModel.log(4)
+        viewModel.picked(draft(note = "A walk"))
+        viewModel.end(say)
+        assertTrue(said.isEmpty())
+
+        disk.complete(Unit)
+        assertEquals(listOf("Couldn't save the check-in"), said)
+    }
+
+    @Test
     fun `a repeated tap finds the check-in already there, earns nothing and never deletes it`() {
         coEvery { moods.addQuickCheckIn(any(), capture(logged)) } answers {
             QuickCheckIn(logged.captured.copy(id = "m1", activities = listOf("Work"), note = "First"), written = false)
