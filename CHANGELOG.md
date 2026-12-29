@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 The int8 encoder waits, without a date.
 
+For 15.1 (`documentation/plans/2026-12-28-15.1-fixes-steam-and-platforms.md`): what an outside review of
+15.0 found, the owner's answers to the four questions it left, and a games platform that leaves with its
+games.
+
 ## [15.0.0] — 2026-12-26
 
 What came after the watch, from the owner's answers of 17 to 26 December
