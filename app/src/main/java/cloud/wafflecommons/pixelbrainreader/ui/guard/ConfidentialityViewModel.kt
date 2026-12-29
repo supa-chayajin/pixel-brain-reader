@@ -95,7 +95,7 @@ class ConfidentialityViewModel @Inject constructor(
             _settingsWereReset.value = guard.settingsWereReset
             if (VaultWriteGate.secondDevice) {
                 _phoneListAt.value = withContext(Dispatchers.IO) {
-                    GuardCodePhoto.discard(context.cacheDir) // a photo left by a read that never ended
+                    GuardCodePhoto.discardLeftBehind(context.cacheDir)
                     guard.phoneListAt()
                 }
             }

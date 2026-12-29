@@ -22,6 +22,8 @@ games.
 - **The confidentiality guard reads inside JSON files** (15.1's JN): a protected name, or a token, that
   starts a line of a check-in's note or of any other text kept in a data file was missed, since the file
   writes the line break as `\n` right before it. An accent written as an escape is read too.
+- **The photo of the phone's code is read** (15.1's QC) when Android closed the app behind the camera: it
+  was deleted first.
 - **The guard's page on a read-only device** (15.1's RG) no longer changes git's index.
 
 ## [15.0.0] — 2026-12-26

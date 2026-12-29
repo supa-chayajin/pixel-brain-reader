@@ -25,10 +25,22 @@ object GuardCodePhoto {
         photo.delete()
     }
 
-    /** Deletes the photo, if any: once read, and a photo left by a read that never ended. */
+    /** Deletes the photo, if any: once read. */
     fun discard(cacheDir: File) {
         file(cacheDir).delete()
     }
+
+    /**
+     * Deletes a photo left by a read that never ended, never one just taken (15.1): with the camera in
+     * front Android may close the app, which then starts again on the guard's page to read that photo.
+     */
+    fun discardLeftBehind(cacheDir: File, nowMillis: Long = System.currentTimeMillis()) {
+        val photo = file(cacheDir)
+        if (nowMillis - photo.lastModified() > LEFT_BEHIND_MS) photo.delete()
+    }
+
+    /** Longer than taking the photo and coming back takes. */
+    private const val LEFT_BEHIND_MS = 10 * 60_000L
 
     /** The longest side tried, largest first: a code filling a third of a 12 MP photo still has ~4 px a module at 2,048. */
     private val SIDES = intArrayOf(2_048, 1_280)
