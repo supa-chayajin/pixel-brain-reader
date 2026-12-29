@@ -19,6 +19,9 @@ games.
   went out without the confidentiality check. What this device would send is now read before any of it is
   recorded, and a refusal leaves the vault as it was. The guard's page shows the same findings while the
   conflict waits, so they can be settled there.
+- **The confidentiality guard reads inside JSON files** (15.1's JN): a protected name, or a token, that
+  starts a line of a check-in's note or of any other text kept in a data file was missed, since the file
+  writes the line break as `\n` right before it. An accent written as an escape is read too.
 - **The guard's page on a read-only device** (15.1's RG) no longer changes git's index.
 
 ## [15.0.0] — 2026-12-26

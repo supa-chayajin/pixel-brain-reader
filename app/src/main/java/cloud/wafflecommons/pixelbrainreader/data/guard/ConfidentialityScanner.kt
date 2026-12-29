@@ -59,15 +59,34 @@ object ConfidentialityScanner {
             }
         }
         val newText = change.newText ?: return findings
-        val oldText = change.oldText.orEmpty()
+        val asWritten = additions(change.path, change.oldText.orEmpty(), newText, terms, detectSecrets)
+        // JSON is read as it is written, then as it reads (15.1): a name either one shows is there.
+        val said = JsonText.said(change.path, newText) ?: return findings + asWritten
+        val oldSaid = change.oldText?.let { JsonText.said(change.oldPath ?: change.path, it) ?: it }.orEmpty()
+        return findings + either(asWritten, additions(change.path, oldSaid, said, terms, detectSecrets))
+    }
+
+    /** What [newText] adds to [oldText]. */
+    private fun additions(path: String, oldText: String, newText: String, terms: List<String>, detectSecrets: Boolean): List<GuardFinding> {
         val after = hits(newText, terms, detectSecrets)
-        if (after.isEmpty()) return findings
+        if (after.isEmpty()) return emptyList()
         val lines = LineIndex(newText)
         val oldLines = oldText.lineSequence().map { it.trim() }.toHashSet()
-        added(hits(oldText, terms, detectSecrets), after, lines, oldLines).forEach { hit ->
-            findings += GuardFinding(change.path, hit.kind, hit.key, hit.label, lines.lineOf(hit.start), excerpt(newText, hit, lines))
+        return added(hits(oldText, terms, detectSecrets), after, lines, oldLines).map { hit ->
+            GuardFinding(path, hit.kind, hit.key, hit.label, lines.lineOf(hit.start), excerpt(newText, hit, lines))
         }
-        return findings
+    }
+
+    /** What two readings of one file find, said once: for each rule and line, by the one that finds more there. */
+    private fun either(asWritten: List<GuardFinding>, said: List<GuardFinding>): List<GuardFinding> {
+        // A secret's key ends with its fingerprint, which an escape in it changes from one reading to the other.
+        fun place(finding: GuardFinding) =
+            finding.line to if (finding.kind == FindingKind.SECRET) finding.ruleKey.substringBeforeLast(':') else finding.ruleKey
+        val first = asWritten.groupBy(::place)
+        val second = said.groupBy(::place)
+        return (first.keys + second.keys)
+            .flatMap { listOf(first[it].orEmpty(), second[it].orEmpty()).maxBy { found -> found.size } }
+            .sortedBy { it.line }
     }
 
     /**
@@ -160,6 +179,51 @@ object ConfidentialityScanner {
 
         fun text(offset: Int): String = text.substring(startOf(offset), endOf(offset))
     }
+}
+
+/**
+ * A JSON file as it reads (15.1): a line break inside one of its strings is written `\n`, and a name that
+ * starts the next line would read as one word with that n. Any other file reads as it is written: in a note, a
+ * backslash is a path's.
+ */
+internal object JsonText {
+
+    private val EXTENSIONS = setOf("json", "canvas", "ipynb")
+
+    /** The end of an unreadable file's copy moved aside: "x.json.corrupt-1766990000000". */
+    private val ASIDE = Regex("\\.corrupt-[0-9]+$")
+
+    /**
+     * [text], the file [path]'s, with its escapes said as what they stand for; null when it isn't JSON, or holds
+     * none. A break, a tab or a control character becomes a space: the lines stay the file's.
+     */
+    fun said(path: String, text: String): String? {
+        val json = path.replace(ASIDE, "").substringAfterLast('.').lowercase() in EXTENSIONS
+        return if (json && '\\' in text) unescaped(text) else null
+    }
+
+    private fun unescaped(text: String): String = buildString(text.length) {
+        var i = 0
+        while (i < text.length) {
+            val stands = if (text[i] == '\\') escaped(text, i + 1) else null
+            append(if (stands == null) text[i] else if (stands.isISOControl()) ' ' else stands)
+            i += when {
+                stands == null -> 1
+                text[i + 1] == 'u' -> 6
+                else -> 2
+            }
+        }
+    }
+
+    /** What the escape whose letter is at [at] stands for; null when it is none. */
+    private fun escaped(text: String, at: Int): Char? = when (val letter = text.getOrNull(at)) {
+        '"', '\\', '/' -> letter
+        'n', 'r', 't', 'b', 'f' -> ' '
+        'u' -> text.substring(at + 1, minOf(at + 5, text.length)).takeIf { hex -> hex.length == 4 && hex.all { it in HEX } }?.toInt(16)?.toChar()
+        else -> null
+    }
+
+    private const val HEX = "0123456789abcdefABCDEF"
 }
 
 /** Case- and accent-insensitive matching that keeps offsets: one char in, one char out. */

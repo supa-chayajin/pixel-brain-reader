@@ -54,6 +54,78 @@ class ConfidentialityScannerTest {
     }
 
     @Test
+    fun `in a JSON file, a name that starts a line of its text is found, on the file's own line`() {
+        val json = "{\n  \"text\": \"Kickoff\\nAcme at ten\\r\\n\\tJean \\u0044upont \\/ACM\\u00c9\\/\"\n}\n"
+        val findings = ConfidentialityScanner.scan(listOf(added(json, "10_Journal/data/notes.json")), names)
+        assertEquals(listOf("term:acme" to 2, "term:acme" to 2, "term:jean dupont" to 2), findings.map { it.ruleKey to it.line })
+        assertTrue(findings.first().excerpt, findings.first().excerpt.contains("Kickoff Acme at ten"))
+
+        listOf("20_Projects/Board.canvas", "data/old.JSON", "data/notes.json.corrupt-1766990000000").forEach { path ->
+            assertEquals(path, 3, ConfidentialityScanner.scan(listOf(added(json, path)), names).size)
+        }
+    }
+
+    @Test
+    fun `in a JSON file, only what a change adds is reported too`() {
+        val before = "{\"text\": \"Kickoff\\nAcme at ten\"}\n"
+        val path = "10_Journal/data/notes.json"
+        assertTrue(ConfidentialityScanner.scan(listOf(edited(before, before.replace("ten", "nine"), path)), names).isEmpty())
+        assertEquals(1, ConfidentialityScanner.scan(listOf(edited(before, before.replace("ten", "ten\\nAcme again"), path)), names).size)
+    }
+
+    @Test
+    fun `a backslash is an escape in a JSON file alone`() {
+        val paths = GuardSettings(terms = listOf("new", "tower"), detectSecrets = false)
+        // A note's own backslashes are a path's; in JSON that same path has them doubled.
+        assertEquals(2, ConfidentialityScanner.scan(listOf(added("Copied to C:\\new\\tower\n")), paths).size)
+        assertEquals(2, ConfidentialityScanner.scan(listOf(added("{\"to\": \"C:\\\\new\\\\tower\"}", "data/x.json")), paths).size)
+        // Half an escape, or one that isn't: read as it is, nothing thrown.
+        assertEquals(1, ConfidentialityScanner.scan(listOf(added("{\"to\": \"\\u00zz \\q new \\u12\\", "data/x.json")), paths).size)
+        // A note named after a JSON file is a note, and a folder's name says nothing of the file in it.
+        listOf("30_Areas/appsettings.json.md", "20_Projects/api.json/Notes.md", "30_Areas/x.json.corrupt-old.md").forEach { path ->
+            assertEquals(path, 2, ConfidentialityScanner.scan(listOf(added("Copied to C:\\new\\tower\n", path)), paths).size)
+        }
+    }
+
+    @Test
+    fun `a JSON file is read as it is written too, and each finding is said once`() {
+        val paths = GuardSettings(terms = listOf("new", "tower"), detectSecrets = false)
+        // A path whose backslashes nobody doubled: read as JSON alone, "new" and "tower" would be gone.
+        val findings = ConfidentialityScanner.scan(listOf(added("{\n\"to\": \"C:\\new\\tower\"\n}", "data/x.json")), paths)
+        assertEquals(listOf("term:new" to 2, "term:tower" to 2), findings.map { it.ruleKey to it.line })
+
+        // One that only the text shows is told beside one both do.
+        val both = ConfidentialityScanner.scan(listOf(added("{\"to\": \"Acme, then\\nAcme\"}", "data/x.json")), names)
+        assertEquals(2, both.size)
+        // What an edit adds is told even where the line named it already.
+        val before = "{\"to\": \"Acme, then\"}"
+        assertEquals(1, ConfidentialityScanner.scan(listOf(edited(before, "{\"to\": \"Acme, then\\nAcme\"}", "data/x.json")), names).size)
+        assertTrue(ConfidentialityScanner.scan(listOf(edited(before, before.replace("then", "then\\nnobody"), "data/x.json")), names).isEmpty())
+    }
+
+    @Test
+    fun `a secret with an escape in it is said once, and one allowed before stays allowed`() {
+        val text = "{\"password\": \"a1b2\\/c3d4e5\"}"
+        val asWritten = ConfidentialityScanner.scan(listOf(added(text)), secrets).single()
+        val finding = ConfidentialityScanner.scan(listOf(added(text, "data/x.json")), secrets).single()
+        assertEquals("known by what is written, as before", asWritten.ruleKey, finding.ruleKey)
+
+        val allowed = secrets.copy(allowed = listOf(AllowEntry("data/x.json", finding.ruleKey)))
+        assertTrue(ConfidentialityScanner.review(listOf(added(text, "data/x.json")), allowed).isEmpty())
+        // Another one that only the text shows isn't let through with it.
+        val token = "ghp_" + "a1B2c3D4e5".repeat(4)
+        val hidden = "{\"password\": \"a1b2\\/c3d4e5 then\\n$token\"}"
+        assertEquals(listOf("GitHub token"), ConfidentialityScanner.review(listOf(added(hidden, "data/x.json")), allowed).map { it.label })
+    }
+
+    @Test
+    fun `in a JSON file, a token that starts a line of its text is found`() {
+        val token = "ghp_" + "a1B2c3D4e5".repeat(4)
+        val findings = ConfidentialityScanner.scan(listOf(added("{\"log\": \"signed in\\n$token\"}", "data/x.json")), secrets)
+        assertEquals(listOf("GitHub token"), findings.map { it.label })
+    }
+
+    @Test
     fun `only the occurrences a change adds are reported`() {
         val before = "Acme kickoff\n"
         assertTrue(ConfidentialityScanner.scan(listOf(edited(before, "Acme kickoff\nNotes\n")), names).isEmpty())
