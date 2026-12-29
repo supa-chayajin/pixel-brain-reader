@@ -13,6 +13,10 @@ For 15.1 (`documentation/plans/2026-12-28-15.1-fixes-steam-and-platforms.md`): w
 15.0 found, the owner's answers to the four questions it left, and a games platform that leaves with its
 games.
 
+### Fixed
+
+- **The guard's page on a read-only device** (15.1's RG) no longer changes git's index.
+
 ## [15.0.0] — 2026-12-26
 
 What came after the watch, from the owner's answers of 17 to 26 December

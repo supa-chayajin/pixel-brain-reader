@@ -528,9 +528,11 @@ class JGitProvider @Inject constructor(
     /**
      * Stages everything and runs the confidentiality guard WITHOUT committing — the review screen's
      * "Check again". Returns what would hold the next commit (empty: it would go through); a second
-     * device's own hold is a [SecondDeviceHeldException] failure, its notice kept (15.0's SD8).
+     * device's own hold is a [SecondDeviceHeldException] failure, its notice kept (15.0's SD8). A
+     * read-only device commits nothing, so nothing is held there and git's index isn't touched (15.1).
      */
     suspend fun reviewPendingChanges(): Result<List<GuardFinding>> = withContext(Dispatchers.IO) {
+        if (VaultWriteGate.readOnlyDevice) return@withContext Result.success(emptyList())
         if (!isReady()) return@withContext Result.success(emptyList())
         gitMutex.withLock {
             cleanStaleLocksIfNeeded()

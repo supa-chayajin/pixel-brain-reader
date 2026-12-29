@@ -15,6 +15,7 @@ import org.eclipse.jgit.lib.ObjectId
 import org.eclipse.jgit.transport.RefSpec
 import org.eclipse.jgit.util.SystemReader
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -83,6 +84,21 @@ class JGitProviderReadOnlyTest {
             assertTrue("nothing staged", status.added.isEmpty() && status.changed.isEmpty())
             assertEquals(remoteUri, git.repository.config.getString("remote", "origin", "url"))
         }
+    }
+
+    @Test
+    fun `the guard page's check stages nothing on a read-only device (15_1's RG)`() = runBlocking {
+        cloneSeededVault()
+        vaultFile(STORY).writeText("a stray write\n")
+        vaultFile("notes/stray.md").writeText("another\n")
+        val index = File(vaultDir, ".git/index")
+        val before = index.readBytes()
+        VaultWriteGate.readOnly = true
+
+        assertTrue(provider.reviewPendingChanges().getOrThrow().isEmpty())
+
+        assertArrayEquals(before, index.readBytes())
+        assertEquals("the sync still sees both", 2, provider.localChanges().files.size)
     }
 
     @Test
