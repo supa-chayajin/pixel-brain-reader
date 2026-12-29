@@ -15,6 +15,10 @@ games.
 
 ### Fixed
 
+- **Resume syncing is checked too** (15.1's GR): after a conflict that had cleared by itself, everything
+  went out without the confidentiality check. What this device would send is now read before any of it is
+  recorded, and a refusal leaves the vault as it was. The guard's page shows the same findings while the
+  conflict waits, so they can be settled there.
 - **The guard's page on a read-only device** (15.1's RG) no longer changes git's index.
 
 ## [15.0.0] — 2026-12-26

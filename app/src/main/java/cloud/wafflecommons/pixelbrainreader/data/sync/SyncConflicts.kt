@@ -136,9 +136,11 @@ object SyncConflicts {
 
     /**
      * Stages everything (the [backups] deleted first), folds the phone's commits since the merge base
-     * into one, replays it onto [upstream] and settles each conflicted file by its choice. [review]
-     * runs on the staged result before the commit (the confidentiality guard); it throws to refuse.
-     * A conflict without a choice aborts the rebase and throws [ConflictChangedException]. Returns HEAD.
+     * into one, replays it onto [upstream] and settles each conflicted file by its choice. [review] (the
+     * confidentiality guard; it throws to refuse) reads all this device would send before the fold
+     * records it, so a replay that ends without a conflict is checked too (15.1), then the settled files:
+     * an edited text can add a name. A refusal leaves the branch where it was, the changes staged. A
+     * conflict without a choice aborts the rebase and throws [ConflictChangedException]. Returns HEAD.
      */
     fun resolve(
         git: Git,
@@ -160,7 +162,14 @@ object SyncConflicts {
         val base = mergeBase(repo, head, upstream) ?: throw IllegalStateException("No common history with GitHub")
 
         // Fold: the index keeps the phone's tree, the branch moves back to the base.
-        git.reset().setMode(ResetCommand.ResetType.SOFT).setRef(base.name).call()
+        moveBranch(git, base)
+        try {
+            // Nothing is recorded yet, and the index against the base is all this device would send.
+            review(repo)
+        } catch (e: Exception) {
+            moveBranch(git, head)
+            throw e
+        }
         val folded = if (git.status().call().hasUncommittedChanges()) {
             git.commit().setMessage(message).setAuthor(author).setCommitter(author).call()
         } else {
@@ -197,6 +206,8 @@ object SyncConflicts {
                 review(repo)
             } catch (e: Exception) {
                 abort(git)
+                // The abort ends on the folded commit: the branch goes back to the phone's own commits.
+                if (repo.resolve("HEAD") == folded.id) moveBranch(git, head)
                 throw e
             }
             result = git.rebase().setOperation(RebaseCommand.Operation.CONTINUE).call()
@@ -209,6 +220,11 @@ object SyncConflicts {
             throw IllegalStateException("The resolution didn't apply: ${result.status}")
         }
         return repo.resolve("HEAD")
+    }
+
+    /** Moves the branch to [target]; the files and what is staged stay as they are. */
+    private fun moveBranch(git: Git, target: ObjectId) {
+        git.reset().setMode(ResetCommand.ResetType.SOFT).setRef(target.name).call()
     }
 
     private fun abort(git: Git) {

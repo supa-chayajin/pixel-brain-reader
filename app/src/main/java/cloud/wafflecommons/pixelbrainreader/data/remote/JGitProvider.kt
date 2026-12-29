@@ -530,6 +530,8 @@ class JGitProvider @Inject constructor(
      * "Check again". Returns what would hold the next commit (empty: it would go through); a second
      * device's own hold is a [SecondDeviceHeldException] failure, its notice kept (15.0's SD8). A
      * read-only device commits nothing, so nothing is held there and git's index isn't touched (15.1).
+     * While a sync conflict waits, the next commit is its resolution, which sends all GitHub doesn't
+     * have yet: what this device committed since they parted is checked with the rest (15.1).
      */
     suspend fun reviewPendingChanges(): Result<List<GuardFinding>> = withContext(Dispatchers.IO) {
         if (VaultWriteGate.readOnlyDevice) return@withContext Result.success(emptyList())
@@ -541,12 +543,14 @@ class JGitProvider @Inject constructor(
                     recoverRepositoryStateIfNeeded(git)
                     git.add().addFilepattern(".").call()
                     git.add().addFilepattern(".").setUpdate(true).call()
-                    val hold = secondDeviceHold(git.repository)
+                    val repo = git.repository
+                    val parted = if (SyncConflicts.read(repo.directory) != null) sharedBaseTree(repo, repo.branch, "origin") else null
+                    val hold = secondDeviceHold(repo, parted)
                     if (hold != null) {
                         commitGuard.heldOnSecondDevice(hold)
                         Result.failure(hold)
                     } else {
-                        Result.success(commitGuard.review(stagedTexts(git.repository)))
+                        Result.success(commitGuard.review(stagedTexts(repo, parted)))
                     }
                 }
             } catch (e: Exception) {
@@ -629,9 +633,10 @@ class JGitProvider @Inject constructor(
     /**
      * Resolves the pending conflict (S1, owner 2026-11-11): fetch, fold the phone's unpushed commits
      * into one, replay it on top of GitHub's with each file's [choices], the confidentiality guard
-     * on the result, delete the conflict's backups, push. Success carries whether the push went
-     * through (a refused one waits for the next sync, the conflict is resolved either way). A new
-     * conflict without a choice fails with [ConflictChangedException] and keeps the conflict pending.
+     * on all this device would send and again on the result, delete the conflict's backups, push.
+     * Success carries whether the push went through (a refused one waits for the next sync, the
+     * conflict is resolved either way). What the guard holds, and a new conflict without a choice
+     * ([ConflictChangedException]), fail and keep the conflict pending.
      */
     suspend fun resolveConflicts(choices: Map<String, ConflictChoice>, remoteName: String = "origin"): Result<Boolean> =
         withContext(Dispatchers.IO) {
@@ -661,7 +666,10 @@ class JGitProvider @Inject constructor(
                             message = RESOLUTION_MESSAGE,
                             author = PersonIdent("PixelBrain User", "user@pixelbrain.local")
                         ) { repo ->
-                            secondDeviceHold(repo)?.let { throw it }
+                            secondDeviceHold(repo)?.let { hold ->
+                                commitGuard.heldOnSecondDevice(hold)
+                                throw hold
+                            }
                             val held = commitGuard.review(stagedTexts(repo))
                             if (held.isNotEmpty()) throw CommitHeldException(held)
                         }
@@ -1497,9 +1505,9 @@ class JGitProvider @Inject constructor(
      * staged: a staged path outside the places it may write (both ends of a move, deletions
      * included), else the phone's confidentiality list not read yet.
      */
-    private fun secondDeviceHold(repo: org.eclipse.jgit.lib.Repository): SecondDeviceHeldException? {
+    private fun secondDeviceHold(repo: org.eclipse.jgit.lib.Repository, since: org.eclipse.jgit.lib.ObjectId? = null): SecondDeviceHeldException? {
         if (!VaultWriteGate.secondDevice) return null
-        val paths = stagedEnds(repo)
+        val paths = stagedEnds(repo, since)
         if (paths.isEmpty()) return null
         val outside = paths.filterNot(VaultWriteGate.places::allows)
         return when {
@@ -1509,9 +1517,9 @@ class JGitProvider @Inject constructor(
         }
     }
 
-    /** Every path the next commit touches, both ends of a rename included, whatever git's rename setting. */
-    private fun stagedEnds(repo: org.eclipse.jgit.lib.Repository): List<String> {
-        val headTree = repo.resolve("HEAD^{tree}") ?: return emptyList()
+    /** Every path the next commit touches, or what is staged since the tree [since]: both ends of a rename included, whatever git's rename setting. */
+    private fun stagedEnds(repo: org.eclipse.jgit.lib.Repository, since: org.eclipse.jgit.lib.ObjectId?): List<String> {
+        val headTree = since ?: repo.resolve("HEAD^{tree}") ?: return emptyList()
         repo.newObjectReader().use { reader ->
             val committed = org.eclipse.jgit.treewalk.CanonicalTreeParser().apply { reset(reader, headTree) }
             val staged = org.eclipse.jgit.dircache.DirCacheIterator(repo.readDirCache())
@@ -1542,12 +1550,12 @@ class JGitProvider @Inject constructor(
 
     /**
      * What the next commit would record, as text, for the confidentiality guard: index vs HEAD (or
-     * vs nothing in a repository without commits), renames paired with their source. Deletions add
-     * nothing and are skipped. Binary, oversized and encrypted content is left out ([StagedText.newText]
-     * null): only its path is checked.
+     * vs nothing in a repository without commits), or vs the tree [since]; renames paired with their
+     * source. Deletions add nothing and are skipped. Binary, oversized and encrypted content is left out
+     * ([StagedText.newText] null): only its path is checked.
      */
-    private fun stagedTexts(repo: org.eclipse.jgit.lib.Repository): List<StagedText> {
-        val headTree = repo.resolve("HEAD^{tree}")
+    private fun stagedTexts(repo: org.eclipse.jgit.lib.Repository, since: org.eclipse.jgit.lib.ObjectId? = null): List<StagedText> {
+        val headTree = since ?: repo.resolve("HEAD^{tree}")
         repo.newObjectReader().use { reader ->
             val committed = if (headTree != null) {
                 org.eclipse.jgit.treewalk.CanonicalTreeParser().apply { reset(reader, headTree) }

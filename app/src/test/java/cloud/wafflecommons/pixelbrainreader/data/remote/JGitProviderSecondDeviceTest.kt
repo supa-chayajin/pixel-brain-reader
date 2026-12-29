@@ -227,6 +227,36 @@ class JGitProviderSecondDeviceTest {
     }
 
     @Test
+    fun `a second device's resolution is held as its commits are, the guard told why (15_1's GR)`() = runBlocking {
+        becomeSecondDevice()
+        assertTrue(provider.setupRepository(seed(), "main").isSuccess)
+        vaultFile(STORY).writeText(LOCAL)
+        assertTrue(provider.commit("the second device's edit").isSuccess)
+        pushRemoteEdit(STORY, REMOTE)
+        assertTrue(provider.pull() is SyncResult.ResolvedWithConflicts)
+        pushRemoteEdit(STORY, LOCAL) // GitHub caught up: nothing conflicts any more
+        val headBefore = vaultHead()
+        val remoteBefore = remoteHead()
+
+        write(IDEA, "une idée\n")
+        phoneListRead = false
+        val waiting = provider.resolveConflicts(emptyMap()).exceptionOrNull()
+        assertTrue("got $waiting", waiting is SecondDeviceHeldException)
+        assertEquals(listOf(SecondDeviceHold.WAITING_FOR_LIST), heard)
+
+        phoneListRead = true
+        write(HABITS, "{}\n") // a stray write past the lowest writers
+        val outside = provider.resolveConflicts(emptyMap()).exceptionOrNull()
+        assertEquals(listOf(HABITS), (outside as SecondDeviceHeldException).paths)
+        assertEquals(listOf(SecondDeviceHold.WAITING_FOR_LIST, SecondDeviceHold.OUTSIDE_PLACES), heard)
+
+        assertEquals("the branch is where it was", headBefore, vaultHead())
+        assertEquals("nothing sent", remoteBefore, remoteHead())
+        assertEquals("the conflict still waits", listOf(STORY), provider.pendingConflict()?.paths)
+        assertEquals("une idée\n", vaultFile(IDEA).readText())
+    }
+
+    @Test
     fun `a second device never starts a repository, changes the remote or force-pushes`() = runBlocking {
         becomeSecondDevice()
         assertTrue(provider.setupRepository(null, "main").exceptionOrNull() is ReadOnlyDeviceException)

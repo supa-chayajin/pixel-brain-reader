@@ -3,7 +3,13 @@ package cloud.wafflecommons.pixelbrainreader.data.remote
 import android.content.Context
 import cloud.wafflecommons.pixelbrainreader.data.device.ReadOnlyDeviceException
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
+import cloud.wafflecommons.pixelbrainreader.data.guard.AllowEntry
 import cloud.wafflecommons.pixelbrainreader.data.guard.CommitGuard
+import cloud.wafflecommons.pixelbrainreader.data.guard.CommitHeldException
+import cloud.wafflecommons.pixelbrainreader.data.guard.ConfidentialityScanner
+import cloud.wafflecommons.pixelbrainreader.data.guard.GuardFinding
+import cloud.wafflecommons.pixelbrainreader.data.guard.GuardSettings
+import cloud.wafflecommons.pixelbrainreader.data.guard.StagedText
 import cloud.wafflecommons.pixelbrainreader.data.local.security.SecretManager
 import cloud.wafflecommons.pixelbrainreader.data.sync.ConflictChangedException
 import cloud.wafflecommons.pixelbrainreader.data.sync.ConflictChoice
@@ -53,6 +59,17 @@ class JGitProviderResolveTest {
 
     private val vaultDir: File get() = File(filesDir, "vault")
 
+    /** The real scanner; it protects no name until a test sets one, and counts what it read. */
+    private var guardSettings = GuardSettings()
+    private var reviews = 0
+    private val guard = object : CommitGuard {
+        override fun review(changes: List<StagedText>): List<GuardFinding> {
+            reviews++
+            return ConfidentialityScanner.review(changes, guardSettings)
+        }
+        override fun mentionsProtectedTerm(message: String): Boolean = false
+    }
+
     @Before
     fun setUp() {
         SystemReader.setInstance(IsolatedSystemReader(SystemReader.getInstance(), temp.newFolder("gitconfigs")))
@@ -64,7 +81,7 @@ class JGitProviderResolveTest {
             every { getToken() } returns "fake-token"
             every { getProvider() } returns "github"
         }
-        provider = JGitProvider(context, secretManager, ConflictResolver(context), CommitGuard.NONE)
+        provider = JGitProvider(context, secretManager, ConflictResolver(context), guard)
     }
 
     @After
@@ -224,6 +241,98 @@ class JGitProviderResolveTest {
         Git.open(vaultDir).use { git -> assertEquals(RepositoryState.SAFE, git.repository.repositoryState) }
     }
 
+    // --- The guard (15.1, GR) ---
+
+    @Test
+    fun `a held name never leaves with a resolution that ends without a conflict`() = runBlocking {
+        conflictOnStory()
+        val phoneHead = vaultHead()
+        pushRemoteEdit(STORY, LOCAL) // GitHub caught up with the phone: nothing conflicts any more
+        val github = remoteHead()
+        protect()
+        vaultFile(OTHER).writeText(HELD) // typed while the conflict waited
+
+        val held = provider.resolveConflicts(emptyMap()).exceptionOrNull()
+
+        assertTrue("got $held", held is CommitHeldException)
+        assertEquals(listOf(OTHER), (held as CommitHeldException).findings.map { it.path })
+        assertStillWaiting(phoneHead, github)
+
+        guardSettings = guardSettings.copy(allowed = listOf(AllowEntry(OTHER, held.findings.single().ruleKey)))
+        assertTrue("allowed, it goes", provider.resolveConflicts(emptyMap()).getOrThrow())
+        assertEquals(HELD, vaultFile(OTHER).readText())
+        assertEquals(vaultHead(), remoteHead())
+        assertNull(provider.pendingConflict())
+    }
+
+    @Test
+    fun `a held name never leaves with a conflict settled by a choice`() = runBlocking {
+        conflictOnStory()
+        val phoneHead = vaultHead()
+        val github = remoteHead()
+        protect()
+        vaultFile(OTHER).writeText(HELD)
+
+        val held = provider.resolveConflicts(mapOf(STORY to ConflictChoice.Mine)).exceptionOrNull()
+
+        assertTrue("got $held", held is CommitHeldException)
+        assertStillWaiting(phoneHead, github)
+    }
+
+    @Test
+    fun `a name typed in the merged text holds the resolution, the branch back where it was`() = runBlocking {
+        conflictOnStory()
+        val phoneHead = vaultHead()
+        val github = remoteHead()
+        protect()
+
+        val held = provider.resolveConflicts(mapOf(STORY to ConflictChoice.Edited("fusion, appeler $NAME\n"))).exceptionOrNull()
+
+        assertTrue("got $held", held is CommitHeldException)
+        assertEquals(listOf(STORY), (held as CommitHeldException).findings.map { it.path })
+        assertEquals("the phone's own version is back in the file", LOCAL, vaultFile(STORY).readText())
+        assertStillWaiting(phoneHead, github)
+    }
+
+    @Test
+    fun `a name protected after its text was committed is found by the guard's page too, not only by the resolution`() = runBlocking {
+        conflictOnStory(localOther = HELD)
+        assertTrue("nothing is protected yet", provider.reviewPendingChanges().getOrThrow().isEmpty())
+        protect()
+
+        val held = provider.resolveConflicts(mapOf(STORY to ConflictChoice.Mine)).exceptionOrNull() as CommitHeldException
+
+        // The page it sends the owner to shows it, so it can be settled there.
+        assertEquals(listOf(OTHER), held.findings.map { it.path })
+        assertEquals(held.findings, provider.reviewPendingChanges().getOrThrow())
+
+        guardSettings = guardSettings.copy(allowed = listOf(AllowEntry(OTHER, held.findings.single().ruleKey)))
+        assertTrue(provider.reviewPendingChanges().getOrThrow().isEmpty())
+        assertTrue(provider.resolveConflicts(mapOf(STORY to ConflictChoice.Mine)).getOrThrow())
+
+        // Without a conflict, a commit adds to the last one alone: what is in it isn't asked about again.
+        protect()
+        vaultFile(NEW).apply { parentFile?.mkdirs() }.writeText("une note du téléphone\n")
+        assertTrue(provider.reviewPendingChanges().getOrThrow().isEmpty())
+    }
+
+    @Test
+    fun `every resolution is checked, with or without a conflict`() = runBlocking {
+        conflictOnStory()
+        var before = reviews
+        assertTrue(provider.resolveConflicts(mapOf(STORY to ConflictChoice.Mine)).getOrThrow())
+        assertEquals("before the fold, then the settled files", before + 2, reviews)
+
+        vaultFile(OTHER).writeText(LOCAL_Y)
+        assertTrue(provider.commit("phone edits again").isSuccess)
+        pushRemoteEdit(OTHER, REMOTE_Y)
+        assertTrue(provider.pull() is SyncResult.ResolvedWithConflicts)
+        pushRemoteEdit(OTHER, LOCAL_Y)
+        before = reviews
+        assertTrue(provider.resolveConflicts(emptyMap()).getOrThrow())
+        assertEquals("before the fold", before + 1, reviews)
+    }
+
     @Test
     fun `a read-only device resolves nothing`() = runBlocking {
         conflictOnStory()
@@ -245,6 +354,19 @@ class JGitProviderResolveTest {
     }
 
     // --- Helpers (as JGitProviderConflictTest) ---
+
+    /** [NAME] is protected from now on. */
+    private fun protect() {
+        guardSettings = GuardSettings(terms = listOf(NAME))
+    }
+
+    /** The resolution was refused: the phone's commits, the conflict and GitHub are what they were, no rebase left open. */
+    private suspend fun assertStillWaiting(phoneHead: ObjectId, github: ObjectId) {
+        assertEquals("the phone's commits", phoneHead, vaultHead())
+        assertEquals("GitHub", github, remoteHead())
+        assertNotNull("the conflict", provider.pendingConflict())
+        Git.open(vaultDir).use { git -> assertEquals(RepositoryState.SAFE, git.repository.repositoryState) }
+    }
 
     private fun seedRemote(files: Map<String, String>) {
         Git.init().setBare(true).setInitialBranch("main").setDirectory(remoteDir).call().close()
@@ -289,5 +411,7 @@ class JGitProviderResolveTest {
         const val LOCAL_Y = "Y vu par le téléphone\n"
         const val REMOTE = "version du bureau\n"
         const val REMOTE_Y = "Y vu par le bureau\n"
+        const val NAME = "Acme"
+        const val HELD = "contenu initial Y\nappeler $NAME\n"
     }
 }
