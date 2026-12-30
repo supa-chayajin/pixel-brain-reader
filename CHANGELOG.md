@@ -65,8 +65,9 @@ its games.
 - **A new phone starts clean** (15.1's NP): Android's copy from one phone to another no longer takes the
   app's files. It would have brought the settings and the vault without the protected names, and unsaid.
 - **Chat keeps to the month you name** (15.1's CM): "What did I do in Lyon in March?" reads March's days
-  there and no other, or a year's when you name a year, and says so when there is none. For a month before
-  the notes kept places, it searches them as before.
+  there and no other, or a year's when you name a year, and says so when there is none; "the first week of
+  March" and "in March two years ago" count too. For a month before the notes kept places, it searches them as
+  before.
 - **Each platform's lists in a folder of its name** (the owner's call of 2026-12-30): what you earned is kept
   in `10_Journal/data/games/playstation/`, `xbox/` and `steam/`, instead of `trophies/` and `achievements/`.
   The files already there move with the next games sync, and are read where they are until then. A tablet

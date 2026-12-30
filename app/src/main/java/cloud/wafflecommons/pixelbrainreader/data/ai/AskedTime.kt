@@ -29,10 +29,11 @@ data class AskedTime(val year: Int, val month: Int? = null) {
     /**
      * Reads the time off a question, in French or in English, on its folded text ([PlaceQuestion.fold]): "en
      * mars", "au mois d'avril", "fin mai 2025", "le 3 mars" (its month), "mars dernier", "le mois dernier", "in
-     * March", "last May", "on March 3rd", "this month", "en 2025", "last year". A month alone is the latest one
-     * already begun. "March" and "may" are verbs too, so a month counts only after a word that dates it, or
-     * before a day or a year. A span ("since March", "de mars à mai", "in April or May") is no month: null, as
-     * when nothing is named. Boundaries are explicit, so the JVM's tests and Android's ICU engine agree. Pure.
+     * March", "the first week of March", "last May", "on March 3rd", "this month", "en 2025", "last year", "il y
+     * a deux ans". A month alone is the latest one already begun. "March" and "may" are verbs too, so a month
+     * counts only after a word that dates it, or before a day or a year. A span ("since March", "de mars à mai",
+     * "in April or May") is no month: null, as when nothing is named. Boundaries are explicit, so the JVM's tests
+     * and Android's ICU engine agree. Pure.
      */
     companion object {
 
@@ -52,8 +53,11 @@ data class AskedTime(val year: Int, val month: Int? = null) {
         private const val YEAR = "((?:19|20)[0-9]{2})$E"
         private const val DAY = "[0-3]?[0-9]"
         private const val TH = "(?:st|nd|rd|th|er)"
-        private const val PART_EN = "(?:month|start|beginning|middle|end|rest|(?:first|second) half) of"
-        private const val PART_FR = "(?:mois|debut|milieu|fin|courant|moitie) (?:de |d')"
+        private const val PART_EN = "(?:month|start|beginning|middle|end|rest|half|weeks?|week[- ]?ends?|days) of"
+        private const val PART_FR = "(?:mois|debut|milieu|fin|courant|moitie|semaines?|quinzaine|week[- ]?ends?|jours) (?:de |d')"
+
+        /** The words that may stand between "since" or "and" and the month: "since the first week of March". */
+        private const val LEAD = "(?:(?:in|en|the|this|first|second|third|last|early|late|mid|le|la|les|premiere?s?|deuxieme|seconde?|troisieme|derniere?s?|debut|milieu|fin|mi) ){0,3}"
 
         /** Each way to name one month; its name is each pattern's one group. */
         private val NAMED = listOf(
@@ -67,19 +71,23 @@ data class AskedTime(val year: Int, val month: Int? = null) {
         /** A span around a month: since, before, until, from… */
         private val AROUND = Regex(
             "$B(?:since|before|after|until|till|from|between|by|depuis|avant|apres|jusqu'en|jusqu'a|jusqu'au|entre|des|a partir d[eu]) " +
-                "(?:(?:the|early|late|mid|last|this|le|la|debut|milieu|fin|mi) ){0,2}(?:$PART_EN |$PART_FR)?(?:$DAY$TH?(?: of)? )?$MONTH"
+                "$LEAD(?:$PART_EN |$PART_FR)?(?:$DAY$TH?(?: of)? )?$MONTH"
         )
 
         /** Two months in a row: "from March to May", "en avril ou en mai". */
         private val SEVERAL = Regex(
             "$B$MONTH(?:,? $YEAR)?(?:,|,? (?:to|through|until|till|and|or|then|et|ou|a|au|jusqu'en|jusqu'a|jusqu'au|puis)) " +
-                "(?:(?:in|the|early|late|mid|en|le|la|debut|milieu|fin|mi) ){0,2}(?:$DAY$TH?(?: of)? )?$MONTH"
+                "$LEAD(?:$PART_EN |$PART_FR)?(?:$DAY$TH?(?: of)? )?$MONTH"
         )
 
         private val ANY_YEAR = Regex("$B$YEAR")
         private val IN_YEAR = Regex("$B(?:in|during|throughout|en|pendant|durant|courant|annee|year) $YEAR")
         private val LAST_YEAR = Regex("$B(?<!(?:my|our|the|that|past) )last year$E|${B}l'(?:an|annee) (?:derniere?|passee?)$E")
         private val THIS_YEAR = Regex("$B(?:this year|cette annee)$E")
+        private val COUNTED = mapOf(
+            "un" to 1, "deux" to 2, "trois" to 3, "quatre" to 4, "cinq" to 5, "a" to 1, "one" to 1, "two" to 2, "three" to 3, "four" to 4, "five" to 5
+        )
+        private val YEARS_AGO = Regex("$B(?:il y a (un|deux|trois|quatre|cinq|[1-9]) ans?|(a|one|two|three|four|five|[1-9]) years? ago)$E")
         private val LAST_MONTH = Regex("$B(?<!(?:my|our|the|that|past) )last month$E|$B(?:le|du|au) mois (?:dernier|passe)$E")
         private val THIS_MONTH = Regex("$B(?:this month|ce mois(?: ci)?)$E(?! d(?:e |'))")
 
@@ -95,7 +103,10 @@ data class AskedTime(val year: Int, val month: Int? = null) {
             val year = years.firstOrNull() ?: when {
                 LAST_YEAR.containsMatchIn(text) -> today.year - 1
                 THIS_YEAR.containsMatchIn(text) -> today.year
-                else -> null
+                else -> YEARS_AGO.find(text)?.let { ago ->
+                    val count = ago.groupValues[1] + ago.groupValues[2]
+                    today.year - (COUNTED[count] ?: count.toInt())
+                }
             }
             val months = NAMED.flatMap { it.findAll(text) }.mapNotNull { MONTHS[it.groupValues[1]] }.toSet()
             return when {
