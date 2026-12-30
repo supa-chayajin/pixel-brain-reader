@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -17,6 +18,9 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
@@ -42,6 +46,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.material3.Surface
@@ -78,6 +83,7 @@ import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.filled.Mood
 import cloud.wafflecommons.pixelbrainreader.ui.settings.settingsHomeDestinations
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -128,6 +134,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.window.core.layout.WindowSizeClass
 import kotlinx.coroutines.launch
 
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.FilledTonalIconButton
 import nl.dionsegijn.konfetti.compose.KonfettiView
@@ -870,7 +877,8 @@ fun MainScreen(
                                                         )
                                                         if (uiState.moveDialogCurrentPath.isNotEmpty()) {
                                                             androidx.compose.material3.TextButton(
-                                                                onClick = { viewModel.navigateUpMoveFolder() }
+                                                                onClick = { viewModel.navigateUpMoveFolder() },
+                                                                shapes = ButtonDefaults.shapes()
                                                             ) {
                                                                 Text("⬅ Up one folder")
                                                             }
@@ -882,18 +890,26 @@ fun MainScreen(
                                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                                             )
                                                         } else {
-                                                            Column(
-                                                                modifier = Modifier.height(200.dp),
-                                                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                                                            ) {
-                                                                uiState.availableMoveDestinations.forEach { folderPath ->
-                                                                    androidx.compose.material3.OutlinedButton(
-                                                                        onClick = { viewModel.navigateToMoveFolder(folderPath) },
-                                                                        modifier = Modifier.fillMaxWidth()
-                                                                    ) {
-                                                                        Text(folderPath.substringAfterLast("/"))
+                                                            // It scrolls when they don't all fit (15.1), from the top in each folder
+                                                            // opened: a folder cut by its edge and a line there say that it goes on.
+                                                            val folders = remember(uiState.moveDialogCurrentPath) { LazyListState() }
+                                                            Column {
+                                                                LazyColumn(
+                                                                    state = folders,
+                                                                    modifier = Modifier.heightIn(max = 340.dp),
+                                                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                                                ) {
+                                                                    items(uiState.availableMoveDestinations, key = { it }) { folderPath ->
+                                                                        androidx.compose.material3.OutlinedButton(
+                                                                            onClick = { viewModel.navigateToMoveFolder(folderPath) },
+                                                                            shapes = ButtonDefaults.shapes(),
+                                                                            modifier = Modifier.fillMaxWidth()
+                                                                        ) {
+                                                                            Text(folderPath.substringAfterLast("/"))
+                                                                        }
                                                                     }
                                                                 }
+                                                                HorizontalDivider(Modifier.alpha(if (folders.canScrollForward) 1f else 0f))
                                                             }
                                                         }
                                                     }
@@ -902,12 +918,12 @@ fun MainScreen(
                                                     androidx.compose.material3.Button(onClick = {
                                                         viewModel.moveFile(target, uiState.moveDialogCurrentPath)
                                                         fileToMove = null
-                                                    }) {
+                                                    }, shapes = ButtonDefaults.shapes()) {
                                                         Text("Move Here")
                                                     }
                                                 },
                                                 dismissButton = {
-                                                    androidx.compose.material3.TextButton(onClick = { fileToMove = null }) {
+                                                    androidx.compose.material3.TextButton(onClick = { fileToMove = null }, shapes = ButtonDefaults.shapes()) {
                                                         Text("Cancel")
                                                     }
                                                 }

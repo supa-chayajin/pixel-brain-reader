@@ -27,6 +27,8 @@ games.
   byte, and the conflict screen shows both pictures side by side.
 - **The mission log on a second device** (15.1's ML): its notes are refused wherever the log is. The
   second device looked for it in one default folder, the phone in another.
+- **The Move list scrolls** (15.1's MD): every folder can be reached, and a line under the list says that
+  there are more.
 - **A pulled move is tried again** (15.1's PM): after a passing error, the links to a note another device
   moved are updated at the next pull or the next start, three tries in all; they never were.
 - **A result is said wherever you are** (15.1's SR): Repair, a sync conflict, a hand-off that failed and
