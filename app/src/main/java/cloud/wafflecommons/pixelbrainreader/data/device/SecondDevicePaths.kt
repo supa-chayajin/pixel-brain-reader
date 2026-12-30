@@ -25,23 +25,23 @@ object SecondDevicePaths {
 
     /**
      * True when a second device may write the file at [path] (vault-relative, as git names it).
-     * [missionLogFolder] is the plain mission log's folder from its settings; null keeps the default
-     * folder apart.
+     * [missionLogFolders] is where the plain mission log may be ([SecondDevicePolicy]); null, before
+     * anything was read, keeps the default folder apart.
      */
-    fun allows(path: String, today: LocalDate, deviceId: String?, missionLogFolder: String?): Boolean {
+    fun allows(path: String, today: LocalDate, deviceId: String?, missionLogFolders: List<String>?): Boolean {
         val lower = clean(path)?.lowercase(Locale.ROOT) ?: return false
         if (isOwn(lower, deviceId)) return true
-        return phoneRoots(missionLogFolder).none { lower.startsWith(it) } && lower != todaysNote(today)
+        return phoneRoots(missionLogFolders).none { lower.startsWith(it) } && lower != todaysNote(today)
     }
 
     /**
      * True when a second device may move or delete the folder at [folder]: it lies where the device
      * may write and holds none of the phone's places. The caller still checks each file under it.
      */
-    fun allowsFolder(folder: String, today: LocalDate, deviceId: String?, missionLogFolder: String?): Boolean {
+    fun allowsFolder(folder: String, today: LocalDate, deviceId: String?, missionLogFolders: List<String>?): Boolean {
         val prefix = clean(folder)?.lowercase(Locale.ROOT)?.plus("/") ?: return false
         if (isOwn(prefix, deviceId)) return true
-        val roots = phoneRoots(missionLogFolder)
+        val roots = phoneRoots(missionLogFolders)
         return roots.none { prefix.startsWith(it) || it.startsWith(prefix) } && !todaysNote(today).startsWith(prefix)
     }
 
@@ -49,9 +49,9 @@ object SecondDevicePaths {
         deviceId != null && DeviceRole.isDeviceId(deviceId) && lower.startsWith(ownFolder(deviceId).lowercase(Locale.ROOT))
 
     /** The phone's places, lowercase, each ending with a slash. */
-    private fun phoneRoots(missionLogFolder: String?): List<String> {
-        val log = missionLogFolder?.let(::clean) ?: MissionLogSettings.DEFAULT_FOLDER
-        return listOf(DATA, SYSTEM, PRIVATE, "$log/").map { it.lowercase(Locale.ROOT) }
+    private fun phoneRoots(missionLogFolders: List<String>?): List<String> {
+        val logs = missionLogFolders.orEmpty().mapNotNull(::clean).ifEmpty { listOf(MissionLogSettings.DEFAULT_FOLDER) }
+        return (listOf(DATA, SYSTEM, PRIVATE) + logs.map { "$it/" }).map { it.lowercase(Locale.ROOT) }
     }
 
     private fun todaysNote(today: LocalDate): String =

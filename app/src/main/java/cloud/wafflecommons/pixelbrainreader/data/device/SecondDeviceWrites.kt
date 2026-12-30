@@ -1,12 +1,17 @@
 package cloud.wafflecommons.pixelbrainreader.data.device
 
 import android.content.Context
+import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
+import cloud.wafflecommons.pixelbrainreader.data.work.MissionLogFormat
 import cloud.wafflecommons.pixelbrainreader.data.work.MissionLogRepository
+import cloud.wafflecommons.pixelbrainreader.data.work.MissionLogSettings
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.asContextElement
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
@@ -54,8 +59,8 @@ interface SecondDevicePlaces {
 }
 
 /**
- * [SecondDevicePaths] for this device: today, its id, and the plain mission log's folder read from
- * its settings on disk at each write (the phone may change it; a second device writes rarely).
+ * [SecondDevicePaths] for this device: today, its id, and where the plain mission log may be, read
+ * from the vault at each write (the phone may change it; a second device writes rarely).
  * `PixelBrainApplication` installs it into [VaultWriteGate.places] at start, whatever the role: only
  * a second device asks it.
  */
@@ -66,33 +71,43 @@ class SecondDevicePolicy @Inject constructor(
 ) : SecondDevicePlaces {
 
     override fun allows(path: String): Boolean =
-        SecondDevicePaths.allows(path, LocalDate.now(), deviceRole.deviceId(), missionLogFolder())
+        SecondDevicePaths.allows(path, LocalDate.now(), deviceRole.deviceId(), missionLogFolders())
 
     override fun allowsFolder(folder: String): Boolean =
-        SecondDevicePaths.allowsFolder(folder, LocalDate.now(), deviceRole.deviceId(), missionLogFolder())
+        SecondDevicePaths.allowsFolder(folder, LocalDate.now(), deviceRole.deviceId(), missionLogFolders())
 
     override fun offers(path: String): Boolean =
-        SecondDevicePaths.allows(path, LocalDate.now(), deviceRole.deviceId(), lastFolder)
+        SecondDevicePaths.allows(path, LocalDate.now(), deviceRole.deviceId(), lastFolders)
 
-    /** The mission log's folder as the last write read it, for [offers]: a screen never reads the disk. */
+    /** Where the mission log may be as the last write read it, for [offers]: a screen never reads the disk. */
     @Volatile
-    private var lastFolder: String? = null
+    private var lastFolders: List<String>? = null
 
-    /** Reads the mission log's folder again for [offers]; off the main thread (`PixelBrainApplication` at start). */
+    /** Reads where the mission log may be again for [offers]; off the main thread (`PixelBrainApplication` at start). */
     fun refresh() {
-        missionLogFolder()
+        missionLogFolders()
     }
 
-    /** The folder named in the mission log's settings; null (the default folder) when they can't be read. */
-    private fun missionLogFolder(): String? = readMissionLogFolder().also { lastFolder = it }
+    private fun missionLogFolders(): List<String> = readMissionLogFolders().also { lastFolders = it }
 
-    private fun readMissionLogFolder(): String? = try {
-        val file = File(File(context.filesDir, "vault"), MissionLogRepository.SETTINGS_PATH)
-        if (!file.isFile) {
-            null
-        } else {
-            Json.parseToJsonElement(file.readText()).jsonObject["folder"]?.jsonPrimitive?.contentOrNull
+    /**
+     * The folder the log's settings name. Without them, or when they can't be read (15.1): the phone's
+     * own default, in the modes' first work folder ([MissionLogFormat.defaultFolder]), and the one it
+     * takes without work folders. This device can't tell which of the two, so it writes in neither.
+     */
+    private fun readMissionLogFolders(): List<String> {
+        val named = fromVault(MissionLogRepository.SETTINGS_PATH) { it["folder"]?.jsonPrimitive?.contentOrNull }
+        if (named != null) return listOf(named)
+        val workFolders = fromVault(ModesRepository.PATH) { modes ->
+            modes["workFolders"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }
         }
+        return listOf(MissionLogFormat.defaultFolder(workFolders.orEmpty()), MissionLogSettings.DEFAULT_FOLDER).distinct()
+    }
+
+    /** What [read] takes from the vault's JSON file at [path]; null when it's missing or can't be read. */
+    private fun <T : Any> fromVault(path: String, read: (JsonObject) -> T?): T? = try {
+        File(File(context.filesDir, "vault"), path).takeIf { it.isFile }
+            ?.let { read(Json.parseToJsonElement(it.readText()).jsonObject) }
     } catch (e: Exception) {
         null
     }

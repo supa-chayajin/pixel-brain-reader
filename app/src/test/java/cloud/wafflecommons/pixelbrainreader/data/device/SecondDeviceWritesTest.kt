@@ -1,15 +1,21 @@
 package cloud.wafflecommons.pixelbrainreader.data.device
 
 import android.content.Context
+import cloud.wafflecommons.pixelbrainreader.data.modes.ModesConfig
+import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
+import cloud.wafflecommons.pixelbrainreader.data.repository.FileRepository
 import cloud.wafflecommons.pixelbrainreader.data.vault.VaultSchema
 import cloud.wafflecommons.pixelbrainreader.data.work.MissionLogRepository
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -37,9 +43,9 @@ class SecondDeviceWritesTest {
         VaultWriteGate.places = SecondDevicePlaces.NONE
     }
 
-    private fun allows(path: String, log: String? = null) = SecondDevicePaths.allows(path, today, id, log)
+    private fun allows(path: String, log: String? = null) = SecondDevicePaths.allows(path, today, id, log?.let { listOf(it) })
 
-    private fun folder(path: String, log: String? = null) = SecondDevicePaths.allowsFolder(path, today, id, log)
+    private fun folder(path: String, log: String? = null) = SecondDevicePaths.allowsFolder(path, today, id, log?.let { listOf(it) })
 
     @Test
     fun `notes and attachments outside the phone's places`() {
@@ -187,13 +193,8 @@ class SecondDeviceWritesTest {
 
     @Test
     fun `a screen's offer reads the mission log's folder as the last write read it`() {
-        val files = temp.newFolder("files")
-        File(files, "vault/${MissionLogRepository.SETTINGS_PATH}").apply { parentFile?.mkdirs() }
-            .writeText("""{"folder": "20_Projects/21_Work/Log"}""")
-        val policy = SecondDevicePolicy(
-            mockk<Context> { every { filesDir } returns files },
-            mockk<DeviceRole> { every { deviceId() } returns this@SecondDeviceWritesTest.id }
-        )
+        inVault(MissionLogRepository.SETTINGS_PATH, """{"folder": "20_Projects/21_Work/Log"}""")
+        val policy = policy()
         val logNote = "20_Projects/21_Work/Log/2026-12.md"
 
         assertTrue("nothing read yet: the default folder", policy.offers(logNote))
@@ -202,6 +203,56 @@ class SecondDeviceWritesTest {
         assertFalse(policy.offers(logNote))
         assertTrue(policy.offers("30_Areas/Mission log/2026-12.md"))
     }
+
+    @Test
+    fun `without settings the mission log is where the phone puts it, a file and a folder alike (15_1's ML)`() = runTest {
+        val modesConfig = ModesConfig(workFolders = listOf("20_Projects/21_Work", "20_Projects/22_Other"))
+        inVault(ModesRepository.PATH, Json.encodeToString(ModesConfig.serializer(), modesConfig))
+        // The phone, from the same modes and no settings either.
+        val phone = MissionLogRepository(
+            mockk(relaxed = true), mockk<FileRepository> { coEvery { readFile(any()) } returns null }, mockk(relaxed = true), mockk(relaxed = true),
+            mockk(relaxed = true), dagger.Lazy { mockk<ModesRepository> { every { config } returns MutableStateFlow(modesConfig) } }
+        )
+        val log = phone.reloadSettings().folder
+        val policy = policy()
+
+        assertFalse(policy.allows("$log/2026-12.md"))
+        assertFalse(policy.allowsFolder(log))
+        assertFalse("the folder that holds it", policy.allowsFolder("20_Projects/21_Work"))
+        assertFalse("a screen doesn't offer it either", policy.offers("$log/2026-12.md"))
+        assertTrue("the work folder's other notes", policy.allows("20_Projects/21_Work/Plan.md"))
+    }
+
+    @Test
+    fun `when it can't tell where the mission log is, a second device writes in neither place`() {
+        val work = "20_Projects/21_Work/Mission log/2026-12.md"
+        val area = "30_Areas/Mission log/2026-12.md"
+        val policy = policy()
+
+        inVault(ModesRepository.PATH, """{"workFolders": ["20_Projects/21_Work"]}""")
+        inVault(MissionLogRepository.SETTINGS_PATH, "{ not json")
+        assertFalse(policy.allows(work))
+        assertFalse(policy.allows(area))
+        assertFalse(policy.offers(work))
+
+        inVault(ModesRepository.PATH, "{ not json")
+        assertFalse(policy.allows(area))
+
+        inVault(MissionLogRepository.SETTINGS_PATH, """{"folder": "20_Projects/21_Work/Mission log"}""")
+        assertFalse(policy.allows(work))
+        assertTrue("its settings say where", policy.allows(area))
+    }
+
+    /** The device's vault, its folder made at the first file. */
+    private val filesDir: File by lazy { temp.newFolder("files") }
+
+    private fun inVault(path: String, text: String) =
+        File(filesDir, "vault/$path").apply { parentFile?.mkdirs() }.writeText(text)
+
+    private fun policy() = SecondDevicePolicy(
+        mockk<Context> { every { filesDir } returns this@SecondDeviceWritesTest.filesDir },
+        mockk<DeviceRole> { every { deviceId() } returns this@SecondDeviceWritesTest.id }
+    )
 
     private val inboxOnly = object : SecondDevicePlaces {
         override fun allows(path: String) = path.startsWith("00_Inbox/")

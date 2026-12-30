@@ -97,6 +97,13 @@ object MissionLogFormat {
 
     fun fileName(month: YearMonth, encrypted: Boolean): String = "$month.md" + if (encrypted) ".enc" else ""
 
+    /**
+     * Where a log without settings of its own lives: the first work folder's `Mission log`, else the
+     * default one. The one rule for the phone and for a second device, which keeps out of it (15.1).
+     */
+    fun defaultFolder(workFolders: List<String>): String =
+        workFolders.firstOrNull()?.let { "$it/Mission log" } ?: MissionLogSettings.DEFAULT_FOLDER
+
     fun pathFor(settings: MissionLogSettings, month: YearMonth): String {
         val folder = if (settings.encrypted) MissionLogSettings.ENCRYPTED_FOLDER else settings.folder.trim('/')
         return "$folder/${fileName(month, settings.encrypted)}"

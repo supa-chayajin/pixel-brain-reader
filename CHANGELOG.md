@@ -25,6 +25,8 @@ games.
 - **A picture in a sync conflict stays whole** (15.1's CP): a picture, a PDF or a note in an old encoding
   that both sides had changed was written back broken, whichever side you kept. It is now put back byte for
   byte, and the conflict screen shows both pictures side by side.
+- **The mission log on a second device** (15.1's ML): its notes are refused wherever the log is. The
+  second device looked for it in one default folder, the phone in another.
 - **A result is said wherever you are** (15.1's SR): Repair, a sync conflict, a hand-off that failed and
   *Move to private*, left before they ended, never said what came of them. A line longer than the two
   Android shows is said in several, never cut.

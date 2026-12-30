@@ -198,10 +198,8 @@ class MissionLogRepository @Inject constructor(
         return runCatching { json.decodeFromString(MissionLogSettings.serializer(), raw) }.getOrNull()
     }
 
-    private fun defaultSettings(): MissionLogSettings {
-        val workFolder = modesRepository.get().config.value.workFolders.firstOrNull()
-        return if (workFolder != null) MissionLogSettings(folder = "$workFolder/Mission log") else MissionLogSettings()
-    }
+    private fun defaultSettings(): MissionLogSettings =
+        MissionLogSettings(folder = MissionLogFormat.defaultFolder(modesRepository.get().config.value.workFolders))
 
     private suspend fun read(path: String): String? {
         if (!path.endsWith(".enc")) return fileRepository.readFile(path)
