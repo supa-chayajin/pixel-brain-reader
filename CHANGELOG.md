@@ -91,6 +91,7 @@ its games.
 - **The guard's page on a read-only device** (15.1's RG) no longer changes git's index.
 - **PlayStation's code stays out of password managers** (15.1), as Steam's key does: its page says the code
   is never saved, and Android's own could have offered to.
+- **A game finished at 100 %** (15.1) says "all earned" on its page, instead of offering to reveal the others.
 
 ## [15.0.0] — 2026-12-26
 

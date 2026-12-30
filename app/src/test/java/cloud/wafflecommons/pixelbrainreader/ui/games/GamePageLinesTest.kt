@@ -41,6 +41,14 @@ class GamePageLinesTest {
     }
 
     @Test
+    fun `a card says what stays hidden, and that nothing does once all is earned`() {
+        assertEquals("3 of 42 · the others stay hidden until you reveal them", earnedLine(3, 42))
+        assertEquals("3 of 42 · 30 of 1000 G · the others stay hidden until you reveal them", earnedLine(3, 42, "30 of 1000 G"))
+        assertEquals("42 of 42 · all earned", earnedLine(42, 42))
+        assertEquals("42 of 42 · 1000 of 1000 G · all earned", earnedLine(42, 42, "1000 of 1000 G"))
+    }
+
+    @Test
     fun `two titles on one page keep each line's title`() {
         val one = file("1915865634", "Ring of Ash", AchievementRecord("1", "First Steps", earnedAt = "2026-11-03T20:00:00Z"))
         val legacy = file("1234567890", "Ring of Ash (360)", AchievementRecord("1", "Old Steps", earnedAt = "2026-11-02T20:00:00Z"))

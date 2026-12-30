@@ -814,8 +814,8 @@ private fun TrophiesCard(
         title = "Trophies",
         modifier = modifier,
         icon = Icons.Rounded.EmojiEvents,
-        subtitle = "${state.trophiesEarned} of ${state.trophiesTotal} · the others stay hidden until you reveal them",
-        trailing = { RevealButton(showingHidden, onReveal, onHide) }
+        subtitle = earnedLine(state.trophiesEarned, state.trophiesTotal),
+        trailing = { if (state.trophiesEarned < state.trophiesTotal) RevealButton(showingHidden, onReveal, onHide) }
     ) {
         // 13.4 (the audit's spoiler-rows-small-targets): 48 dp rows side by side, so a slightly-off
         // tap never reveals the neighbour.
@@ -865,9 +865,8 @@ private fun AchievementsCard(
         title = title,
         modifier = modifier,
         icon = Icons.Rounded.MilitaryTech,
-        subtitle = "${list.earned} of ${list.lines.size}" + (if (section.scored) " · ${list.gamerscoreEarned} of ${list.gamerscore} G" else "") +
-            " · the others stay hidden until you reveal them",
-        trailing = { RevealButton(showingHidden, onReveal, onHide) }
+        subtitle = earnedLine(list.earned, list.lines.size, if (section.scored) "${list.gamerscoreEarned} of ${list.gamerscore} G" else null),
+        trailing = { if (list.earned < list.lines.size) RevealButton(showingHidden, onReveal, onHide) }
     ) {
         Column {
             list.lines.forEach { line ->

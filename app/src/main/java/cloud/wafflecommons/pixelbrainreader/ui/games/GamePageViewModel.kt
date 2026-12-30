@@ -73,6 +73,10 @@ data class TrophyLine(val set: String, val trophy: TrophyRecord, val earnedOn: L
  */
 data class AchievementLine(val titleId: String, val setTitle: String, val record: AchievementRecord, val earnedOn: LocalDate?)
 
+/** Under a card of trophies or achievements (pure): how many are earned, Xbox's [score], and that the rest is hidden while there is a rest. */
+internal fun earnedLine(earned: Int, total: Int, score: String? = null): String =
+    listOfNotNull("$earned of $total", score, if (earned < total) "the others stay hidden until you reveal them" else "all earned").joinToString(" · ")
+
 /**
  * The page's achievements (pure): the earned ones first, by the day they were earned in [zone],
  * then the others; within each, by numeric id (Microsoft's ids are digits in practice), then id (Steam's
