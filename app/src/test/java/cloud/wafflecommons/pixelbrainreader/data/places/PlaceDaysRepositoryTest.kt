@@ -1,5 +1,6 @@
 package cloud.wafflecommons.pixelbrainreader.data.places
 
+import cloud.wafflecommons.pixelbrainreader.data.ai.AskedTime
 import cloud.wafflecommons.pixelbrainreader.data.days.DayFacts
 import cloud.wafflecommons.pixelbrainreader.data.days.DayFactsReader
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
@@ -124,6 +125,26 @@ class PlaceDaysRepositoryTest {
         assertNull(repository.match("Who's my dentist in Tokyo?", today))
         assertNull(repository.match("Quel est mon dentiste à Paris ?", today))
         coVerify(exactly = 0) { contents.contentsContainingBetween(any(), any(), any()) }
+    }
+
+    @Test
+    fun `a month named keeps its days alone, none when the notes have none there (CM)`() = runTest {
+        val march = LocalDate.of(2026, 3, 1)
+        assertEquals(listOf(march), repository.match("What did I do in Tokyo in March?", today)?.days)
+        assertEquals(AskedTime(2026, 3), repository.match("J'ai fait quoi à Tokyo en mars ?", today)?.asked)
+        assertEquals("a year too, begun before the first place kept", listOf(march), repository.match("What did I do in Tokyo in 2026?", today)?.days)
+
+        val may = repository.match("What did I do in Tokyo in May?", today)!!
+        assertEquals("Tokyo", may.place)
+        assertTrue("no day there that month", may.days.isEmpty())
+        assertNull("no month asked", repository.match("What did I do in Tokyo?", today)!!.asked)
+    }
+
+    @Test
+    fun `a month from before the notes kept places asks the notes (CM)`() = runTest {
+        // The first place kept is on 1 March 2026: nothing says where I was in February, or in 2025.
+        assertNull(repository.match("What did I do in Tokyo in February?", today))
+        assertNull(repository.match("J'ai fait quoi à Tokyo en 2025 ?", today))
     }
 
     @Test

@@ -5,6 +5,7 @@ import cloud.wafflecommons.pixelbrainreader.data.ai.ChatSeed
 import cloud.wafflecommons.pixelbrainreader.data.ai.ChatScope
 import cloud.wafflecommons.pixelbrainreader.data.ai.ChatScopeRepository
 import cloud.wafflecommons.pixelbrainreader.data.ai.ChatSeedRepository
+import cloud.wafflecommons.pixelbrainreader.data.ai.AskedTime
 import cloud.wafflecommons.pixelbrainreader.data.ai.PlaceQuestion
 import cloud.wafflecommons.pixelbrainreader.data.days.DaysLikeContext
 import cloud.wafflecommons.pixelbrainreader.data.days.DaysLikeRepository
@@ -242,6 +243,41 @@ class ChatViewModelTest {
         val answer = fakeRepo.snapshot("RAG")[1]
         assertEquals("Le temple.", answer.content)
         assertEquals(listOf("Travel/Tokyo.md"), answer.sources)
+    }
+
+    @Test
+    fun `no day there in the month asked is said as it is, without the model (CM)`() = runTest {
+        val match = PlaceQuestion.Match("Tokyo", emptyList(), emptyMap(), AskedTime(2026, 3))
+        coEvery { placeDaysRepository.match("What did I do in Tokyo in March?", any()) } returns match
+
+        viewModel.sendMessage("What did I do in Tokyo in March?")
+        advanceUntilIdle()
+
+        val (asked, answer) = fakeRepo.snapshot("RAG")
+        assertEquals("What did I do in Tokyo in March?", asked.content)
+        assertEquals("MODEL", answer.role)
+        assertEquals("Je ne trouve aucune journée pour Tokyo en mars 2026 dans tes notes.", answer.content)
+        assertTrue(answer.sources.isEmpty())
+        assertNull(viewModel.loadingStage)
+        coVerify(exactly = 0) { placeDaysRepository.chatContext(any(), any()) }
+        coVerify(exactly = 0) { noteRetrieval.search(any(), any()) }
+        verify(exactly = 0) { localAiManager.generateAugmentedResponseStream(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a month asked is told to the model with its days (CM)`() = runTest {
+        val day = java.time.LocalDate.of(2026, 3, 7)
+        val match = PlaceQuestion.Match("Tokyo", listOf(day), mapOf(day to listOf("Tokyo")), AskedTime(2026, 3))
+        coEvery { placeDaysRepository.match("J'ai fait quoi à Tokyo en mars ?", any()) } returns match
+        coEvery { placeDaysRepository.chatContext(match, any()) } returns PlaceChatContext("Tokyo", "[Journée du samedi 7 mars 2026 — Tokyo]", listOf("10_Journal/2026-03-07.md"))
+        every {
+            localAiManager.generateAugmentedResponseStream(any(), any(), any(), match { it.contains("passées à Tokyo en mars 2026, ") })
+        } returns flowOf("Un temple.")
+
+        viewModel.sendMessage("J'ai fait quoi à Tokyo en mars ?")
+        advanceUntilIdle()
+
+        assertEquals("Un temple.", fakeRepo.snapshot("RAG")[1].content)
     }
 
     @Test

@@ -265,7 +265,22 @@ class PlaceQuestionTest {
 
         val ask = PlaceQuestion.ask("What was I thinking in Tokyo?", "Tokyo")
         assertTrue(ask.startsWith("What was I thinking in Tokyo?"))
-        assertTrue(ask.contains("passées à Tokyo"))
+        assertTrue(ask.contains("passées à Tokyo, de la plus récente"))
         assertTrue(ask.endsWith(AiLanguage.DIRECTIVE))
+    }
+
+    @Test
+    fun `a month asked keeps its own days, says so to the model, and says when there is none (CM)`() {
+        val match = PlaceQuestion.match("what did I do in Tokyo in March?", known)!!
+        assertEquals(listOf(d3, d1), match.days)
+
+        val march = match.within(AskedTime(2026, 3))
+        assertEquals("Tokyo", march.place)
+        assertEquals(listOf(d1), march.days)
+        assertTrue(PlaceQuestion.ask("…", march.place, march.asked).contains("passées à Tokyo en mars 2026, de la plus récente"))
+
+        val june = match.within(AskedTime(2026, 6))
+        assertEquals(emptyList<LocalDate>(), june.days)
+        assertEquals("Je ne trouve aucune journée pour Tokyo en juin 2026 dans tes notes.", PlaceQuestion.none(june))
     }
 }

@@ -1,5 +1,6 @@
 package cloud.wafflecommons.pixelbrainreader.data.places
 
+import cloud.wafflecommons.pixelbrainreader.data.ai.AskedTime
 import cloud.wafflecommons.pixelbrainreader.data.ai.PlaceQuestion
 import cloud.wafflecommons.pixelbrainreader.data.days.DayFactsReader
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
@@ -60,17 +61,25 @@ class PlaceDaysRepository @Inject constructor(
     suspend fun match(question: String, today: LocalDate): PlaceQuestion.Match? =
         match(question, today, modesRepository.visibility.value)
 
-    /** [match] under [visibility]. */
+    /**
+     * [match] under [visibility]. A question that names a month (or a year) gets that month's days only, none
+     * when it has none there (15.1's CM, the owner's answer of 2026-12-29). The notes keep places since 15.0
+     * only: a month with no day there that begins before the first one says nothing of where I was, so the
+     * notes answer it (null).
+     */
     suspend fun match(question: String, today: LocalDate, visibility: Visibility): PlaceQuestion.Match? {
         if (VaultWriteGate.readOnly || visibility.screenShareSafe) return null
         // Only a question about my own time somewhere reads the days (R46): any other never reads the notes' text.
         if (!PlaceQuestion.aboutOwnTime(question)) return null
-        return PlaceQuestion.match(question, placesByDay(null, today, today, visibility))
+        val places = placesByDay(null, today, today, visibility)
+        val found = PlaceQuestion.match(question, places) ?: return null
+        val asked = AskedTime.of(question, today) ?: return found
+        return found.within(asked).takeIf { it.days.isNotEmpty() || !asked.first.isBefore(places.keys.min()) }
     }
 
     /**
-     * The context for [match]: its latest [PlaceQuestion.MAX_DAYS] days, read as Days like this reads a
-     * day (today from its board); their daily notes are the sources, so each chip opens its day.
+     * The context for [match]: the latest [PlaceQuestion.MAX_DAYS] of its days, read as Days like this reads
+     * a day (today from its board); their daily notes are the sources, so each chip opens its day.
      */
     suspend fun chatContext(match: PlaceQuestion.Match, today: LocalDate): PlaceChatContext? =
         chatContext(match, today, modesRepository.visibility.value)

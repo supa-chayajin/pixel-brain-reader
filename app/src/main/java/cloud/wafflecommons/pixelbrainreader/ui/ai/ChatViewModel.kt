@@ -393,6 +393,14 @@ class ChatViewModel @Inject constructor(
             } else {
                 null
             }
+            // No day there in the month the question names (15.1's CM, the owner's answer): said as it is.
+            if (place != null && place.days.isEmpty()) {
+                lastContext = null
+                lastSources = emptyList()
+                chatRepository.addMessage(ChatMessageEntity(mode = modeStorage, role = "MODEL", content = PlaceQuestion.none(place)))
+                loadingStage = null
+                return@launch
+            }
             // A question about the past (K4, D9): "il y a un an", "en mars 2025"… on the whole vault.
             val travel = if (grounded && scope == null && !continuation && !daysLike && place == null) {
                 TimeTravelQuestion.parse(asked, java.time.LocalDate.now())
@@ -425,8 +433,9 @@ class ChatViewModel @Inject constructor(
                     if (found != null) nanoQuery = DaysLikeQuestion.ask(asked)
                 }
                 place != null -> {
-                    loadingStage = "📍 Reading your days in ${place.place}…"
-                    // The days spent there, the latest first; their notes are the sources, so each chip opens its day.
+                    loadingStage = "📍 Reading your days in ${place.place}${place.asked?.let { ", ${it.inEnglish()}" }.orEmpty()}…"
+                    // The days spent there, the latest first, a month's only when the question names one (15.1's CM);
+                    // their notes are the sources, so each chip opens its day.
                     val found = try {
                         placeDaysRepository.chatContext(place, java.time.LocalDate.now())
                     } catch (e: CancellationException) {
@@ -438,7 +447,7 @@ class ChatViewModel @Inject constructor(
                     if (found != null) {
                         ragContext = found.context
                         sources = found.sources
-                        nanoQuery = PlaceQuestion.ask(asked, found.place)
+                        nanoQuery = PlaceQuestion.ask(asked, found.place, place.asked)
                     } else {
                         // No day there could be read (R46): the notes, as for any other question.
                         loadingStage = "🔎 Searching your Second Brain…"

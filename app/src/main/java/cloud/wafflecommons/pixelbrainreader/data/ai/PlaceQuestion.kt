@@ -32,7 +32,16 @@ object PlaceQuestion {
      * The place a question names, as the notes write it, the days spent there (the latest first), and
      * each of those days' places.
      */
-    data class Match(val place: String, val days: List<LocalDate>, val placesOf: Map<LocalDate, List<String>>)
+    data class Match(
+        val place: String,
+        val days: List<LocalDate>,
+        val placesOf: Map<LocalDate, List<String>>,
+        /** The month or the year the question names (15.1's CM): [days] holds its days alone then. */
+        val asked: AskedTime? = null
+    ) {
+        /** The same place, on [time]'s days only. */
+        fun within(time: AskedTime): Match = copy(days = days.filter { it in time }, asked = time)
+    }
 
     private const val B = "(?<![\\p{L}\\p{N}])"
     private const val E = "(?![\\p{L}\\p{N}])"
@@ -514,12 +523,20 @@ object PlaceQuestion {
         }
     }
 
-    /** The question as Nano gets it: answered from the days spent in [place] only. */
-    fun ask(question: String, place: String): String =
-        "$question\n\nVoici les journées de mes notes passées à $place, de la plus récente à la plus ancienne. " +
+    /** The question as Nano gets it: answered from the days spent in [place] only, those of the time [asked] when it names one. */
+    fun ask(question: String, place: String, asked: AskedTime? = null): String =
+        "$question\n\nVoici les journées de mes notes passées à $place${asked?.let { " ${it.inFrench()}" }.orEmpty()}, " +
+            "de la plus récente à la plus ancienne. " +
             "Réponds à la question à partir de ces journées seulement : ce que j'y ai fait, pensé et ressenti. " +
             "Ne cite que ce que ces journées contiennent.\n\n" +
             AiLanguage.DIRECTIVE
+
+    /**
+     * The answer when no day was spent there in the month asked (15.1's CM), said as it is, in the answers'
+     * French: nothing for Nano to read. The place stands apart, so that any name reads right ("Le Mans").
+     */
+    fun none(match: Match): String =
+        "Je ne trouve aucune journée pour ${match.place}${match.asked?.let { " ${it.inFrench()}" }.orEmpty()} dans tes notes."
 
     /** Lowercased, accents, hyphens and curly apostrophes folded, spaces collapsed: how both sides compare. */
     fun fold(text: String): String =
