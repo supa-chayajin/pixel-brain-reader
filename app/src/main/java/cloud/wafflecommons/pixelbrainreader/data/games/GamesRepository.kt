@@ -358,10 +358,8 @@ class GamesRepository @Inject constructor(
                 GameConsole.XBOX -> {
                     // A title hidden on the Xbox profile too: the owner asked for its page.
                     val title = xboxSnapshot()?.titles?.firstOrNull { it.titleId == titleId } ?: return@withLock null
-                    val lastPlayed = XboxTimes.instant(title.lastPlayed)
-                    candidate = PageCandidate(title.titleId, title.name, emptyList(), lastPlayed)
-                    val firstUnlock = achievementSet(titleId)?.achievements?.mapNotNull { XboxTimes.instant(it.earnedAt) }?.minOrNull()
-                    started = listOfNotNull(firstUnlock, lastPlayed).minOrNull()
+                    candidate = PageCandidate(title.titleId, title.name, emptyList(), XboxTimes.instant(title.lastPlayed))
+                    started = firstSeen(console, candidate)
                 }
             }
             suspend fun claim(titleIds: List<String>, path: String) = updateLinks { links ->
@@ -386,6 +384,12 @@ class GamesRepository @Inject constructor(
                 createPages(listOf(page)).firstOrNull()?.also { claim(plan.titleIds, plan.path) }
             }
         }
+    }
+
+    /** When a game was first played, for a platform that doesn't say: its first achievement, or its last played time. */
+    private suspend fun firstSeen(console: GameConsole, title: PageCandidate): Instant? {
+        val firstUnlock = achievementSet(console, title.titleId)?.achievements?.mapNotNull { XboxTimes.instant(it.earnedAt) }?.minOrNull()
+        return listOfNotNull(firstUnlock, title.lastPlayed).minOrNull()
     }
 
     // --- New game (13.7, NG) -------------------------------------------------------------------
@@ -878,11 +882,12 @@ class GamesRepository @Inject constructor(
 
     suspend fun saveXboxSnapshot(snapshot: XboxSnapshot): Boolean = replace(GameFiles.XBOX_SNAPSHOT, XboxSnapshot.serializer(), snapshot)
 
-    suspend fun achievementSet(titleId: String): AchievementSetFile? =
-        load(GameFiles.achievements(titleId), AchievementSetFile.serializer()).value
+    /** What [console] gave of [titleId]'s achievements. */
+    suspend fun achievementSet(console: GameConsole, titleId: String): AchievementSetFile? =
+        load(GameFiles.achievements(console, titleId), AchievementSetFile.serializer()).value
 
-    suspend fun saveAchievementSet(file: AchievementSetFile): Boolean =
-        replace(GameFiles.achievements(file.titleId), AchievementSetFile.serializer(), file)
+    suspend fun saveAchievementSet(console: GameConsole, file: AchievementSetFile): Boolean =
+        replace(GameFiles.achievements(console, file.titleId), AchievementSetFile.serializer(), file)
 
     suspend fun sessions(month: YearMonth): List<GameSessionRecord> =
         load(GameFiles.sessions(month.toString()), GameSessionsMonth.serializer()).value?.sessions.orEmpty()

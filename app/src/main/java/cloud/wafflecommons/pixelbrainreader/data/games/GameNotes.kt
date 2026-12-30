@@ -229,35 +229,29 @@ object TrophyMarkers {
 }
 
 /**
- * The `## 🎖️ Achievements` section of a game page (13.3, XB2, pure): Xbox's own section beside 🏆,
- * rewritten at each sync with the EARNED achievements only, dated, with their gamerscore. The
- * heading is matched whole, with or without the emoji's variation selector (an editor may drop it),
- * and written with it. Only the section's own lines ([isDerivedLine]) are rewritten; the owner's
- * stay (13.4). A page without the section gets it right after its 🏆 section when another section
- * follows that one, else at the end.
+ * A platform's achievements in a game page (pure): a section of its own, rewritten at each sync with the
+ * EARNED ones only, dated, and with their gamerscore when [scored]. The heading is matched whole, with or
+ * without its emoji's variation selector (an editor may drop it), and written with it. Only the section's own
+ * lines ([isDerivedLine]) are rewritten; the owner's stay (13.4). A page without the section gets it right
+ * after the one [after] finds when another section follows, else at the end.
  */
-object AchievementSection {
+sealed class EarnedSection(
+    private val heading: String,
+    val icon: String,
+    val scored: Boolean,
+    private val after: (trimmedLine: String) -> Boolean
+) {
+    private val bareHeading = bare(heading)
+    private val bareStart = bare("- $icon ")
+    private val summaryLine = Regex("^\\*[0-9]+ of [0-9]+ achievements" + (if (scored) " · [0-9]+ of [0-9]+ G" else "") + " · [0-9]+ %\\*$")
+    private val entryEnd = Regex(" — [0-9]{4}-[0-9]{2}-[0-9]{2}" + (if (scored) " · [0-9]+ G" else "") + "( · .*)?$")
 
-    /** U+1F396 U+FE0F written as escapes, so no editor drops the variation selector from the source. */
-    const val HEADING = "## 🎖️ Achievements"
-    const val ICON = "🎖️"
-
-    /** [HEADING] without U+FE0F. */
-    private const val BARE_HEADING = "## 🎖 Achievements"
-
-    /** An entry's start with [ICON], and without its variation selector. */
-    private const val ENTRY_START = "- $ICON "
-    private const val BARE_ENTRY_START = "- 🎖 "
-
-    private val SUMMARY = Regex("^\\*[0-9]+ of [0-9]+ achievements · [0-9]+ of [0-9]+ G · [0-9]+ %\\*$")
-    private val ENTRY_END = Regex(" — [0-9]{4}-[0-9]{2}-[0-9]{2} · [0-9]+ G( · .*)?$")
-
-    fun isHeading(trimmedLine: String): Boolean = trimmedLine == HEADING || trimmedLine == BARE_HEADING
+    fun isHeading(trimmedLine: String): Boolean = bare(trimmedLine) == bareHeading
 
     /**
-     * The section's lines for the page's titles: `*N of M achievements · G of T G · P %*`, then one
-     * line per earned achievement by date (the title named when the page holds more than one), names
-     * and titles made [oneLine]; empty when no file holds an achievement.
+     * The section's lines for the page's titles: `*N of M achievements · P %*` ([scored]: `· G of T G` too), then
+     * one line per earned achievement by date (the title named when the page holds more than one), names and
+     * titles made [oneLine]; empty when no file holds an achievement.
      */
     fun lines(files: List<AchievementSetFile>, zone: ZoneId): List<String> {
         val sets = files.filter { it.achievements.isNotEmpty() }
@@ -267,7 +261,8 @@ object AchievementSection {
         val earned = sets.flatMap { set -> set.achievements.mapNotNull { a -> earnedOn(a, zone)?.let { Triple(set, a, it) } } }
         val score = earned.sumOf { it.second.gamerscore }
         val percent = if (total == 0) 0 else earned.size * 100 / total
-        val summary = "*${earned.size} of $total achievements · $score of $totalScore G · $percent %*"
+        val points = if (scored) " · $score of $totalScore G" else ""
+        val summary = "*${earned.size} of $total achievements$points · $percent %*"
         val named = sets.size > 1
         val sorted = earned.sortedWith(
             compareBy({ it.third }, { it.second.id.toIntOrNull() ?: Int.MAX_VALUE }, { it.second.id })
@@ -276,25 +271,53 @@ object AchievementSection {
             val title = if (named) oneLine(set.title) else ""
             val where = if (title.isNotEmpty()) " · $title" else ""
             val name = oneLine(achievement.name).ifBlank { "Achievement ${oneLine(achievement.id)}" }
-            "- $ICON $name — $day · ${achievement.gamerscore} G$where"
+            "- $icon $name — $day" + (if (scored) " · ${achievement.gamerscore} G" else "") + where
         }
     }
 
     /**
      * A line the section writes itself (13.4), [trimmed]: its summary, or an earned achievement
-     * `- 🎖️ <name> — yyyy-MM-dd · N G`, with ` · <title>` when the page holds several (the icon with
-     * or without its variation selector).
+     * `- <icon> <name> — yyyy-MM-dd` ([scored]: ` · N G` too), with ` · <title>` when the page holds several
+     * (the icon with or without its variation selector).
      */
     fun isDerivedLine(trimmed: String): Boolean =
-        SUMMARY.matches(trimmed) ||
-            ((trimmed.startsWith(ENTRY_START) || trimmed.startsWith(BARE_ENTRY_START)) && ENTRY_END.containsMatchIn(trimmed))
+        summaryLine.matches(trimmed) || (bare(trimmed).startsWith(bareStart) && entryEnd.containsMatchIn(trimmed))
 
     /** [content] with its section's own lines replaced by [lines] (placed when absent, removed when [lines] is empty), the owner's lines kept. */
     fun apply(content: String, lines: List<String>): String =
-        PageSections.apply(content, HEADING, ::isHeading, lines, owns = ::isDerivedLine, after = { it == TrophySection.HEADING })
+        PageSections.apply(content, heading, ::isHeading, lines, owns = ::isDerivedLine, after = after)
 
     private fun earnedOn(achievement: AchievementRecord, zone: ZoneId): LocalDate? =
         achievement.earnedAt?.let { runCatching { Instant.parse(it).atZone(zone).toLocalDate() }.getOrNull() }
+
+    /** Without U+FE0F, the variation selector. */
+    private fun bare(text: String): String = text.replace("\uFE0F", "")
+}
+
+/** U+1F396 with its variation selector, an escape so no editor drops it from the source. */
+private const val XBOX_ICON = "🎖\uFE0F"
+private const val XBOX_HEADING = "## $XBOX_ICON Achievements"
+
+/** Xbox's `## 🎖️ Achievements` (13.3, XB2): after 🏆. */
+object AchievementSection : EarnedSection(
+    heading = XBOX_HEADING,
+    icon = XBOX_ICON,
+    scored = true,
+    after = { it == TrophySection.HEADING }
+) {
+    const val HEADING = XBOX_HEADING
+    const val ICON = XBOX_ICON
+}
+
+/** A line one of the platforms' sections writes itself, [trimmed]. */
+internal fun isPlatformLine(trimmed: String): Boolean =
+    TrophySection.isDerivedLine(trimmed) || AchievementSection.isDerivedLine(trimmed)
+
+/** What tells a platform's own lines under its [heading] (trimmed); null under any other: its lines are the owner's. */
+internal fun derivedLinesUnder(heading: String): ((trimmedLine: String) -> Boolean)? = when {
+    heading == TrophySection.HEADING -> TrophySection::isDerivedLine
+    AchievementSection.isHeading(heading) -> AchievementSection::isDerivedLine
+    else -> null
 }
 
 /**

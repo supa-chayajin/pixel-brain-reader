@@ -2,18 +2,16 @@ package cloud.wafflecommons.pixelbrainreader.data.games.xbox
 
 import android.util.Log
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
-import cloud.wafflecommons.pixelbrainreader.data.games.AchievementMarkers
+import cloud.wafflecommons.pixelbrainreader.data.games.AchievementFiles
+import cloud.wafflecommons.pixelbrainreader.data.games.AchievementPages
 import cloud.wafflecommons.pixelbrainreader.data.games.AchievementSection
 import cloud.wafflecommons.pixelbrainreader.data.games.AchievementSetFile
 import cloud.wafflecommons.pixelbrainreader.data.games.ComeBack
 import cloud.wafflecommons.pixelbrainreader.data.games.GameConsole
-import cloud.wafflecommons.pixelbrainreader.data.games.GameLinks
-import cloud.wafflecommons.pixelbrainreader.data.games.GamePage
-import cloud.wafflecommons.pixelbrainreader.data.games.GamePageCreation
-import cloud.wafflecommons.pixelbrainreader.data.games.GamePages
 import cloud.wafflecommons.pixelbrainreader.data.games.GamesRepository
-import cloud.wafflecommons.pixelbrainreader.data.games.PagePlan
+import cloud.wafflecommons.pixelbrainreader.data.games.LibraryWriter
 import cloud.wafflecommons.pixelbrainreader.data.games.PlatformLibrary
+import cloud.wafflecommons.pixelbrainreader.data.games.PlayedTitle
 import cloud.wafflecommons.pixelbrainreader.data.games.XboxSnapshot
 import cloud.wafflecommons.pixelbrainreader.data.games.XboxTitleState
 import cloud.wafflecommons.pixelbrainreader.data.games.oneLine
@@ -27,7 +25,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.Instant
-import java.time.LocalDate
 import java.time.ZoneId
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -61,10 +58,13 @@ class XboxSync @Inject constructor(
     private val account: XboxAccount,
     private val client: XboxClient,
     private val games: GamesRepository,
-    private val gitSyncCoordinator: GitSyncCoordinator,
-    private val dashboardRepository: DailyDashboardRepository,
+    gitSyncCoordinator: GitSyncCoordinator,
+    dashboardRepository: DailyDashboardRepository,
     private val library: PlatformLibrary
 ) {
+    private val writer = LibraryWriter(GameConsole.XBOX, games, gitSyncCoordinator, dashboardRepository)
+    private val achievements = AchievementPages(GameConsole.XBOX, AchievementSection, games)
+
     private val running = Mutex()
 
     private val _syncing = MutableStateFlow(false)
@@ -153,33 +153,16 @@ class XboxSync @Inject constructor(
             ComeBack.Failed -> throw XboxException(XboxException.Kind.API, PlatformLibrary.NOT_BACK_MESSAGE)
         }
 
-        // A played title no page claims gets one (XB4): where the owner's game pages already are.
-        val pages = games.pages()
-        val linksAtStart = games.linksRead()
-        // An unreadable links.json is never acted on (13.4): no link, no page, no section.
-        val claimed = if (linksAtStart.readable) XboxLinking.autoLinked(linksAtStart.links, seen, pages) else linksAtStart.links
-        val layout = GamePageCreation.layout(pages)
-        val plans = if (!linksAtStart.readable) {
-            emptyList()
-        } else {
-            GamePageCreation.plan(
-                candidates = XboxLinking.candidates(claimed, seen),
-                pages = pages,
-                takenPaths = layout?.let { games.notePathsUnder(it.root) }.orEmpty(),
-                console = GameConsole.XBOX
-            )
-        }
-        // The achievements of the titles about to get a page come with this sync.
-        val links = plans.fold(claimed) { acc, plan -> plan.titleIds.fold(acc) { a, id -> a.linkConsole(GameConsole.XBOX, id, plan.path) } }
+        val plan = writer.plan({ links, pages -> XboxLinking.autoLinked(links, seen, pages) }, { links -> XboxLinking.candidates(links, seen) })
 
         // Achievements of the linked titles that moved since the last sync (or were never saved): the
         // titles about to get a page first (13.4: their `started` comes from them), then the games
         // played last, a few a sync: a large library fills in over several nights.
-        val planned = plans.flatMapTo(HashSet()) { it.titleIds }
+        val planned = plan.pages.flatMapTo(HashSet()) { it.titleIds }
         val files = mutableListOf<AchievementSetFile>()
         val due = seen.titles
-            .filter { links.consolePage(GameConsole.XBOX, it.titleId) != null }
-            .map { it to games.achievementSet(it.titleId) }
+            .filter { plan.links.consolePage(GameConsole.XBOX, it.titleId) != null }
+            .map { it to games.achievementSet(GameConsole.XBOX, it.titleId) }
             .filter { (title, saved) -> XboxAchievements.moved(title, saved) }
             .sortedWith(
                 compareBy<Pair<XboxTitleState, AchievementSetFile?>> { it.first.titleId !in planned }
@@ -211,7 +194,7 @@ class XboxSync @Inject constructor(
                 Log.i(TAG, "Xbox achievements: an empty answer, the file kept")
                 continue
             }
-            files += XboxAchievements.merge(title.titleId, title.name, title.achievementSource, fetched, saved, Instant.ofEpochMilli(now))
+            files += AchievementFiles.merge(title.titleId, title.name, title.achievementSource, fetched, saved, Instant.ofEpochMilli(now))
         }
         // titlehub's own totals read 0 for Xbox One titles: a title read now takes its file's.
         val read = files.associateBy { it.titleId }
@@ -220,71 +203,24 @@ class XboxSync @Inject constructor(
             title.copy(totalAchievements = file.achievements.size, totalGamerscore = file.totalGamerscore)
         })
 
-        val template = if (plans.isEmpty()) null else games.otherTemplate()
-        val newPages = plans.map { plan -> GamePageCreation.render(plan, template, startedOf(plan, current, read, zone), today) }
+        val played = current.titles.associateBy({ it.titleId }) { PlayedTitle(XboxTimes.instant(it.lastPlayed), (it.currentAchievements ?: 0) > 0) }
+        val newPages = writer.render(plan, today) { achievements.startedOf(it, played, read, zone) }
 
         // --- 2. Write (the vault, under the git lock) ----------------------------------------
-        var pagesTouched = 0
-        var created = emptyList<GamePage>()
-        var linksUnreadable = !linksAtStart.readable
-        gitSyncCoordinator.mutex.withLock {
-            // The day the writes happen on: a sync that waited past the 23:50 burn, or past midnight.
-            val writeDay = Instant.ofEpochMilli(writeClock()).atZone(zone).toLocalDate()
-            var pagesNow: List<GamePage>? = null
-            val linksNow = games.linksRead()
-            if (linksNow.readable) {
-                // The plans checked again against what is there now: a title linked or hidden during
-                // the sync, a page made meanwhile, a path taken with another case.
-                val pagesBefore = games.pages()
-                val taken = layout?.let { games.notePathsUnder(it.root) }.orEmpty()
-                val toCreate = GamePageCreation.recheck(newPages, linksNow.links, GameConsole.XBOX, pagesBefore, taken)
-                created = games.createPages(toCreate)
-                // Read again: the pages just created, and any made meanwhile.
-                val fresh = games.pages()
-                pagesNow = fresh
-                val createdPaths = created.mapTo(HashSet()) { it.path }
-                // Linked again from the file on disk: a link the owner made during the sync is kept, and a
-                // created page takes its titles unless one was linked or hidden meanwhile.
-                games.updateLinks { onDisk ->
-                    toCreate.filter { it.plan.path in createdPaths }.fold(XboxLinking.autoLinked(onDisk, current, fresh)) { acc, page ->
-                        page.plan.titleIds.fold(acc) { a, id ->
-                            if (a.consolePage(GameConsole.XBOX, id) == null && !a.isHidden(GameConsole.XBOX, id)) {
-                                a.linkConsole(GameConsole.XBOX, id, page.plan.path)
-                            } else {
-                                a
-                            }
-                        }
-                    }
-                }
-            } else {
-                linksUnreadable = true
-            }
-            val savedFiles = files.filter { games.saveAchievementSet(it) }
-            val linksAfter = games.linksRead()
-            if (linksAfter.readable) {
-                val shown = pagesNow ?: games.pages()
+        var saved = emptyList<AchievementSetFile>()
+        val written = writer.write(
+            plan, newPages, sessions, zone, writeClock,
+            saveFiles = { saved = files.filter { games.saveAchievementSet(GameConsole.XBOX, it) } },
+            sections = { pages, links ->
                 // A page the sync made keeps the start its achievements show (13.4), once.
-                fillStarts(savedFiles, shown, linksAfter.links, current, zone)
-                // Every run: a page linked by hand since gets its section without waiting for a new achievement.
-                pagesTouched = refreshPages(shown, linksAfter.links, zone)
-            } else {
-                linksUnreadable = true
-            }
-            // Without its sessions saved, the snapshot isn't either: the next run replays from the same
-            // baseline (the sessions are keyed on it), so no play is lost or counted twice.
-            val days = games.addSessions(sessions)
-                ?: throw XboxException(XboxException.Kind.API, "The sessions couldn't be saved; the next sync tries again.")
-            days.filter { it.isBefore(writeDay) }.forEach { games.applyPastDay(it, writeDay) }
-            // Today's line goes in at once (13.4): this sync may run after the 23:50 burn.
-            if (writeDay in days) {
-                dashboardRepository.ensureDay(writeDay)
-                dashboardRepository.burnToDisk(writeDay)
-            }
+                achievements.fillStarts(saved, pages, links, played, zone)
+                achievements.refresh(pages, links, zone)
+            },
             // The baseline ends with its snapshot on disk, not before: the count starts from this one.
-            if (games.saveXboxSnapshot(current) && baseline) account.baselineSaved()
-        }
-        if (linksUnreadable) throw XboxException(XboxException.Kind.LINKS_UNREADABLE, GamesRepository.LINKS_UNREADABLE_MESSAGE)
-        return XboxSyncSummary(current.titles.size, sessions.size, files.size, pagesTouched, created.size, pagesBack)
+            saveSnapshot = { if (games.saveXboxSnapshot(current) && baseline) account.baselineSaved() }
+        ) ?: throw XboxException(XboxException.Kind.API, LibraryWriter.UNSAVED_MESSAGE)
+        if (written.linksUnreadable) throw XboxException(XboxException.Kind.LINKS_UNREADABLE, GamesRepository.LINKS_UNREADABLE_MESSAGE)
+        return XboxSyncSummary(current.titles.size, sessions.size, files.size, written.touched, written.created, pagesBack)
     }
 
     /**
@@ -321,60 +257,6 @@ class XboxSync @Inject constructor(
             visible = title.titleHistory?.visible ?: true,
             newcomerSince = newcomerSince
         )
-    }
-
-    /**
-     * A new page's `started` (Xbox has no first-played date): the earliest of its titles' first
-     * earned achievement (this sync's files, else the saved ones) and their last played days. Null
-     * (13.4) when none of its titles has a file yet while one shows earned achievements: the date
-     * waits for the file ([fillStarts]), instead of a last played day the achievements contradict.
-     */
-    private suspend fun startedOf(plan: PagePlan, current: XboxSnapshot, read: Map<String, AchievementSetFile>, zone: ZoneId): LocalDate? {
-        val files = plan.titleIds.associateWith { id -> read[id] ?: games.achievementSet(id) }
-        val earnedSomething = plan.titleIds.any { id -> (current.titles.firstOrNull { it.titleId == id }?.currentAchievements ?: 0) > 0 }
-        if (files.values.all { it == null } && earnedSomething) return null
-        val moments = plan.titleIds.flatMap { id ->
-            val firstUnlock = files[id]?.achievements?.mapNotNull { XboxTimes.instant(it.earnedAt) }?.minOrNull()
-            val lastPlayed = current.titles.firstOrNull { it.titleId == id }?.let { XboxTimes.instant(it.lastPlayed) }
-            listOfNotNull(firstUnlock, lastPlayed)
-        }
-        return moments.minOrNull()?.let { dayOf(it, zone) }
-    }
-
-    /**
-     * 13.4: each page the sync made (`game_match: exact`) whose title's achievements file was just
-     * saved gets the earliest of its first unlock and its last played day as `started`, when it has
-     * none yet or still the last played day its creation wrote; an owner's date stays.
-     */
-    private suspend fun fillStarts(saved: List<AchievementSetFile>, pages: List<GamePage>, links: GameLinks, current: XboxSnapshot, zone: ZoneId) {
-        val byPath = pages.associateBy { it.path }
-        saved.forEach { file ->
-            val page = links.consolePage(GameConsole.XBOX, file.titleId)?.let(byPath::get)?.takeIf { it.exactName } ?: return@forEach
-            val firstUnlock = file.achievements.mapNotNull { XboxTimes.instant(it.earnedAt) }.minOrNull()?.let { dayOf(it, zone) }
-            val lastPlayed = current.titles.firstOrNull { it.titleId == file.titleId }?.let { XboxTimes.instant(it.lastPlayed) }?.let { dayOf(it, zone) }
-            val start = listOfNotNull(firstUnlock, lastPlayed).minOrNull() ?: return@forEach
-            games.editPage(page.path) { GamePages.withEarlierStart(it, start, sameAs = lastPlayed) }
-        }
-    }
-
-    private fun dayOf(instant: Instant, zone: ZoneId): LocalDate? = runCatching { instant.atZone(zone).toLocalDate() }.getOrNull()
-
-    /** Each linked page's 🎖️ section and achievement markers, from its titles' files. */
-    private suspend fun refreshPages(pages: List<GamePage>, links: GameLinks, zone: ZoneId): Int {
-        var touched = 0
-        pages.forEach { page ->
-            val files = links.consoleTitles(GameConsole.XBOX, page.path)
-                .mapNotNull { games.achievementSet(it) }
-                .filter { it.achievements.isNotEmpty() }
-            if (files.isEmpty()) return@forEach
-            val earnedOn: (String, String) -> LocalDate? = { titleId, id ->
-                files.firstOrNull { it.titleId == titleId }?.achievements?.firstOrNull { it.id == id }?.earnedAt
-                    ?.let { XboxTimes.instant(it) }?.atZone(zone)?.toLocalDate()
-            }
-            val lines = AchievementSection.lines(files, zone)
-            if (games.editPage(page.path) { AchievementMarkers.tick(AchievementSection.apply(it, lines), earnedOn) }) touched++
-        }
-        return touched
     }
 
     /** [block] with the session; a refused token renews it once (a second refusal: the sign-in has ended). */

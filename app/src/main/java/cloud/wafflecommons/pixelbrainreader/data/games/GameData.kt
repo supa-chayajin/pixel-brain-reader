@@ -15,15 +15,22 @@ object GameFiles {
 
     /** The last Xbox sync (13.3), written whole by each one. */
     const val XBOX_SNAPSHOT = "$FOLDER/xbox.json"
+
     const val LINKS = "$FOLDER/links.json"
     const val CONFIG = "$FOLDER/config.json"
 
     fun sessions(month: String): String = "$FOLDER/sessions/$month.json"
     fun trophies(set: String): String = "$FOLDER/trophies/${set.filter { it.isLetterOrDigit() || it == '_' || it == '-' }}.json"
 
-    /** One Xbox title's achievements (13.3), in the achievements folder; unearned names stay there. */
-    fun achievements(titleId: String): String =
-        "$FOLDER/achievements/${titleId.filter { it.isLetterOrDigit() || it == '_' || it == '-' }}.json"
+    /** The folder of what [console]'s players earned: PlayStation's lists ([trophies]), Xbox's achievements (13.3). */
+    fun achievementsFolder(console: GameConsole): String = when (console) {
+        GameConsole.PSN -> "trophies"
+        GameConsole.XBOX -> "achievements"
+    }
+
+    /** One title's achievements, in its console's folder; unearned names stay there. */
+    fun achievements(console: GameConsole, titleId: String): String =
+        "$FOLDER/${achievementsFolder(console)}/${titleId.filter { it.isLetterOrDigit() || it == '_' || it == '-' }}.json"
 
     /**
      * What the pages that left with a console hold until they come back (15.1, PL): each one's text, as a text
@@ -44,7 +51,12 @@ object GameFiles {
 /** The consoles a sync reads (13.3). [source] is the sessions' persisted `source` value. */
 enum class GameConsole(val source: String, val label: String) {
     PSN(GameSessionRecord.SOURCE_PSN, "PlayStation"),
-    XBOX(GameSessionRecord.SOURCE_XBOX, "Xbox")
+    XBOX(GameSessionRecord.SOURCE_XBOX, "Xbox");
+
+    companion object {
+        /** The console that measured a session of this [source]; null for a typed one. */
+        fun of(source: String): GameConsole? = entries.firstOrNull { it.source == source }
+    }
 }
 
 /** One console's links (13.3, Xbox): title id → page path, the titles the owner hid from the fold, and those that left with it. */
@@ -137,6 +149,17 @@ data class GameLinks(
     /** 15.1: what left with PlayStation; Xbox's is in [xbox]. */
     val left: LeftPlatform? = null
 ) {
+    /** What the file says of [console]: a new platform is one line here, and one in [withConsoleLinks]. */
+    private fun consoleLinks(console: GameConsole): ConsoleLinks = when (console) {
+        GameConsole.PSN -> ConsoleLinks(links, hidden, left)
+        GameConsole.XBOX -> xbox
+    }
+
+    private fun withConsoleLinks(console: GameConsole, its: ConsoleLinks): GameLinks = when (console) {
+        GameConsole.PSN -> copy(links = its.links, hidden = its.hidden, left = its.left)
+        GameConsole.XBOX -> copy(xbox = its)
+    }
+
     fun pageOf(titleId: String): String? = links[titleId]
     fun titlesOf(page: String): List<String> = links.filterValues { it == page }.keys.sorted()
     fun link(titleId: String, page: String): GameLinks = copy(links = links + (titleId to page), hidden = hidden - titleId)
@@ -148,59 +171,36 @@ data class GameLinks(
     fun unhide(titleId: String): GameLinks = copy(hidden = hidden.filterNot { it == titleId })
 
     /** The page [console]'s title [titleId] is linked to; [GameConsole.PSN] is [pageOf]. */
-    fun consolePage(console: GameConsole, titleId: String): String? = when (console) {
-        GameConsole.PSN -> pageOf(titleId)
-        GameConsole.XBOX -> xbox.links[titleId]
-    }
+    fun consolePage(console: GameConsole, titleId: String): String? = consoleLinks(console).links[titleId]
 
     /** [console]'s titles linked to [page], sorted. */
-    fun consoleTitles(console: GameConsole, page: String): List<String> = when (console) {
-        GameConsole.PSN -> titlesOf(page)
-        GameConsole.XBOX -> xbox.links.filterValues { it == page }.keys.sorted()
-    }
+    fun consoleTitles(console: GameConsole, page: String): List<String> = consoleLinks(console).links.filterValues { it == page }.keys.sorted()
 
-    fun isHidden(console: GameConsole, titleId: String): Boolean = when (console) {
-        GameConsole.PSN -> titleId in hidden
-        GameConsole.XBOX -> titleId in xbox.hidden
-    }
+    fun isHidden(console: GameConsole, titleId: String): Boolean = titleId in consoleLinks(console).hidden
 
     /** [titleId] of [console] linked to [page]; a hidden title comes back to the library. */
-    fun linkConsole(console: GameConsole, titleId: String, page: String): GameLinks = when (console) {
-        GameConsole.PSN -> link(titleId, page)
-        GameConsole.XBOX -> copy(xbox = xbox.copy(links = xbox.links + (titleId to page), hidden = xbox.hidden - titleId))
-    }
+    fun linkConsole(console: GameConsole, titleId: String, page: String): GameLinks =
+        consoleLinks(console).let { withConsoleLinks(console, it.copy(links = it.links + (titleId to page), hidden = it.hidden - titleId)) }
 
     /** [titleId] of [console] hidden from the fold; its link, if any, is kept (13.4). */
-    fun hideConsole(console: GameConsole, titleId: String): GameLinks = when (console) {
-        GameConsole.PSN -> hide(titleId)
-        GameConsole.XBOX -> copy(xbox = xbox.copy(hidden = (xbox.hidden + titleId).distinct()))
-    }
+    fun hideConsole(console: GameConsole, titleId: String): GameLinks =
+        consoleLinks(console).let { withConsoleLinks(console, it.copy(hidden = (it.hidden + titleId).distinct())) }
 
     /** [titleId] of [console] back in the fold (13.4); its link, if any, untouched. */
-    fun unhideConsole(console: GameConsole, titleId: String): GameLinks = when (console) {
-        GameConsole.PSN -> unhide(titleId)
-        GameConsole.XBOX -> copy(xbox = xbox.copy(hidden = xbox.hidden.filterNot { it == titleId }))
-    }
+    fun unhideConsole(console: GameConsole, titleId: String): GameLinks =
+        consoleLinks(console).let { withConsoleLinks(console, it.copy(hidden = it.hidden.filterNot { id -> id == titleId })) }
 
     /** A session's page: its own (manual), else its console title's link (by its `source`). */
     fun pageFor(record: GameSessionRecord): String? =
-        record.page ?: record.titleId?.let { id ->
-            if (record.source == GameSessionRecord.SOURCE_XBOX) xbox.links[id] else links[id]
-        }
+        record.page ?: record.titleId?.let { id -> consolePage(GameConsole.of(record.source) ?: GameConsole.PSN, id) }
 
     // --- A console that left with its games (15.1, PL) ------------------------------------------
 
     /** [console]'s titles and their pages. */
-    fun linksOf(console: GameConsole): Map<String, String> = when (console) {
-        GameConsole.PSN -> links
-        GameConsole.XBOX -> xbox.links
-    }
+    fun linksOf(console: GameConsole): Map<String, String> = consoleLinks(console).links
 
     /** What left with [console]; null while it is in the library. */
-    fun leftOf(console: GameConsole): LeftPlatform? = when (console) {
-        GameConsole.PSN -> left
-        GameConsole.XBOX -> xbox.left
-    }
+    fun leftOf(console: GameConsole): LeftPlatform? = consoleLinks(console).left
 
     /** The pages that wait for their game, by the path they had, whichever console they left with. */
     val waiting: Map<String, WaitingPage>
@@ -271,7 +271,7 @@ data class GameLinks(
 
     /** The page [record]'s title had when it left with its console; null for any other session. */
     fun leftPageFor(record: GameSessionRecord): String? = record.titleId?.let { id ->
-        leftOf(if (record.source == GameSessionRecord.SOURCE_XBOX) GameConsole.XBOX else GameConsole.PSN)?.links?.get(id)
+        leftOf(GameConsole.of(record.source) ?: GameConsole.PSN)?.links?.get(id)
     }
 
     /**
@@ -311,10 +311,8 @@ data class GameLinks(
         return if (there in waiting || (path == from && !waits.page.moving)) path else there
     }
 
-    private fun withConsole(console: GameConsole, links: Map<String, String>, left: LeftPlatform?): GameLinks = when (console) {
-        GameConsole.PSN -> copy(links = links, left = left)
-        GameConsole.XBOX -> copy(xbox = xbox.copy(links = links, left = left))
-    }
+    private fun withConsole(console: GameConsole, links: Map<String, String>, left: LeftPlatform?): GameLinks =
+        withConsoleLinks(console, consoleLinks(console).copy(links = links, left = left))
 }
 
 /** One month of sessions. */
@@ -344,8 +342,8 @@ data class GameSessionRecord(
     val page: String? = null,
     val since: String? = null
 ) {
-    /** Measured by a console (XB5): PSN or Xbox. */
-    val measured: Boolean get() = source == SOURCE_PSN || source == SOURCE_XBOX
+    /** Measured by a console (XB5), not typed. */
+    val measured: Boolean get() = GameConsole.of(source) != null
 
     companion object {
         const val SOURCE_PSN = "psn"
@@ -423,12 +421,17 @@ data class XboxTitleState(
 data class AchievementSetFile(
     val titleId: String,
     val title: String = "",
-    val sourceVersion: Int = 2,
+    /** Xbox's contract: 2 for the One and the Series, 1 for the 360. */
+    val sourceVersion: Int = CURRENT_SOURCE,
     val achievements: List<AchievementRecord> = emptyList()
 ) {
     val earnedCount: Int get() = achievements.count { it.earnedAt != null }
     val totalGamerscore: Int get() = achievements.sumOf { it.gamerscore }
     val earnedGamerscore: Int get() = achievements.filter { it.earnedAt != null }.sumOf { it.gamerscore }
+
+    companion object {
+        const val CURRENT_SOURCE = 2
+    }
 }
 
 @Serializable

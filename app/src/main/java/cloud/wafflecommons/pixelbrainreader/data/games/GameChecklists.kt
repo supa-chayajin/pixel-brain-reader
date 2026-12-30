@@ -25,7 +25,7 @@ data class ChecklistSection(val heading: String, val items: List<ChecklistItem>)
 
 /**
  * A game page's checklists (RFC-009 §4.2, pure): the `- [ ]` / `- [x]` lines under each heading, the
- * frontmatter and the derived 🏆 and 🎖️ sections' own lines left out; a checklist line the owner
+ * frontmatter and the platforms' sections' own lines left out; a checklist line the owner
  * wrote inside one of those sections is an item under its heading (13.4: the sync keeps it). A tick
  * flips one line, read from disk first: since 13.4 the line at its index, when it is still the one
  * shown.
@@ -51,11 +51,7 @@ object GameChecklists {
             val trimmed = line.trim()
             if (isHeadingLine(line)) {
                 flush()
-                derived = when {
-                    trimmed == TrophySection.HEADING -> TrophySection::isDerivedLine
-                    AchievementSection.isHeading(trimmed) -> AchievementSection::isDerivedLine
-                    else -> null
-                }
+                derived = derivedLinesUnder(trimmed)
                 heading = trimmed.trimStart('#').trim()
                 continue
             }

@@ -2,6 +2,7 @@ package cloud.wafflecommons.pixelbrainreader.data.games.xbox
 
 import android.util.Log
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
+import cloud.wafflecommons.pixelbrainreader.data.games.StatusLine
 import cloud.wafflecommons.pixelbrainreader.data.local.security.SecretManager
 import cloud.wafflecommons.pixelbrainreader.data.repository.UserPreferencesRepository
 import kotlinx.coroutines.Dispatchers
@@ -29,7 +30,7 @@ data class XboxStatus(val ok: Boolean, val atMillis: Long, val kind: XboxExcepti
     val needsSignIn: Boolean
         get() = !ok && kind == XboxException.Kind.SIGN_IN_EXPIRED
 
-    fun encode(): String = if (ok) "ok|$atMillis" else "paused|${kind?.name.orEmpty()}|$atMillis|${message.replace('\n', ' ')}"
+    fun encode(): String = StatusLine.encode(ok, atMillis, kind, message)
 
     companion object {
         private val OWNER_KINDS = setOf(
@@ -38,19 +39,7 @@ data class XboxStatus(val ok: Boolean, val atMillis: Long, val kind: XboxExcepti
             XboxException.Kind.ACCOUNT_REFUSED
         )
 
-        fun decode(raw: String?): XboxStatus? {
-            val parts = raw?.split('|', limit = 4) ?: return null
-            return when (parts.firstOrNull()) {
-                "ok" -> parts.getOrNull(1)?.toLongOrNull()?.let { XboxStatus(true, it) }
-                "paused" -> XboxStatus(
-                    ok = false,
-                    atMillis = parts.getOrNull(2)?.toLongOrNull() ?: 0L,
-                    kind = XboxException.Kind.entries.firstOrNull { it.name == parts.getOrNull(1) },
-                    message = parts.getOrNull(3).orEmpty()
-                )
-                else -> null
-            }
-        }
+        fun decode(raw: String?): XboxStatus? = StatusLine.decode(raw, XboxException.Kind.entries, ::XboxStatus)
     }
 }
 

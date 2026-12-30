@@ -6,8 +6,8 @@ import cloud.wafflecommons.pixelbrainreader.data.games.ComeBack
 import cloud.wafflecommons.pixelbrainreader.data.games.GameConsole
 import cloud.wafflecommons.pixelbrainreader.data.games.GameLinks
 import cloud.wafflecommons.pixelbrainreader.data.games.GamePage
-import cloud.wafflecommons.pixelbrainreader.data.games.GamePageCreation
 import cloud.wafflecommons.pixelbrainreader.data.games.GamesRepository
+import cloud.wafflecommons.pixelbrainreader.data.games.LibraryWriter
 import cloud.wafflecommons.pixelbrainreader.data.games.PlatformLibrary
 import cloud.wafflecommons.pixelbrainreader.data.games.PsnDuration
 import cloud.wafflecommons.pixelbrainreader.data.games.PsnSnapshot
@@ -61,10 +61,12 @@ class PsnSync @Inject constructor(
     private val account: PsnAccount,
     private val client: PsnClient,
     private val games: GamesRepository,
-    private val gitSyncCoordinator: GitSyncCoordinator,
-    private val dashboardRepository: DailyDashboardRepository,
+    gitSyncCoordinator: GitSyncCoordinator,
+    dashboardRepository: DailyDashboardRepository,
     private val library: PlatformLibrary
 ) {
+    private val writer = LibraryWriter(GameConsole.PSN, games, gitSyncCoordinator, dashboardRepository)
+
     private val running = Mutex()
 
     private val _syncing = MutableStateFlow(false)
@@ -180,31 +182,13 @@ class PsnSync @Inject constructor(
             is ComeBack.Done -> back.pages
             ComeBack.Failed -> throw PsnException(PsnException.Kind.API, PlatformLibrary.NOT_BACK_MESSAGE)
         }
-        val pages = games.pages()
         // The new pages' own dates are the sync's start day; the writes below use the day they happen on.
         val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-        val read = games.linksRead()
-        // An unreadable links.json is never acted on (13.4): no link, no page, no section.
-        val claimed = if (read.readable) PsnLinking.autoLinked(read.links, current, pages) else read.links
-
-        // A played title no page claims gets one (XB4): where the owner's game pages already are.
-        val layout = GamePageCreation.layout(pages)
-        val plans = if (!read.readable) {
-            emptyList()
-        } else {
-            GamePageCreation.plan(
-                candidates = PsnLinking.candidates(claimed, current),
-                pages = pages,
-                takenPaths = layout?.let { games.notePathsUnder(it.root) }.orEmpty(),
-                console = GameConsole.PSN
-            )
-        }
-        // The trophies of the titles about to get a page come with this sync.
-        val links = plans.fold(claimed) { acc, plan -> plan.titleIds.fold(acc) { a, id -> a.link(id, plan.path) } }
+        val plan = writer.plan({ links, pages -> PsnLinking.autoLinked(links, current, pages) }, { links -> PsnLinking.candidates(links, current) })
 
         // Every trophy list of the linked titles that moved since its file was saved (or was never saved).
         val setFiles = mutableListOf<TrophySetFile>()
-        val lists = current.titles.filter { links.pageOf(it.titleId) != null }
+        val lists = current.titles.filter { plan.links.pageOf(it.titleId) != null }
             .flatMap { title -> title.allTrophySets.map { it to title } }
             .distinctBy { it.first }
         for ((set, title) in lists) {
@@ -230,67 +214,22 @@ class PsnSync @Inject constructor(
             setFiles += TrophySetFile(set, service, version, oneLine(setTitle), records)
         }
 
-        val template = if (plans.isEmpty()) null else games.otherTemplate()
-        val newPages = plans.map { plan ->
-            val started = plan.titleIds.mapNotNull { id -> current.titles.firstOrNull { it.titleId == id }?.firstPlayed }
+        val newPages = writer.render(plan, today) { page ->
+            page.titleIds.mapNotNull { id -> current.titles.firstOrNull { it.titleId == id }?.firstPlayed }
                 .mapNotNull { runCatching { Instant.parse(it).atZone(zone).toLocalDate() }.getOrNull() }
                 .minOrNull()
-            GamePageCreation.render(plan, template, started, today)
         }
 
         // --- 2. Write (the vault, under the git lock) --------------------------------------
-        var pagesTouched = 0
-        var created = emptyList<GamePage>()
-        var linksUnreadable = !read.readable
-        gitSyncCoordinator.mutex.withLock {
-            // The day the writes happen on: a sync that waited past the 23:50 burn, or past midnight.
-            val writeDay = Instant.ofEpochMilli(writeClock()).atZone(zone).toLocalDate()
-            var pagesNow: List<GamePage>? = null
-            val linksNow = games.linksRead()
-            if (linksNow.readable) {
-                // The plans checked again against what is there now: a title linked or hidden during
-                // the sync, a page made meanwhile, a path taken with another case.
-                val pagesBefore = games.pages()
-                val taken = layout?.let { games.notePathsUnder(it.root) }.orEmpty()
-                val toCreate = GamePageCreation.recheck(newPages, linksNow.links, GameConsole.PSN, pagesBefore, taken)
-                created = games.createPages(toCreate)
-                // Read again: the pages just created, and any made meanwhile.
-                val fresh = games.pages()
-                pagesNow = fresh
-                val createdPaths = created.mapTo(HashSet()) { it.path }
-                // Linked again from the file on disk: a link the owner made during the sync is kept, and a
-                // created page takes its titles unless one was linked or hidden meanwhile.
-                games.updateLinks { onDisk ->
-                    toCreate.filter { it.plan.path in createdPaths }.fold(PsnLinking.autoLinked(onDisk, current, fresh)) { acc, page ->
-                        page.plan.titleIds.fold(acc) { a, id -> if (a.pageOf(id) == null && id !in a.hidden) a.link(id, page.plan.path) else a }
-                    }
-                }
-            } else {
-                linksUnreadable = true
-            }
-            setFiles.forEach { games.saveTrophySet(it) }
-            // Every run: a page linked by hand since gets its section without waiting for a new trophy.
-            val linksAfter = games.linksRead()
-            if (linksAfter.readable) {
-                pagesTouched = refreshPages(pagesNow ?: games.pages(), linksAfter.links, current, zone)
-            } else {
-                linksUnreadable = true
-            }
-            // Without its sessions saved, the snapshot isn't either: the next run replays from the same
-            // baseline (the sessions are keyed on it), so no play is lost or counted twice.
-            val days = games.addSessions(sessions)
-                ?: throw PsnException(PsnException.Kind.API, "The sessions couldn't be saved; the next sync tries again.")
-            days.filter { it.isBefore(writeDay) }.forEach { games.applyPastDay(it, writeDay) }
-            // Today's line goes in at once (13.4): this sync may run after the 23:50 burn.
-            if (writeDay in days) {
-                dashboardRepository.ensureDay(writeDay)
-                dashboardRepository.burnToDisk(writeDay)
-            }
+        val written = writer.write(
+            plan, newPages, sessions, zone, writeClock,
+            saveFiles = { setFiles.forEach { games.saveTrophySet(it) } },
+            sections = { pages, links -> refreshPages(pages, links, current, zone) },
             // The baseline ends with its snapshot on disk, not before: the count starts from this one.
-            if (games.saveSnapshot(current) && baseline) account.baselineSaved()
-        }
-        if (linksUnreadable) throw PsnException(PsnException.Kind.LINKS_UNREADABLE, GamesRepository.LINKS_UNREADABLE_MESSAGE)
-        return PsnSyncSummary(current.titles.size, sessions.size, setFiles.size, pagesTouched, created.size, pagesBack)
+            saveSnapshot = { if (games.saveSnapshot(current) && baseline) account.baselineSaved() }
+        ) ?: throw PsnException(PsnException.Kind.API, LibraryWriter.UNSAVED_MESSAGE)
+        if (written.linksUnreadable) throw PsnException(PsnException.Kind.LINKS_UNREADABLE, GamesRepository.LINKS_UNREADABLE_MESSAGE)
+        return PsnSyncSummary(current.titles.size, sessions.size, setFiles.size, written.touched, written.created, pagesBack)
     }
 
     /** Each linked page's 🏆 section and trophy markers, from every list of its titles. */

@@ -44,7 +44,7 @@ class NowPlayingReaderTest {
         coEvery { xboxSnapshot() } returns null
         coEvery { allSessions() } returns emptyList()
         coEvery { trophySet(any()) } returns null
-        coEvery { achievementSet(any()) } returns null
+        coEvery { achievementSet(any(), any()) } returns null
         every { resolver(any(), any()) } returns { record: GameSessionRecord -> if (record.page == ring.path || record.titleId == "PPSA1") ring else null }
     }
     private val pictureSource: GamePictureSource = mockk {
@@ -166,14 +166,14 @@ class NowPlayingReaderTest {
         // No trophy file: the Xbox titles linked to the page.
         coEvery { games.trophySet("NPWR1") } returns null
         coEvery { games.links() } returns GameLinks(links = mapOf("PPSA1" to ring.path), xbox = ConsoleLinks(links = mapOf("1234" to ring.path)))
-        coEvery { games.achievementSet("1234") } returns AchievementSetFile(
+        coEvery { games.achievementSet(GameConsole.XBOX, "1234") } returns AchievementSetFile(
             "1234",
             achievements = listOf(AchievementRecord("a", earnedAt = "2026-12-01T20:00:00Z"), AchievementRecord("b"))
         )
         assertEquals(AwardProgress(1, 2, AwardProgress.Kind.ACHIEVEMENTS), (reader.read(zone, today) as NowPlaying.Last).figures.awards)
 
         // A file that can't be read leaves the awards out, never the widget.
-        coEvery { games.achievementSet("1234") } throws IllegalStateException("unreadable")
+        coEvery { games.achievementSet(GameConsole.XBOX, "1234") } throws IllegalStateException("unreadable")
         val last = reader.read(zone, today) as NowPlaying.Last
         assertNull(last.figures.awards)
         assertEquals("Ring of Ash", last.title)

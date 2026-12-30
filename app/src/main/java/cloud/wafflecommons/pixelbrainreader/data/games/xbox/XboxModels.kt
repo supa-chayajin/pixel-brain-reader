@@ -2,7 +2,6 @@ package cloud.wafflecommons.pixelbrainreader.data.games.xbox
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import java.time.Instant
 
 // --- What Microsoft and the Xbox network answer (13.3, XB-C), read-only ------------------------
 // Field names follow python-xbox's recorded answers; unknown fields are ignored and every field
@@ -200,17 +199,6 @@ sealed interface DevicePoll {
 
 /** The games of title history, and whether the answer was full (1,000: older titles may be missing). */
 data class XboxTitleList(val titles: List<XboxTitle>, val full: Boolean)
-
-/** One achievement as Xbox gave it this sync, before the merge with its file. */
-data class FetchedAchievement(
-    val id: String,
-    val name: String,
-    val description: String,
-    val gamerscore: Int,
-    val secret: Boolean,
-    val earned: Boolean,
-    val unlockedAt: Instant?
-)
 
 /** Why an Xbox call failed, in words the settings page shows. Kind names are persisted (status): never rename one. */
 class XboxException(val kind: Kind, message: String) : Exception(message) {

@@ -1,8 +1,10 @@
 package cloud.wafflecommons.pixelbrainreader.data.games.xbox
 
+import cloud.wafflecommons.pixelbrainreader.data.games.AchievementFiles
 import cloud.wafflecommons.pixelbrainreader.data.games.AchievementRecord
 import cloud.wafflecommons.pixelbrainreader.data.games.AchievementSection
 import cloud.wafflecommons.pixelbrainreader.data.games.AchievementSetFile
+import cloud.wafflecommons.pixelbrainreader.data.games.FetchedAchievement
 import cloud.wafflecommons.pixelbrainreader.data.games.XboxTitleState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -35,29 +37,29 @@ class XboxAchievementsTest {
         )
 
         // Xbox reports another time now: the file's date stays.
-        val file = XboxAchievements.merge(ring, "Ring of Ash", 2, listOf(fetched("1", true, "2026-11-20T10:00:00Z", "First Steps")), previous, now)
+        val file = AchievementFiles.merge(ring, "Ring of Ash", 2, listOf(fetched("1", true, "2026-11-20T10:00:00Z", "First Steps")), previous, now)
         assertEquals("2026-11-02T20:10:00Z", file.achievements.single().earnedAt)
 
         // Seen earned for the first time: Xbox's own date.
-        val fresh = XboxAchievements.merge(ring, "Ring of Ash", 2, listOf(fetched("2", true, "2026-11-20T10:00:00Z")), previous, now)
+        val fresh = AchievementFiles.merge(ring, "Ring of Ash", 2, listOf(fetched("2", true, "2026-11-20T10:00:00Z")), previous, now)
         assertEquals("2026-11-20T10:00:00Z", fresh.achievements.single().earnedAt)
     }
 
     @Test
     fun `an undated unlock is dated the first time it is seen`() {
         // A 360 achievement unlocked offline comes without a real date.
-        val first = XboxAchievements.merge("1480000001", "Outlaw Trail II", 1, listOf(fetched("7", earned = true)), null, now)
+        val first = AchievementFiles.merge("1480000001", "Outlaw Trail II", 1, listOf(fetched("7", earned = true)), null, now)
         assertEquals(now.toString(), first.achievements.single().earnedAt)
         assertEquals(1, first.sourceVersion)
 
         // The next sync keeps that first date.
-        val later = XboxAchievements.merge("1480000001", "Outlaw Trail II", 1, listOf(fetched("7", earned = true)), first, now.plusSeconds(86_400))
+        val later = AchievementFiles.merge("1480000001", "Outlaw Trail II", 1, listOf(fetched("7", earned = true)), first, now.plusSeconds(86_400))
         assertEquals(now.toString(), later.achievements.single().earnedAt)
     }
 
     @Test
     fun `unearned names stay in the file only`() {
-        val file = XboxAchievements.merge(
+        val file = AchievementFiles.merge(
             ring, "Ring of Ash", 2,
             listOf(
                 fetched("1", true, "2026-11-02T20:10:00Z", "First Steps"),
@@ -81,7 +83,7 @@ class XboxAchievementsTest {
 
     @Test
     fun `achievements keep their ids' order, as numbers`() {
-        val file = XboxAchievements.merge(ring, "Ring of Ash", 2, listOf(fetched("10", false), fetched("2", false), fetched("1", false), fetched("1", false)), null, now)
+        val file = AchievementFiles.merge(ring, "Ring of Ash", 2, listOf(fetched("10", false), fetched("2", false), fetched("1", false), fetched("1", false)), null, now)
         assertEquals(listOf("1", "2", "10"), file.achievements.map { it.id })
     }
 
@@ -114,7 +116,7 @@ class XboxAchievementsTest {
 
     @Test
     fun `names lose invisible characters in the file`() {
-        val file = XboxAchievements.merge(
+        val file = AchievementFiles.merge(
             ring, "Glass\u202E Tower\u200B", 2,
             listOf(
                 fetched("1", true, "2026-11-02T20:10:00Z", name = "Top\u200B Floor\u202E"),

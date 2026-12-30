@@ -289,10 +289,10 @@ class GamesRepositoryTest {
                 AchievementRecord("2", "The Hidden Boss", gamerscore = 50, secret = true)
             )
         )
-        assertTrue(repository.saveAchievementSet(file))
-        assertEquals(file, repository.achievementSet("1915865634"))
+        assertTrue(repository.saveAchievementSet(GameConsole.XBOX, file))
+        assertEquals(file, repository.achievementSet(GameConsole.XBOX, "1915865634"))
         assertTrue(disk.containsKey("10_Journal/data/games/achievements/1915865634.json"))
-        assertNull(repository.achievementSet("999"))
+        assertNull(repository.achievementSet(GameConsole.XBOX, "999"))
         assertEquals(1, file.earnedCount)
         assertEquals(10, file.earnedGamerscore)
         assertEquals(60, file.totalGamerscore)
@@ -528,6 +528,7 @@ class GamesRepositoryTest {
             )
         )
         repository.saveAchievementSet(
+            GameConsole.XBOX,
             AchievementSetFile("1915865690", "Glass Tower", 2, listOf(AchievementRecord("1", "Ground Floor", gamerscore = 10, earnedAt = "2026-03-01T12:00:00Z")))
         )
         val created = repository.createPageFor(GameConsole.XBOX, "1915865690", today)!!

@@ -285,7 +285,7 @@ class GamePageViewModel @Inject constructor(
             val xboxIds = links.consoleTitles(GameConsole.XBOX, path)
             val xbox = if (xboxIds.isEmpty()) null else games.xboxSnapshot()
             val xboxTitles = xboxIds.mapNotNull { id -> xbox?.titles?.firstOrNull { it.titleId == id } }
-            val files = xboxIds.mapNotNull { games.achievementSet(it) }.filter { it.achievements.isNotEmpty() }
+            val files = xboxIds.mapNotNull { games.achievementSet(GameConsole.XBOX, it) }.filter { it.achievements.isNotEmpty() }
             val achievements = achievementLines(files, zone)
             val earnedAchievements = achievements.filter { it.earnedOn != null }
             val resolve = games.resolver(pages, links)

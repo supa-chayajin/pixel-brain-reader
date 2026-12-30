@@ -2,6 +2,7 @@ package cloud.wafflecommons.pixelbrainreader.data.games.psn
 
 import android.util.Log
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
+import cloud.wafflecommons.pixelbrainreader.data.games.StatusLine
 import cloud.wafflecommons.pixelbrainreader.data.local.security.SecretManager
 import cloud.wafflecommons.pixelbrainreader.data.repository.UserPreferencesRepository
 import kotlinx.coroutines.Dispatchers
@@ -28,22 +29,10 @@ data class PsnStatus(val ok: Boolean, val atMillis: Long, val kind: PsnException
     val needsNpsso: Boolean
         get() = !ok && kind in setOf(PsnException.Kind.TOKEN_EXPIRED, PsnException.Kind.NPSSO_REJECTED)
 
-    fun encode(): String = if (ok) "ok|$atMillis" else "paused|${kind?.name.orEmpty()}|$atMillis|${message.replace('\n', ' ')}"
+    fun encode(): String = StatusLine.encode(ok, atMillis, kind, message)
 
     companion object {
-        fun decode(raw: String?): PsnStatus? {
-            val parts = raw?.split('|', limit = 4) ?: return null
-            return when (parts.firstOrNull()) {
-                "ok" -> parts.getOrNull(1)?.toLongOrNull()?.let { PsnStatus(true, it) }
-                "paused" -> PsnStatus(
-                    ok = false,
-                    atMillis = parts.getOrNull(2)?.toLongOrNull() ?: 0L,
-                    kind = PsnException.Kind.entries.firstOrNull { it.name == parts.getOrNull(1) },
-                    message = parts.getOrNull(3).orEmpty()
-                )
-                else -> null
-            }
-        }
+        fun decode(raw: String?): PsnStatus? = StatusLine.decode(raw, PsnException.Kind.entries, ::PsnStatus)
     }
 }
 

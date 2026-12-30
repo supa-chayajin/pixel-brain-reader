@@ -263,7 +263,7 @@ object GamePages {
 
     /**
      * The page's own text for the app's game page (RFC-009 §4.2): the note without its frontmatter,
-     * its title, its checklists (tickable cards there) and the derived 🏆 and 🎖️ sections' own lines
+     * its title, its checklists (tickable cards there) and the platforms' sections' own lines
      * (the trophy and achievement cards). A line the owner wrote inside a derived section is shown as
      * written (13.4: the sync keeps it too). A heading left with nothing under it goes too. Blank when
      * the page holds only checklists.
@@ -276,11 +276,7 @@ object GamePages {
             val line = raw.trimEnd('\r')
             val trimmed = line.trim()
             if (isHeadingLine(line)) {
-                derived = when {
-                    trimmed == TrophySection.HEADING -> TrophySection::isDerivedLine
-                    AchievementSection.isHeading(trimmed) -> AchievementSection::isDerivedLine
-                    else -> null
-                }
+                derived = derivedLinesUnder(trimmed)
                 if (derived != null) return@forEach
             }
             val owns = derived

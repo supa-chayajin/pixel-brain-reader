@@ -247,7 +247,7 @@ internal object OwnWork {
         if (page.state != untouched || page.favorite || page.cover != null || page.build != null) return true
         if (page.maps.isNotEmpty() || page.playedBefore != null || page.finished != null) return true
         val fromTemplate = template?.let(::body).orEmpty().toSet()
-        return body(content).any { it !in fromTemplate && !TrophySection.isDerivedLine(it) && !AchievementSection.isDerivedLine(it) }
+        return body(content).any { it !in fromTemplate && !isPlatformLine(it) }
     }
 
     /** The text's lines under its frontmatter, trimmed, without the blank ones and the headings. */

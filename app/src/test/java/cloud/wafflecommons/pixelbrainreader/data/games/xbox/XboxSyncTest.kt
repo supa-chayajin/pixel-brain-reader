@@ -6,6 +6,7 @@ import cloud.wafflecommons.pixelbrainreader.data.games.AchievementSection
 import cloud.wafflecommons.pixelbrainreader.data.games.AchievementSetFile
 import cloud.wafflecommons.pixelbrainreader.data.games.ComeBack
 import cloud.wafflecommons.pixelbrainreader.data.games.ConsoleLinks
+import cloud.wafflecommons.pixelbrainreader.data.games.FetchedAchievement
 import cloud.wafflecommons.pixelbrainreader.data.games.GameConsole
 import cloud.wafflecommons.pixelbrainreader.data.games.GameLinks
 import cloud.wafflecommons.pixelbrainreader.data.games.GamePage
@@ -96,8 +97,8 @@ class XboxSyncTest {
         coEvery { updateLinks(any()) } returns GameLinks()
         coEvery { xboxSnapshot() } returns null
         coEvery { saveXboxSnapshot(any()) } returns true
-        coEvery { achievementSet(any()) } returns null
-        coEvery { saveAchievementSet(any()) } returns true
+        coEvery { achievementSet(GameConsole.XBOX, any()) } returns null
+        coEvery { saveAchievementSet(GameConsole.XBOX, any()) } returns true
         coEvery { addSessions(any()) } returns emptySet()
         coEvery { notePathsUnder(any()) } returns emptyList()
         coEvery { otherTemplate() } returns null
@@ -277,7 +278,7 @@ class XboxSyncTest {
         coVerify(exactly = 0) { games.addSessions(any()) }
         coVerify(exactly = 0) { games.updateLinks(any()) }
         coVerify(exactly = 0) { games.createPages(any()) }
-        coVerify(exactly = 0) { games.saveAchievementSet(any()) }
+        coVerify(exactly = 0) { games.saveAchievementSet(GameConsole.XBOX, any()) }
         coVerify(exactly = 0) { games.editPage(any(), any()) }
     }
 
@@ -337,7 +338,7 @@ class XboxSyncTest {
         assertTrue(made.content.contains("\ngame_match: exact\n"))
         // Its achievements were read in this sync, the unearned one's name kept in the file only.
         coVerify {
-            games.saveAchievementSet(match {
+            games.saveAchievementSet(GameConsole.XBOX, match {
                 it.titleId == bricks && it.achievements.size == 2 && it.earnedCount == 1 &&
                     it.achievements[0].earnedAt == "2026-11-02T20:10:00Z" && it.achievements[1].name == "Last Brick"
             })
@@ -376,8 +377,8 @@ class XboxSyncTest {
 
         assertTrue(result.isSuccess)
         assertEquals(1, result.getOrThrow().achievementSets)
-        coVerify { games.saveAchievementSet(match { it.titleId == bricks }) }
-        coVerify(exactly = 0) { games.saveAchievementSet(match { it.titleId == ring }) }
+        coVerify { games.saveAchievementSet(GameConsole.XBOX, match { it.titleId == bricks }) }
+        coVerify(exactly = 0) { games.saveAchievementSet(GameConsole.XBOX, match { it.titleId == ring }) }
         coVerify { games.saveXboxSnapshot(any()) }
         coVerify { account.setStatus(XboxStatus(true, now)) }
     }
@@ -393,7 +394,7 @@ class XboxSyncTest {
             )
         )
         coEvery { games.linksRead() } returns LinksRead(GameLinks(xbox = ConsoleLinks(links = mapOf(ring to page.path))), readable = true)
-        coEvery { games.achievementSet(ring) } returns file
+        coEvery { games.achievementSet(GameConsole.XBOX, ring) } returns file
         // titlehub counts one more earned: the title moved, its achievements are asked again, and both lists come back empty.
         coEvery { client.titleHistory(any()) } returns
             XboxTitleList(listOf(title(ring, "RING OF ASH", earned = 2, score = 70, source = 1)), full = false)
@@ -404,7 +405,7 @@ class XboxSyncTest {
         assertTrue(result.isSuccess)
         assertEquals(0, result.getOrThrow().achievementSets)
         coVerify { client.achievements(any(), ring, 1) }
-        coVerify(exactly = 0) { games.saveAchievementSet(any()) }
+        coVerify(exactly = 0) { games.saveAchievementSet(GameConsole.XBOX, any()) }
         // The page keeps its section, from the file kept, and the rest of the sync goes on.
         coVerify { games.editPage(page.path, any()) }
         coVerify { games.saveXboxSnapshot(any()) }
@@ -426,7 +427,7 @@ class XboxSyncTest {
 
         assertTrue(result.isSuccess)
         coVerify(exactly = 0) { client.achievements(any(), bricks, any()) }
-        coVerify(exactly = 0) { games.saveAchievementSet(any()) }
+        coVerify(exactly = 0) { games.saveAchievementSet(GameConsole.XBOX, any()) }
         coVerify { games.saveXboxSnapshot(any()) }
         coVerify { account.setStatus(XboxStatus(true, now)) }
     }
@@ -484,7 +485,7 @@ class XboxSyncTest {
             )
         )
         coEvery { games.linksRead() } returns LinksRead(GameLinks(xbox = ConsoleLinks(links = mapOf(ring to page.path))), readable = true)
-        coEvery { games.achievementSet(ring) } returns file
+        coEvery { games.achievementSet(GameConsole.XBOX, ring) } returns file
         // titlehub counts what the file holds: nothing to read again.
         coEvery { client.titleHistory(any()) } returns XboxTitleList(listOf(title(ring, "RING OF ASH", earned = 2, score = 40)), full = false)
         val change = slot<(String) -> String>()

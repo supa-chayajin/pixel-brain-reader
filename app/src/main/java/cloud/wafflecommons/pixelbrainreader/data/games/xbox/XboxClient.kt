@@ -1,6 +1,7 @@
 package cloud.wafflecommons.pixelbrainreader.data.games.xbox
 
 import android.util.Log
+import cloud.wafflecommons.pixelbrainreader.data.games.FetchedAchievement
 import cloud.wafflecommons.pixelbrainreader.data.privacy.NetPurpose
 import cloud.wafflecommons.pixelbrainreader.data.privacy.PrivacyLedger
 import kotlinx.coroutines.CancellationException

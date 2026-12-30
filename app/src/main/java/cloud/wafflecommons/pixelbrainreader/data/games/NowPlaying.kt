@@ -186,7 +186,7 @@ class NowPlayingReader @Inject constructor(
         if (trophies > 0) {
             AwardProgress(sets.sumOf { it.earnedCount }, trophies, AwardProgress.Kind.TROPHIES)
         } else {
-            val files = library.links.consoleTitles(GameConsole.XBOX, page.path).distinct().mapNotNull { games.achievementSet(it) }
+            val files = library.links.consoleTitles(GameConsole.XBOX, page.path).distinct().mapNotNull { games.achievementSet(GameConsole.XBOX, it) }
             val achievements = files.sumOf { it.achievements.size }
             if (achievements > 0) AwardProgress(files.sumOf { it.earnedCount }, achievements, AwardProgress.Kind.ACHIEVEMENTS) else null
         }

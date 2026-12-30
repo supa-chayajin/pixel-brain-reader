@@ -2,10 +2,7 @@
 
 package cloud.wafflecommons.pixelbrainreader.ui.games
 
-import android.content.ClipboardManager
-import android.content.Context
 import android.content.Intent
-import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -125,7 +122,7 @@ fun PsnSettingsScreen(onBack: () -> Unit, viewModel: PsnSettingsViewModel = hilt
                         // Read before Connect empties the field: the clip is compared with what was typed.
                         val typed = viewModel.pasted
                         viewModel.connect()
-                        clearNpssoClip(context, typed)
+                        clearClip(context) { clip -> clipHoldsNpsso(clip, typed) }
                     },
                     shapes = ButtonDefaults.shapes(),
                     enabled = !state.busy && viewModel.pasted.isNotBlank()
@@ -155,28 +152,11 @@ fun PsnSettingsScreen(onBack: () -> Unit, viewModel: PsnSettingsViewModel = hilt
 /**
  * True when the clipboard's text [clip] holds the NPSSO [typed] (pure, 13.4): both read the way
  * Connect reads a paste ([PsnClient.cleanNpsso]: the value alone, or the NPSSO page's whole answer),
- * equal, and an NPSSO at all. Anything else on the clipboard is left alone.
+ * equal, and an NPSSO at all: it is the PlayStation account's web session. Anything else on the clipboard is left
+ * alone ([clearClip]).
  */
 internal fun clipHoldsNpsso(clip: String?, typed: String): Boolean {
     if (clip == null) return false
     val inClip = PsnClient.cleanNpsso(clip) ?: return false
     return inClip == PsnClient.cleanNpsso(typed)
-}
-
-/**
- * After Connect, whatever its outcome (13.4, the audit's npsso-left-on-clipboard): the NPSSO is the
- * PlayStation account's web session, so the clipboard is cleared while it still holds the value
- * typed, and only then, never another clip. Read at the tap, while the app has the focus the system
- * asks for. The keyboard's own clipboard history is out of the app's reach: the toast says so.
- */
-private fun clearNpssoClip(context: Context, typed: String) {
-    val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
-    val clip = try {
-        clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
-    } catch (e: SecurityException) {
-        null
-    }
-    if (!clipHoldsNpsso(clip, typed)) return
-    clipboard.clearPrimaryClip()
-    Toast.makeText(context, "Clipboard cleared. Your keyboard's own clipboard history may still keep a copy.", Toast.LENGTH_LONG).show()
 }
