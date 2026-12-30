@@ -27,8 +27,10 @@ import org.eclipse.jgit.api.Git
 import org.eclipse.jgit.lib.ObjectId
 import org.eclipse.jgit.lib.RepositoryState
 import org.eclipse.jgit.transport.RefSpec
+import org.eclipse.jgit.treewalk.TreeWalk
 import org.eclipse.jgit.util.SystemReader
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -223,6 +225,72 @@ class JGitProviderResolveTest {
         assertEquals(vaultHead(), remoteHead())
     }
 
+    // --- What isn't text ---
+
+    @Test
+    fun `a conflicting picture is told as two pictures, never as text`() = runBlocking {
+        conflictOn(PICTURE, base = bytes(1), here = bytes(2, size = 700), there = bytes(3))
+
+        val file = provider.conflictFiles().getOrThrow().single()
+
+        assertEquals(PICTURE, file.path)
+        assertNull(file.mine ?: file.theirs ?: file.merged)
+        val media = file.media!!
+        assertArrayEquals(bytes(2, size = 700), media.mine!!.picture)
+        assertEquals(700L, media.mine.size)
+        assertArrayEquals(bytes(3), media.theirs!!.picture)
+    }
+
+    @Test
+    fun `a file of another kind has its size alone, a side that deleted it nothing`() = runBlocking {
+        conflictOn("docs/plan.pdf", base = bytes(1), here = null, there = bytes(3))
+
+        val media = provider.conflictFiles().getOrThrow().single().media!!
+
+        assertNull(media.mine)
+        assertEquals(400L, media.theirs!!.size)
+        assertNull(media.theirs.picture)
+        assertTrue(provider.resolveConflicts(mapOf("docs/plan.pdf" to ConflictChoice.Mine)).getOrThrow())
+        assertFalse(vaultFile("docs/plan.pdf").exists())
+        assertEquals(vaultHead(), remoteHead())
+    }
+
+    @Test
+    fun `a picture kept from the phone is its own, byte for byte`() = runBlocking {
+        conflictOn(PICTURE, base = bytes(1), here = bytes(2), there = bytes(3))
+        assertTrue(provider.resolveConflicts(mapOf(PICTURE to ConflictChoice.Mine)).getOrThrow())
+        assertArrayEquals(bytes(2), vaultFile(PICTURE).readBytes())
+        assertArrayEquals("pushed as it is", bytes(2), pushed(PICTURE))
+    }
+
+    @Test
+    fun `a picture kept from GitHub is its own, byte for byte`() = runBlocking {
+        conflictOn(PICTURE, base = bytes(1), here = bytes(2), there = bytes(3))
+        assertTrue(provider.resolveConflicts(mapOf(PICTURE to ConflictChoice.Theirs)).getOrThrow())
+        assertArrayEquals(bytes(3), vaultFile(PICTURE).readBytes())
+        assertArrayEquals(bytes(3), pushed(PICTURE))
+    }
+
+    @Test
+    fun `both pictures kept, each is its own, byte for byte`() = runBlocking {
+        conflictOn(PICTURE, base = bytes(1), here = bytes(2), there = bytes(3))
+        assertTrue(provider.resolveConflicts(mapOf(PICTURE to ConflictChoice.Both)).getOrThrow())
+        assertArrayEquals(bytes(3), pushed(PICTURE))
+        assertArrayEquals(bytes(2), pushed("photos/tour (téléphone).jpg"))
+        assertEquals(emptyList<File>(), conflictBackups())
+    }
+
+    @Test
+    fun `a note in another encoding is kept as it was written`() = runBlocking {
+        // "café" as an old Windows program saves it: not UTF-8, so no text to show or to merge.
+        val latin = "un caf\u00E9 ici\n".toByteArray(Charsets.ISO_8859_1)
+        conflictOn(STORY, base = BASE.toByteArray(), here = latin, there = REMOTE.toByteArray())
+
+        assertNotNull(provider.conflictFiles().getOrThrow().single().media)
+        assertTrue(provider.resolveConflicts(mapOf(STORY to ConflictChoice.Mine)).getOrThrow())
+        assertArrayEquals(latin, pushed(STORY))
+    }
+
     // --- When GitHub moves again ---
 
     @Test
@@ -368,22 +436,50 @@ class JGitProviderResolveTest {
         Git.open(vaultDir).use { git -> assertEquals(RepositoryState.SAFE, git.repository.repositoryState) }
     }
 
-    private fun seedRemote(files: Map<String, String>) {
+    /** [path] is [base] on both sides, then [here] on the phone and [there] on the desktop (null: deleted): a pull conflicts. */
+    private suspend fun conflictOn(path: String, base: ByteArray, here: ByteArray?, there: ByteArray?) {
+        seedRemoteBytes(mapOf(path to base))
+        assertTrue(provider.setupRepository(remoteUri, "main").isSuccess)
+        put(vaultFile(path), here)
+        assertTrue(provider.commit("phone edits").isSuccess)
+        pushRemoteBytes(path, there)
+        assertTrue(provider.pull() is SyncResult.ResolvedWithConflicts)
+    }
+
+    /** Bytes no text has, as a picture's: every value, zeros included, from [seed] on. */
+    private fun bytes(seed: Int, size: Int = 400) = ByteArray(size) { (it * 7 + seed).toByte() }
+
+    private fun put(file: File, bytes: ByteArray?) {
+        if (bytes == null) file.delete() else file.apply { parentFile?.mkdirs() }.writeBytes(bytes)
+    }
+
+    /** What GitHub has at [path] now. */
+    private fun pushed(path: String): ByteArray = Git.open(remoteDir).use { git ->
+        val tree = git.repository.parseCommit(git.repository.resolve("refs/heads/main")).tree
+        TreeWalk.forPath(git.repository, path, tree).use { git.repository.open(it.getObjectId(0)).bytes }
+    }
+
+    private fun seedRemote(files: Map<String, String>) = seedRemoteBytes(files.mapValues { it.value.toByteArray() })
+
+    private fun seedRemoteBytes(files: Map<String, ByteArray>) {
         Git.init().setBare(true).setInitialBranch("main").setDirectory(remoteDir).call().close()
         val seedDir = temp.newFolder("seed")
         Git.init().setInitialBranch("main").setDirectory(seedDir).call().use { git ->
-            files.forEach { (path, content) -> File(seedDir, path).apply { parentFile?.mkdirs() }.writeText(content) }
+            files.forEach { (path, content) -> put(File(seedDir, path), content) }
             git.add().addFilepattern(".").call()
             git.commit().setMessage("seed").setAuthor("Seed", "seed@test.local").setSign(false).call()
             git.push().setRemote(remoteUri).setRefSpecs(RefSpec("refs/heads/main:refs/heads/main")).call()
         }
     }
 
-    private fun pushRemoteEdit(path: String, content: String) {
+    private fun pushRemoteEdit(path: String, content: String) = pushRemoteBytes(path, content.toByteArray())
+
+    private fun pushRemoteBytes(path: String, content: ByteArray?) {
         val collabDir = temp.newFolder()
         Git.cloneRepository().setURI(remoteUri).setDirectory(collabDir).setBranch("main").call().use { git ->
-            File(collabDir, path).apply { parentFile?.mkdirs() }.writeText(content)
+            put(File(collabDir, path), content)
             git.add().addFilepattern(".").call()
+            git.add().addFilepattern(".").setUpdate(true).call()
             git.commit().setMessage("desktop edit $path").setAuthor("Desktop", "desktop@test.local").setSign(false).call()
             git.push().call()
         }
@@ -405,6 +501,7 @@ class JGitProviderResolveTest {
         const val STORY = "notes/story.md"
         const val OTHER = "notes/autre.md"
         const val NEW = "notes/nouvelle.md"
+        const val PICTURE = "photos/tour.jpg"
         const val BASE = "ligne de base\n"
         const val BASE_Y = "contenu initial Y\n"
         const val LOCAL = "version du téléphone\n"

@@ -8,6 +8,7 @@ import org.eclipse.jgit.api.RebaseResult
 import org.eclipse.jgit.api.ResetCommand
 import org.eclipse.jgit.diff.RawText
 import org.eclipse.jgit.lib.ObjectId
+import org.eclipse.jgit.lib.ObjectLoader
 import org.eclipse.jgit.lib.PersonIdent
 import org.eclipse.jgit.lib.Repository
 import org.eclipse.jgit.merge.MergeFormatter
@@ -20,13 +21,30 @@ import org.eclipse.jgit.revwalk.filter.RevFilter
 import org.eclipse.jgit.treewalk.TreeWalk
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.OutputStream
 import java.nio.charset.StandardCharsets
 
-/** A file both the phone and GitHub changed (S1): both texts, and git's merge with each disagreement marked. */
-data class ConflictFile(val path: String, val mine: String?, val theirs: String?, val merged: String?) {
+/**
+ * A file both the phone and GitHub changed (S1): both texts, and git's merge with each disagreement marked. One
+ * that isn't text (15.1: a picture, a PDF) has its two sides in [media] instead: it is kept from one of them, or
+ * from both, never merged nor edited.
+ */
+data class ConflictFile(
+    val path: String,
+    val mine: String?,
+    val theirs: String?,
+    val merged: String?,
+    val media: ConflictMedia? = null
+) {
     /** The app's data files get keep mine / keep theirs only (owner, 2026-11-11). */
     val isData: Boolean get() = path.endsWith(".json", ignoreCase = true)
 }
+
+/** The two sides of a conflicting file that isn't text; null where it was deleted. */
+class ConflictMedia(val mine: MediaSide?, val theirs: MediaSide?)
+
+/** A side's size in bytes, and what it holds when it is a picture the screen can show. */
+class MediaSide(val size: Long, val picture: ByteArray? = null)
 
 /** What the owner chose for one conflicted file. */
 sealed interface ConflictChoice {
@@ -115,12 +133,20 @@ object SyncConflicts {
             if (merger.merge(head, theirs)) return emptyList()
             val results = merger.mergeResults
             return merger.unmergedPaths.distinct().map { path ->
+                val here = blobAt(repo, head, path)
+                val there = blobAt(repo, theirs, path)
+                val mine = here?.let(::textOf)
+                val others = there?.let(::textOf)
+                if ((here != null && mine == null) || (there != null && others == null)) {
+                    val media = ConflictMedia(here?.let { sideOf(path, it) }, there?.let { sideOf(path, it) })
+                    return@map ConflictFile(path, mine = null, theirs = null, merged = null, media = media)
+                }
                 @Suppress("UNCHECKED_CAST")
                 val merged = (results[path] as? MergeResult<RawText>)?.let { result ->
                     ByteArrayOutputStream().also { out -> MergeFormatter().formatMerge(out, result, listOf("base", localCopy, "GitHub"), StandardCharsets.UTF_8) }
                         .toString(StandardCharsets.UTF_8.name())
                 }
-                ConflictFile(path, textAt(repo, head, path), textAt(repo, theirs, path), merged)
+                ConflictFile(path, mine, others, merged)
             }
         }
     }
@@ -136,11 +162,11 @@ object SyncConflicts {
 
     /**
      * Stages everything (the [backups] deleted first), folds the phone's commits since the merge base
-     * into one, replays it onto [upstream] and settles each conflicted file by its choice. [review] (the
-     * confidentiality guard; it throws to refuse) reads all this device would send before the fold
-     * records it, so a replay that ends without a conflict is checked too (15.1), then the settled files:
-     * an edited text can add a name. A refusal leaves the branch where it was, the changes staged. A
-     * conflict without a choice aborts the rebase and throws [ConflictChangedException]. Returns HEAD.
+     * into one, replays it onto [upstream] and settles each conflicted file by its choice, the side kept put
+     * back byte for byte. [review] (the confidentiality guard; it throws to refuse) reads all this device would
+     * send before the fold records it, so a replay that ends without a conflict is checked too (15.1), then the
+     * settled files: an edited text can add a name. A refusal leaves the branch where it was, the changes
+     * staged. A conflict without a choice aborts the rebase and throws [ConflictChangedException]. Returns HEAD.
      */
     fun resolve(
         git: Git,
@@ -193,12 +219,12 @@ object SyncConflicts {
             val mineCommit = RevWalk(repo).use { it.parseCommit(folded.id) }
             for (path in conflicting) {
                 when (val choice = choices.getValue(path)) {
-                    ConflictChoice.Mine -> place(git, path, textAt(repo, mineCommit, path))
-                    ConflictChoice.Theirs -> place(git, path, textAt(repo, theirsCommit, path))
-                    is ConflictChoice.Edited -> place(git, path, choice.text)
+                    ConflictChoice.Mine -> place(git, path, blobAt(repo, mineCommit, path))
+                    ConflictChoice.Theirs -> place(git, path, blobAt(repo, theirsCommit, path))
+                    is ConflictChoice.Edited -> write(git, path) { it.write(choice.text.toByteArray()) }
                     ConflictChoice.Both -> {
-                        place(git, path, textAt(repo, theirsCommit, path))
-                        textAt(repo, mineCommit, path)?.let { place(git, copyPath(path), it) }
+                        place(git, path, blobAt(repo, theirsCommit, path))
+                        blobAt(repo, mineCommit, path)?.let { place(git, copyPath(path), it) }
                     }
                 }
             }
@@ -237,21 +263,42 @@ object SyncConflicts {
         }
     }
 
-    /** Writes [text] at [path] and stages it; null deletes the file. */
-    private fun place(git: Git, path: String, text: String?) {
-        val file = File(git.repository.workTree, path)
-        if (text == null) {
-            file.delete()
+    /** Puts what a commit holds at [path], byte for byte, and stages it; null deletes the file. */
+    private fun place(git: Git, path: String, held: ObjectLoader?) {
+        if (held == null) {
+            File(git.repository.workTree, path).delete()
             git.rm().addFilepattern(path).call()
         } else {
-            file.parentFile?.mkdirs()
-            file.writeText(text)
-            git.add().addFilepattern(path).call()
+            write(git, path) { held.copyTo(it) }
         }
     }
 
-    private fun textAt(repo: Repository, commit: RevCommit, path: String): String? =
-        TreeWalk.forPath(repo, path, commit.tree)?.use { walk ->
-            String(repo.open(walk.getObjectId(0)).bytes, StandardCharsets.UTF_8)
-        }
+    private fun write(git: Git, path: String, content: (OutputStream) -> Unit) {
+        val file = File(git.repository.workTree, path)
+        file.parentFile?.mkdirs()
+        file.outputStream().use(content)
+        git.add().addFilepattern(path).call()
+    }
+
+    /** What [commit] holds at [path]; null when nothing. */
+    private fun blobAt(repo: Repository, commit: RevCommit, path: String): ObjectLoader? =
+        TreeWalk.forPath(repo, path, commit.tree)?.use { walk -> repo.open(walk.getObjectId(0)) }
+
+    /** The text [held] is; null when it isn't one: written back as text, its bytes would change. */
+    private fun textOf(held: ObjectLoader): String? {
+        if (held.size > MAX_BYTES) return null
+        val bytes = held.getBytes(MAX_BYTES)
+        val text = String(bytes, StandardCharsets.UTF_8)
+        return text.takeIf { '\u0000' !in it && it.toByteArray().contentEquals(bytes) }
+    }
+
+    private fun sideOf(path: String, held: ObjectLoader): MediaSide {
+        val shown = path.substringAfterLast('.').lowercase() in PICTURES && held.size <= MAX_BYTES
+        return MediaSide(held.size, if (shown) held.getBytes(MAX_BYTES) else null)
+    }
+
+    private val PICTURES = setOf("jpg", "jpeg", "png", "webp", "gif")
+
+    /** What a side is read whole up to: past it, a file is told by its size alone. */
+    private const val MAX_BYTES = 16 * 1024 * 1024
 }

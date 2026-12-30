@@ -2,6 +2,9 @@
 
 package cloud.wafflecommons.pixelbrainreader.ui.sync
 
+import android.graphics.ImageDecoder
+import android.text.format.Formatter
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -41,7 +44,12 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -55,7 +63,9 @@ import cloud.wafflecommons.pixelbrainreader.data.remote.JGitProvider
 import cloud.wafflecommons.pixelbrainreader.data.sync.ConflictChangedException
 import cloud.wafflecommons.pixelbrainreader.data.sync.ConflictChoice
 import cloud.wafflecommons.pixelbrainreader.data.sync.ConflictFile
+import cloud.wafflecommons.pixelbrainreader.data.sync.ConflictMedia
 import cloud.wafflecommons.pixelbrainreader.data.sync.JsonConflictSummary
+import cloud.wafflecommons.pixelbrainreader.data.sync.MediaSide
 import cloud.wafflecommons.pixelbrainreader.data.sync.PendingConflict
 import cloud.wafflecommons.pixelbrainreader.data.sync.SyncOrchestrator
 import cloud.wafflecommons.pixelbrainreader.data.system.AppClock
@@ -78,6 +88,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.IOException
+import java.nio.ByteBuffer
 import javax.inject.Inject
 
 /**
@@ -264,8 +276,12 @@ private fun ConflictFileCard(file: ConflictFile, choice: ConflictChoice?, onChoo
             file.path.substringBeforeLast('/', "").takeIf { it.isNotEmpty() }?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (file.isData) DataSummary(file) else ConflictDiff(theirs = file.theirs, mine = file.mine)
-            ConflictChoices(isData = file.isData, choice = choice, onChoose = onChoose, onEdit = onEdit)
+            when {
+                file.media != null -> MediaSides(file.media)
+                file.isData -> DataSummary(file)
+                else -> ConflictDiff(theirs = file.theirs, mine = file.mine)
+            }
+            ConflictChoices(file, choice = choice, onChoose = onChoose, onEdit = onEdit)
             if (choice == ConflictChoice.Both) {
                 Text(
                     "GitHub's version stays; yours is saved beside it as a copy.",
@@ -278,25 +294,23 @@ private fun ConflictFileCard(file: ConflictFile, choice: ConflictChoice?, onChoo
 }
 
 /**
- * A file's choice as a connected group (13.4, S-k): Keep mine / Keep GitHub's, then Edit… and Keep
- * both for a text file. Side by side from a medium window; on a phone's width the four make two
- * connected pairs, so no label is cut.
+ * A file's choice as a connected group (13.4, S-k): Keep mine / Keep GitHub's, then Keep both for all but a
+ * data file, and Edit… for a text file. Side by side from a medium window; on a phone's width the four make
+ * two connected pairs, so no label is cut.
  */
 @Composable
-private fun ConflictChoices(isData: Boolean, choice: ConflictChoice?, onChoose: (ConflictChoice) -> Unit, onEdit: () -> Unit) {
+private fun ConflictChoices(file: ConflictFile, choice: ConflictChoice?, onChoose: (ConflictChoice) -> Unit, onEdit: () -> Unit) {
     val keep = listOf(
         ChoiceButton("Keep mine", choice == ConflictChoice.Mine) { onChoose(ConflictChoice.Mine) },
         ChoiceButton("Keep GitHub's", choice == ConflictChoice.Theirs) { onChoose(ConflictChoice.Theirs) }
     )
-    val text = if (isData) {
-        emptyList<ChoiceButton>()
-    } else {
-        listOf(
-            ChoiceButton("Edit…", choice is ConflictChoice.Edited, onEdit),
-            ChoiceButton("Keep both", choice == ConflictChoice.Both) { onChoose(ConflictChoice.Both) }
-        )
+    val both = ChoiceButton("Keep both", choice == ConflictChoice.Both) { onChoose(ConflictChoice.Both) }
+    val more = when {
+        file.isData -> emptyList()
+        file.media != null -> listOf(both)
+        else -> listOf(ChoiceButton("Edit…", choice is ConflictChoice.Edited, onEdit), both)
     }
-    val rows = if (isMediumOrWider() || text.isEmpty()) listOf(keep + text) else listOf(keep, text)
+    val rows = if (isMediumOrWider() || more.isEmpty()) listOf(keep + more) else listOf(keep, more)
     // One choice across both rows: TalkBack reads the four buttons as one radio group.
     Column(modifier = Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         rows.forEach { buttons ->
@@ -324,6 +338,51 @@ private fun DataSummary(file: ConflictFile) {
         value = withContext(Dispatchers.Default) { JsonConflictSummary.of(file.mine, file.theirs) }
     }
     Text(summary ?: "Comparing…", style = MaterialTheme.typography.bodyMedium)
+}
+
+/** A file that isn't text (15.1), GitHub's side then this device's: the picture when it is one, and its size. */
+@Composable
+private fun MediaSides(media: ConflictMedia) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        MediaSideColumn("GitHub", media.theirs, Modifier.weight(1f))
+        MediaSideColumn(if (VaultWriteGate.secondDevice) "This device" else "This phone", media.mine, Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun MediaSideColumn(name: String, side: MediaSide?, modifier: Modifier) {
+    val picture by produceState<ImageBitmap?>(null, side) {
+        value = side?.picture?.let { withContext(Dispatchers.Default) { sidePicture(it) } }
+    }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        val size = side?.let { Formatter.formatShortFileSize(LocalContext.current, it.size) } ?: "deleted"
+        DiffLabel("$name · $size")
+        picture?.let {
+            Image(
+                bitmap = it,
+                contentDescription = "$name: the picture",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp).clip(MaterialTheme.shapes.medium)
+            )
+        }
+    }
+}
+
+private const val SIDE_PIXELS = 640
+
+/** [bytes] as a picture of at most [SIDE_PIXELS] on its longest side; null when the phone can't read it. Blocking. */
+private fun sidePicture(bytes: ByteArray): ImageBitmap? = try {
+    ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
+        val longest = maxOf(info.size.width, info.size.height)
+        if (longest > SIDE_PIXELS) {
+            decoder.setTargetSize(
+                (info.size.width * SIDE_PIXELS / longest).coerceAtLeast(1),
+                (info.size.height * SIDE_PIXELS / longest).coerceAtLeast(1)
+            )
+        }
+    }.asImageBitmap()
+} catch (e: IOException) {
+    null
 }
 
 private val AddedBackground = Color(0xFF1B5E20).copy(alpha = 0.2f)

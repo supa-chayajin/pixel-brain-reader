@@ -22,6 +22,9 @@ games.
 - **The confidentiality guard reads inside JSON files** (15.1's JN): a protected name, or a token, that
   starts a line of a check-in's note or of any other text kept in a data file was missed, since the file
   writes the line break as `\n` right before it. An accent written as an escape is read too.
+- **A picture in a sync conflict stays whole** (15.1's CP): a picture, a PDF or a note in an old encoding
+  that both sides had changed was written back broken, whichever side you kept. It is now put back byte for
+  byte, and the conflict screen shows both pictures side by side.
 - **A result is said wherever you are** (15.1's SR): Repair, a sync conflict, a hand-off that failed and
   *Move to private*, left before they ended, never said what came of them. A line longer than the two
   Android shows is said in several, never cut.
