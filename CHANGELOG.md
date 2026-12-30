@@ -9,9 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 The int8 encoder waits, without a date.
 
-For 15.1 (`documentation/plans/2026-12-28-15.1-fixes-steam-and-platforms.md`): what an outside review of
-15.0 found, the owner's answers to the four questions it left, Steam, and a games platform that leaves with
-its games.
+## [15.1.0] — 2026-12-30
+
+A week of use and an outside review of 15.0, from the owner's answers of 28 to 30 December
+(`documentation/plans/2026-12-28-15.1-fixes-steam-and-platforms.md`): Steam's library beside the consoles',
+and a platform that leaves with its games; five Quick Settings tiles for what is done every day; a mission
+log entry and a runbook that wait for you; Chat that keeps to the month you name; and the fixes, from the
+confidentiality guard to a picture in a sync conflict.
+
+Only the phone's app is to install: nothing changed in the watch app and its face since 15.0.0, which carry the
+new number in the code alone.
 
 ### Added
 

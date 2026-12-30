@@ -29,8 +29,8 @@ android {
         minSdk = 36
         targetSdk = 36
         // The phone's version, bumped with it.
-        versionCode = 150000
-        versionName = "15.0.0"
+        versionCode = 150100
+        versionName = "15.1.0"
     }
 
     // The phone's release signing, from local.properties (gitignored), as the watch app's (Q28):
