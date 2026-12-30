@@ -92,6 +92,9 @@ its games.
 - **PlayStation's code stays out of password managers** (15.1), as Steam's key does: its page says the code
   is never saved, and Android's own could have offered to.
 - **A game finished at 100 %** (15.1) says "all earned" on its page, instead of offering to reveal the others.
+- **A date from another year says its year** (15.1): a trophy, an achievement, a session or a last play of
+  2022 read "25 Feb", as if it were this year's. The games' pages, their covers and the widget say
+  "25 Feb 2022".
 
 ## [15.0.0] — 2026-12-26
 

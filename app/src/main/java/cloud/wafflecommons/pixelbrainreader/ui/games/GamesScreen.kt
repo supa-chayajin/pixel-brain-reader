@@ -890,10 +890,11 @@ private fun GamesCarousel(
                             overflow = TextOverflow.Ellipsis
                         )
                         if (facts.isNotEmpty()) {
+                            // Two lines at most, each fact in one piece: "played 11 Jun 2025" goes down whole.
                             Text(
-                                facts.joinToString(" · "),
+                                facts.joinToString(" · ") { it.replace(' ', '\u00A0') },
                                 style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }

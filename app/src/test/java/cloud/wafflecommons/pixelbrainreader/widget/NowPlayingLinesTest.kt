@@ -79,6 +79,9 @@ class NowPlayingLinesTest {
         assertEquals("yesterday", NowPlayingLines.dayWords(today.minusDays(1), today))
         assertEquals("Sunday", NowPlayingLines.dayWords(today.minusDays(6), today))
         assertEquals("5 Dec", NowPlayingLines.dayWords(today.minusDays(7), today))
+        assertEquals("12 Dec 2025", NowPlayingLines.dayWords(LocalDate.of(2025, 12, 12), today))
+        // The week before the new year still reads by its weekdays.
+        assertEquals("Tuesday", NowPlayingLines.dayWords(LocalDate.of(2026, 12, 29), LocalDate.of(2027, 1, 2)))
         assertEquals("Last played", NowPlayingLines.lastPlayed(null, 0, today))
         assertEquals("Last played today", NowPlayingLines.lastPlayed(today, 0, today))
         assertEquals("Last played yesterday · 45 min", NowPlayingLines.lastPlayed(today.minusDays(1), 45, today))

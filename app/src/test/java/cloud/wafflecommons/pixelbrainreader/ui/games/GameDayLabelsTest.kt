@@ -20,6 +20,17 @@ class GameDayLabelsTest {
     }
 
     @Test
+    fun `a day of another year says which one`() {
+        assertEquals("25 Feb 2022", dayLabel(LocalDate.of(2022, 2, 25), today))
+        assertEquals("28 Nov 2025", dayLabel(today.minusYears(1), today))
+        // Over the new year: yesterday stays yesterday, the day before says its year.
+        val newYear = LocalDate.of(2027, 1, 1)
+        assertEquals("yesterday", dayLabel(LocalDate.of(2026, 12, 31), newYear))
+        assertEquals("30 Dec 2026", dayLabel(LocalDate.of(2026, 12, 30), newYear))
+        assertEquals("1 Jan 2027", dayLabel(newYear, LocalDate.of(2026, 12, 30)))
+    }
+
+    @Test
     fun `the label follows the day it is given, not the one it was drawn on`() {
         val stopped = LocalDate.of(2026, 11, 27)
         // The evening the session was stopped, then the next morning with the page left open.

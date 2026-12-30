@@ -4,6 +4,7 @@ import cloud.wafflecommons.pixelbrainreader.data.games.AwardProgress
 import cloud.wafflecommons.pixelbrainreader.data.games.GameFigures
 import cloud.wafflecommons.pixelbrainreader.data.games.GameTimeline
 import cloud.wafflecommons.pixelbrainreader.data.games.NowPlaying
+import cloud.wafflecommons.pixelbrainreader.ui.games.dateLabel
 import cloud.wafflecommons.pixelbrainreader.ui.games.hours
 import java.time.Instant
 import java.time.LocalDate
@@ -80,12 +81,12 @@ internal object NowPlayingLines {
         return if (minutes > 0) "$words · ${GameTimeline.duration(minutes)}" else words
     }
 
-    /** today, yesterday, a weekday within the past week, else "25 Nov". */
+    /** today, yesterday, a weekday within the past week, else its date as the Games pages say it ([dateLabel]). */
     fun dayWords(day: LocalDate, today: LocalDate): String = when {
         day == today -> "today"
         day == today.minusDays(1) -> "yesterday"
         day.isBefore(today) && day.isAfter(today.minusDays(7)) -> day.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
-        else -> day.format(DAY_MONTH)
+        else -> dateLabel(day, today)
     }
 
     /**
@@ -124,5 +125,4 @@ internal object NowPlayingLines {
 
     private const val ASKING = "Still playing?"
     private val HH_MM: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
-    private val DAY_MONTH: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
 }
