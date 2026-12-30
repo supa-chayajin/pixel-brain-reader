@@ -64,18 +64,22 @@ class MeetingPrepRepository @Inject constructor(
     private val appClock: AppClock
 ) {
 
-    /** Null when the entry is gone (a sync replaced today's calendar rows). */
-    suspend fun prep(entryId: String): MeetingPrepResult? = withContext(Dispatchers.IO) {
+    /**
+     * Null when the entry is gone (a sync replaced today's calendar rows). [forNote]: what the meeting's note
+     * gets, which a shared screen doesn't shorten; the mode's rule applies to both.
+     */
+    suspend fun prep(entryId: String, forNote: Boolean = false): MeetingPrepResult? = withContext(Dispatchers.IO) {
         val entry = dashboardDao.getTimelineEntry(entryId) ?: return@withContext null
         val topic = MeetingPrep.topic(entry.content)
-        val visibility = modesRepository.currentVisibility()
+        val visibility = modesRepository.currentVisibility().let { if (forNote) it.copy(screenShareSafe = false) else it }
         val words = MeetingPrep.searchWords(topic)
         val notes = if (words.isEmpty()) emptyList() else {
             val text = vaultDiscoveryRepository.fullTextHits(words.joinToString(" "), limit = TEXT_LIMIT, anyTerm = true)
                 .filter { visibility.isVisible(it.path) }
                 .map { ErrorLookup.Hit(it.path, it.excerpt) }
             val vectors = try {
-                vectorSearchEngine.search(topic, limit = VECTOR_LIMIT)
+                // The search hides on its own what a shared screen may not show: for the note, the filter below decides.
+                vectorSearchEngine.search(topic, limit = VECTOR_LIMIT, ignoreVisibility = forNote)
                     .filter { visibility.isVisible(it.fileId) }
                     .map { ErrorLookup.Hit(it.fileId, it.content.take(EXCERPT_CHARS)) }
             } catch (e: CancellationException) {
@@ -121,8 +125,10 @@ class MeetingPrepRepository @Inject constructor(
      */
     suspend fun writeMinutes(prep: MeetingPrepResult): String = SecondDeviceWrites.permitted { writeMinutesNow(prep) }
 
-    private suspend fun writeMinutesNow(prep: MeetingPrepResult): String = withContext(Dispatchers.IO) {
+    private suspend fun writeMinutesNow(shown: MeetingPrepResult): String = withContext(Dispatchers.IO) {
         if (VaultWriteGate.refusesNote(null)) throw ReadOnlyDeviceException()
+        // Read again: on a shared screen the page holds less than what the note is for (15.1's MT).
+        val prep = prep(shown.entry.id, forNote = true) ?: shown
         val date = prep.entry.date
         val path = meetingRepository.create(prep.topic, date, prep.entry.time, durationMinutes = null, participants = null)
         val note = fileRepository.readFile(path)

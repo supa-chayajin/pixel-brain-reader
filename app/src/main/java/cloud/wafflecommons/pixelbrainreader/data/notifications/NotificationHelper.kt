@@ -1,6 +1,7 @@
 package cloud.wafflecommons.pixelbrainreader.data.notifications
 
 import android.Manifest
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationChannelGroup
 import android.app.NotificationManager
@@ -17,6 +18,7 @@ import cloud.wafflecommons.pixelbrainreader.R
 import cloud.wafflecommons.pixelbrainreader.bridge.WatchPromptKinds
 import cloud.wafflecommons.pixelbrainreader.data.capture.CheckInRouting
 import cloud.wafflecommons.pixelbrainreader.data.guard.SecondDeviceHold
+import cloud.wafflecommons.pixelbrainreader.data.meetings.MeetingTitles
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEmojiSet
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodEnergy
 import cloud.wafflecommons.pixelbrainreader.data.mood.MoodFeelings
@@ -61,6 +63,9 @@ object NotificationHelper {
     /** One per meeting: this base plus a hash of the entry, so two meetings never replace each other. */
     private const val NOTIF_MEETING_BASE = 2100
     private const val NOTIF_ONE_ON_ONE_BASE = 4200
+
+    /** A meeting's reminder takes one of the ids from its base to this many after it. */
+    private const val SLOTS = 0x7FF
 
     fun ensureChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
@@ -311,11 +316,28 @@ object NotificationHelper {
         notify(context, NOTIF_OBJECTIVES, builder)
     }
 
+    /**
+     * The screen starts being shared (15.1's MT): a meeting's reminder already in the shade loses its title too,
+     * silently, the rest of it as it was.
+     */
+    fun hideMeetingTitles(context: Context) {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        manager.activeNotifications.forEach { shown ->
+            val title = when (shown.id) {
+                in NOTIF_MEETING_BASE..NOTIF_MEETING_BASE + SLOTS -> ReminderPrompts.meetingTitle(MeetingTitles.HIDDEN)
+                in NOTIF_ONE_ON_ONE_BASE..NOTIF_ONE_ON_ONE_BASE + SLOTS -> ReminderPrompts.oneOnOneTitle(MeetingTitles.HIDDEN)
+                else -> return@forEach
+            }
+            val hidden = Notification.Builder.recoverBuilder(context, shown.notification).setContentTitle(title).setOnlyAlertOnce(true)
+            manager.notify(shown.tag, shown.id, hidden.build())
+        }
+    }
+
     /** A meeting starts in 10 minutes (D4): what the vault holds about it, counts only; opens the prep. */
     fun postMeetingPrep(context: Context, entryId: String, topic: String, notes: Int, decisions: Int, copy: PhoneCopy? = null) {
         ensureChannels(context)
         val intent = WidgetNav.openIntent(context, WidgetNav.SCREEN_MEETING_PREP, entry = entryId)
-        val slot = entryId.hashCode() and 0x7FF
+        val slot = entryId.hashCode() and SLOTS
         val builder = baseBuilder(context, CHANNEL_WORK, title = ReminderPrompts.meetingTitle(topic), text = ReminderPrompts.meetingText(notes, decisions))
             .setContentIntent(activityPending(context, 100 + slot, marked(intent, copy)))
         notify(context, NOTIF_MEETING_BASE + slot, builder.withCopy(context, copy))
@@ -328,7 +350,7 @@ object NotificationHelper {
     fun postOneOnOne(context: Context, entryId: String, topic: String, linked: Boolean, copy: PhoneCopy? = null) {
         ensureChannels(context)
         val intent = WidgetNav.openIntent(context, WidgetNav.SCREEN_MEETING_PREP, entry = entryId)
-        val slot = entryId.hashCode() and 0x7FF
+        val slot = entryId.hashCode() and SLOTS
         val builder = baseBuilder(context, CHANNEL_ONE_ON_ONE, title = ReminderPrompts.oneOnOneTitle(topic), text = ReminderPrompts.oneOnOneText(linked))
             .setContentIntent(activityPending(context, 3000 + slot, marked(intent, copy)))
         notify(context, NOTIF_ONE_ON_ONE_BASE + slot, builder.withCopy(context, copy))
@@ -441,8 +463,8 @@ object NotificationHelper {
             WatchPromptKinds.VAULT -> manager.cancel(NOTIF_VAULT)
             WatchPromptKinds.CHORES -> manager.cancel(NOTIF_CHORES)
             WatchPromptKinds.REVIEWS -> manager.cancel(NOTIF_MONTHLY_REPORTS)
-            WatchPromptKinds.MEETING_PREP -> manager.cancel(NOTIF_MEETING_BASE + (occurrence.hashCode() and 0x7FF))
-            WatchPromptKinds.ONE_ON_ONE -> manager.cancel(NOTIF_ONE_ON_ONE_BASE + (occurrence.hashCode() and 0x7FF))
+            WatchPromptKinds.MEETING_PREP -> manager.cancel(NOTIF_MEETING_BASE + (occurrence.hashCode() and SLOTS))
+            WatchPromptKinds.ONE_ON_ONE -> manager.cancel(NOTIF_ONE_ON_ONE_BASE + (occurrence.hashCode() and SLOTS))
             WatchPromptKinds.CHECK_IN -> manager.cancel(NOTIF_CHECKIN)
         }
     }

@@ -60,7 +60,8 @@ its games.
   too. It only added until now. The device's own names stay, those a 15.0 read brought included.
 - **Meetings on a shared screen** (15.1's MT): while screen-share safe is on, Daily and the watch's day say
   "Meeting" at its time instead of its title; so do the page it opens, which hides the notes about it too
-  (they quote the title), and the reminder before it. Nothing changes in the note, nor in Personal and Off.
+  (they quote the title), and the reminder before it, even one already in the shade when you turn it on. *Write
+  the meeting note* still writes everything, and waits to open it. Nothing changes in Personal and Off.
 - **A new phone starts clean** (15.1's NP): Android's copy from one phone to another no longer takes the
   app's files. It would have brought the settings and the vault without the protected names, and unsaid.
 - **Chat keeps to the month you name** (15.1's CM): "What did I do in Lyon in March?" reads March's days

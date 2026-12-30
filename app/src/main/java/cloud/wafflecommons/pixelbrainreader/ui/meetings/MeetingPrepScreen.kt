@@ -92,7 +92,7 @@ class MeetingPrepViewModel @Inject constructor(
     private val binding: VaultPasswordBinding,
     private val preferences: UserPreferencesRepository,
     private val reminders: cloud.wafflecommons.pixelbrainreader.data.meetings.MeetingReminderScheduler,
-    modesRepository: ModesRepository
+    private val modesRepository: ModesRepository
 ) : ViewModel() {
 
     sealed interface PrepState {
@@ -237,13 +237,19 @@ class MeetingPrepViewModel @Inject constructor(
         }
     }
 
-    /** Writes the meeting's note with the prep in it, then [open]s it. */
+    private val _written = MutableStateFlow<String?>(null)
+
+    /** The note written while the screen was shared: its name is the meeting's, so it waits to be opened. */
+    val written: StateFlow<String?> = _written.asStateFlow()
+
+    /** Writes the meeting's note with the prep in it, then [open]s it, unless the screen is shared ([written]). */
     fun writeMinutes(open: (String) -> Unit) {
         val prep = (_state.value as? PrepState.Ready)?.prep ?: return
         _problem.value = null
         viewModelScope.launch {
             try {
-                open(repository.writeMinutes(prep))
+                val note = repository.writeMinutes(prep)
+                if (modesRepository.currentVisibility().screenShareSafe) _written.value = note else open(note)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -261,6 +267,7 @@ fun MeetingPrepScreen(onBack: () -> Unit, onOpenNote: (String) -> Unit, viewMode
     val problem by viewModel.problem.collectAsStateWithLifecycle()
     val person by viewModel.person.collectAsStateWithLifecycle()
     val shared by viewModel.shared.collectAsStateWithLifecycle()
+    val written by viewModel.written.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val activity = context as? FragmentActivity
     val scope = rememberCoroutineScope()
@@ -402,7 +409,12 @@ fun MeetingPrepScreen(onBack: () -> Unit, onOpenNote: (String) -> Unit, viewMode
                 // A meeting with a linked person writes its 1:1 note in their encrypted note (D7).
                 // A second device writes the meeting's note too (15.0's SD6).
                 if (!VaultWriteGate.readOnlyDevice && person !is MeetingPrepViewModel.PersonState.Linked) {
-                    Button(onClick = { viewModel.writeMinutes(onOpenNote) }, shapes = ButtonDefaults.shapes()) { Text("Write the meeting note") }
+                    val note = written
+                    when {
+                        note == null -> Button(onClick = { viewModel.writeMinutes(onOpenNote) }, shapes = ButtonDefaults.shapes()) { Text("Write the meeting note") }
+                        shared -> Text("The meeting note is written. It opens from here once your screen is no longer shared.", style = MaterialTheme.typography.bodyMedium)
+                        else -> Button(onClick = { onOpenNote(note) }, shapes = ButtonDefaults.shapes()) { Text("Open the meeting note") }
+                    }
                 }
             }
         }

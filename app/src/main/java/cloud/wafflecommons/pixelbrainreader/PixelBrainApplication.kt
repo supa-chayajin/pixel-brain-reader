@@ -59,6 +59,7 @@ class PixelBrainApplication : Application(), Configuration.Provider {
     @Inject lateinit var secondDevicePolicy: dagger.Lazy<cloud.wafflecommons.pixelbrainreader.data.device.SecondDevicePolicy>
     @Inject lateinit var pulledMoveFollower: dagger.Lazy<cloud.wafflecommons.pixelbrainreader.data.repository.PulledMoveFollower>
     @Inject lateinit var activeTiles: dagger.Lazy<cloud.wafflecommons.pixelbrainreader.ui.tiles.ActiveTiles>
+    @Inject lateinit var sharedScreenReminders: dagger.Lazy<cloud.wafflecommons.pixelbrainreader.data.meetings.SharedScreenReminders>
 
     /** Application-scoped coroutine scope — survives Activity recreation. */
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + cloud.wafflecommons.pixelbrainreader.di.AppScopeErrors.handler)
@@ -129,6 +130,8 @@ class PixelBrainApplication : Application(), Configuration.Provider {
         appScope.launch { safely("Watch state") { watchStatePublisher.get().start(appScope) } }
         // 15.1 (QT): the tiles whose last words the shade keeps, told when they change.
         appScope.launch { safely("Quick Settings tiles") { activeTiles.get().start() } }
+        // 15.1 (MT): a meeting's reminder in the shade loses its title as the screen starts being shared.
+        appScope.launch { safely("Shared screen's reminders") { sharedScreenReminders.get().follow() } }
     }
 
     /**

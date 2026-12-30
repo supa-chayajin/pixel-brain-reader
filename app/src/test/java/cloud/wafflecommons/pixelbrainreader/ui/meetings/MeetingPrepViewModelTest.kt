@@ -27,6 +27,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -58,6 +59,7 @@ class MeetingPrepViewModelTest {
         every { preferences.personLinks } returns flowOf(null)
         val modes = mockk<ModesRepository>()
         every { modes.visibility } returns visible
+        coEvery { modes.currentVisibility() } answers { visible.value }
         return MeetingPrepViewModel(
             SavedStateHandle(mapOf("entry" to "e")), repository, people, session, mockk(), mockk(), preferences, mockk(), modes
         )
@@ -109,5 +111,21 @@ class MeetingPrepViewModelTest {
         coEvery { repository.prep("e") } returns null
         viewModel = open()
         assertEquals(MeetingPrepViewModel.PrepState.Gone, viewModel.state.value)
+    }
+
+    @Test
+    fun `the note written while the screen is shared waits to be opened`() = runTest(dispatcher) {
+        coEvery { repository.prep("e") } returns prep(false)
+        coEvery { repository.writeMinutes(any()) } returns "10_Journal/Planning.md"
+        val opened = mutableListOf<String>()
+        viewModel = open()
+        viewModel.writeMinutes(opened::add)
+        assertEquals(listOf("10_Journal/Planning.md"), opened)
+        assertNull(viewModel.written.value)
+
+        visible.value = Visibility(screenShareSafe = true)
+        viewModel.writeMinutes(opened::add)
+        assertEquals("its name is the meeting's", 1, opened.size)
+        assertEquals("10_Journal/Planning.md", viewModel.written.value)
     }
 }

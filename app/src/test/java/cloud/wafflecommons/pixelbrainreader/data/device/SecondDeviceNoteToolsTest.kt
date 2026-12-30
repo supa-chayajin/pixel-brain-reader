@@ -130,7 +130,7 @@ class SecondDeviceNoteToolsTest {
         val dashboard = mockk<DailyDashboardRepository>(relaxed = true)
         val meetings = MeetingRepository(mockk(relaxed = true), mockk(relaxed = true), modes, fileRepository, mockk(relaxed = true))
         val prep = MeetingPrepRepository(
-            mockk(relaxed = true), dashboard, mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true),
+            mockk { coEvery { getTimelineEntry(any()) } returns null }, dashboard, mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true),
             mockk(relaxed = true), modes, fileRepository, meetings, mockk(relaxed = true)
         )
         val result = MeetingPrepResult(
