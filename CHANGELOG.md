@@ -21,6 +21,11 @@ games.
   the screen is shared. A runbook left half-way opens again on its step ("Resumed at step 2 of 11"), with *Start
   over*. Kept in memory only, never on the disk: the log can be encrypted.
 
+### Changed
+
+- **The README** (15.1's RM) describes the app as it is, on the device alone and synced by hand, where it
+  still told of a cloud AI and an automatic sync.
+
 ### Fixed
 
 - **Resume syncing is checked too** (15.1's GR): after a conflict that had cleared by itself, everything
