@@ -119,7 +119,8 @@ fun HabitDashboardScreen(
                     columns = if (isMediumOrWider()) androidx.compose.foundation.lazy.grid.GridCells.Fixed(2)
                         else androidx.compose.foundation.lazy.grid.GridCells.Adaptive(minSize = 155.dp),
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = NavBarClearance),
+                    // The page's margins, for the cards too (15.1): no item adds its own.
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = NavBarClearance),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -128,7 +129,7 @@ fun HabitDashboardScreen(
                      cloud.wafflecommons.pixelbrainreader.ui.utils.StaggeredEntry(index = 0) {
                          cloud.wafflecommons.pixelbrainreader.ui.gamification.HeroCard(
                              state = state.gamificationState,
-                             modifier = Modifier.padding(16.dp)
+                             modifier = Modifier.padding(vertical = 16.dp)
                          )
                      }
                 }
@@ -136,7 +137,7 @@ fun HabitDashboardScreen(
                 // A read-only device shows the habits and ticks none (12.15, S2); a second device ticks (15.0's SD5).
                 if (VaultWriteGate.readOnlyDevice) {
                     item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
-                        ReadOnlyNotice(Modifier.padding(horizontal = 16.dp))
+                        ReadOnlyNotice()
                     }
                 }
 
@@ -145,8 +146,8 @@ fun HabitDashboardScreen(
                     ConnectedButtonRow(
                         modifier = Modifier
                             // Two segments read as one control up to this width, centred beyond it.
-                            .centeredMaxWidth(480.dp)
-                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                            .centeredMaxWidth(448.dp)
+                            .padding(vertical = 4.dp)
                             .selectableGroup()
                     ) {
                         ToggleButton(
@@ -172,7 +173,7 @@ fun HabitDashboardScreen(
 
                 if (habitsToShow.isEmpty()) {
                     item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
-                        Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 32.dp), contentAlignment = Alignment.Center) {
                             Text(
                                 if (showAll) "No habits configured."
                                 else "No habits scheduled for today. Enjoy your rest!",
@@ -190,9 +191,7 @@ fun HabitDashboardScreen(
                                     text = category,
                                     style = MaterialTheme.typography.titleLarge,
                                     color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier
-                                        .padding(horizontal = 16.dp)
-                                        .padding(top = 16.dp, bottom = 8.dp)
+                                    modifier = Modifier.padding(top = 16.dp, bottom = 8.dp)
                                 )
                             }
                         }

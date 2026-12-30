@@ -31,6 +31,7 @@ games.
   there are more.
 - **The bottom bar comes back** (15.1's BB) when a scrolled note, a project's page or the brain map
   closes.
+- **Habits' cards keep the page's margins** (15.1's HM) on a narrow window as on a wide one.
 - **A pulled move is tried again** (15.1's PM): after a passing error, the links to a note another device
   moved are updated at the next pull or the next start, three tries in all; they never were.
 - **A result is said wherever you are** (15.1's SR): Repair, a sync conflict, a hand-off that failed and
