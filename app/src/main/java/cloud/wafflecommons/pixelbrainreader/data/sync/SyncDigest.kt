@@ -142,11 +142,13 @@ class SyncDigestRepository @Inject constructor(
     /**
      * Records what a pull changed between [beforeHead] and the HEAD after it. Never fails a sync:
      * a digest is a convenience. An empty pull keeps the previous digest. A pull that moved files has
-     * the moves followed (15.0's SD7). Then the vault pings (15.0's VP) look at what still waits: what
-     * they announced is here now, and their notice goes.
+     * the moves followed (15.0's SD7); any other gives the moves an error left behind another try
+     * (15.1). Then the vault pings (15.0's VP) look at what still waits: what they announced is here
+     * now, and their notice goes.
      */
     suspend fun recordPull(beforeHead: String?) {
-        recordDigest(beforeHead)
+        val moves = recordDigest(beforeHead)
+        if (!moves) pulledMoves.get().resume()
         pingsAfterPull()
     }
 
@@ -163,22 +165,26 @@ class SyncDigestRepository @Inject constructor(
         }
     }
 
-    private suspend fun recordDigest(beforeHead: String?) {
-        if (beforeHead == null) return
+    /** True when the pull moved files, handed to [PulledMoveFollower]. */
+    private suspend fun recordDigest(beforeHead: String?): Boolean {
+        if (beforeHead == null) return false
+        var moves = false
         try {
-            val after = jGitProvider.headId() ?: return
-            if (after == beforeHead) return
+            val after = jGitProvider.headId() ?: return false
+            if (after == beforeHead) return false
             val changes = jGitProvider.changesBetween(beforeHead, after)
             // Any file's move, attachments included: the phone follows them after the lock (15.0's SD7).
-            if (PulledMoves.files(changes).isNotEmpty()) pulledMoves.get().pulled(beforeHead, after)
+            moves = PulledMoves.files(changes).isNotEmpty()
+            if (moves) pulledMoves.get().pulled(beforeHead, after)
             val digest = SyncDigest.of(changes, System.currentTimeMillis())
-            if (digest.total == 0) return
+            if (digest.total == 0) return moves
             save(digest.copy(forYou = forYou(changes, beforeHead, after), beforeHead = beforeHead, afterHead = after))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "Sync digest skipped: ${e.message}")
         }
+        return moves
     }
 
     /** Reads the projects' TODO and hand-off files at both ends of the pull; a failure only loses the "for you" part. */

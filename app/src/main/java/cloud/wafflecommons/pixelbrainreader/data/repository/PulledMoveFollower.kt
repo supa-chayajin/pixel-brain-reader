@@ -29,6 +29,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import org.eclipse.jgit.errors.IncorrectObjectTypeException
+import org.eclipse.jgit.errors.InvalidObjectIdException
+import org.eclipse.jgit.errors.MissingObjectException
 import java.io.File
 import java.time.LocalDate
 import javax.inject.Inject
@@ -41,8 +44,9 @@ import javax.inject.Singleton
  * name ([MoveFollowers], the folders moved whole first). A second device follows only what it keeps;
  * the read-only device nothing.
  *
- * The pull is kept in the app's files until it is followed, so a stop mid-way follows it at the next
- * start ([resume]); following a move twice changes nothing.
+ * The pull is kept in the app's files until it is followed, so a stop or a passing error (a busy
+ * database) follows it at the next pull or the next start ([resume]), [MAX_TRIES] times in all (15.1);
+ * following a move twice changes nothing.
  */
 @Singleton
 class PulledMoveFollower @Inject constructor(
@@ -67,9 +71,9 @@ class PulledMoveFollower @Inject constructor(
     private val markerLock = Any()
     private val marker: File get() = File(context.filesDir, MARKER)
 
-    /** The commits a pull went from and to, kept until its moves are followed. */
+    /** The commits a pull went from and to, kept until its moves are followed, and how many times that failed. */
     @Serializable
-    internal data class Pull(val before: String, val after: String)
+    internal data class Pull(val before: String, val after: String, val tries: Int = 0)
 
     /**
      * A pull from [beforeHead] to [afterHead] that moved files: kept, then followed in the app's scope
@@ -87,7 +91,7 @@ class PulledMoveFollower @Inject constructor(
         scope.launch { followKept() }
     }
 
-    /** At the start: a pull a stop left before its moves were followed. */
+    /** At the start and at each pull that moved nothing: a pull a stop or an error left before its moves were followed. */
     fun resume() {
         if (VaultWriteGate.readOnlyDevice || !marker.exists()) return
         scope.launch { followKept() }
@@ -102,8 +106,9 @@ class PulledMoveFollower @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                // Its commits are gone (a new copy of the vault) or unreadable: nothing left to follow.
                 Log.w(TAG, "Pulled moves not followed: ${e.javaClass.simpleName}")
+                // Its commits gone (a new copy of the vault), nothing is left to follow; anything else may pass.
+                if (!commitsGone(e) && withContext(Dispatchers.IO) { keepForLater() }) return@withLock
             }
             if (withContext(Dispatchers.IO) { forgetIf(pull) }) return@withLock
         }
@@ -175,10 +180,23 @@ class PulledMoveFollower @Inject constructor(
         }
     }
 
-    /** Keeps [before] → [after]; a pull still waiting keeps its own start, so one range holds both. */
+    /** Keeps [before] → [after]; a pull still waiting keeps its own start and its tries, so one range holds both. */
     private fun keep(before: String, after: String) = synchronized(markerLock) {
         val kept = read()
-        write(Pull(kept?.before ?: before, after))
+        write(Pull(kept?.before ?: before, after, kept?.tries ?: 0))
+    }
+
+    /** Whether the pull's commits aren't in the clone any more, or never were commits. */
+    private fun commitsGone(e: Throwable): Boolean = generateSequence(e) { it.cause }.take(MAX_CAUSES).any {
+        it is MissingObjectException || it is InvalidObjectIdException || it is IncorrectObjectTypeException
+    }
+
+    /** Counts a follow that failed and keeps the pull for the next one; false once it has had its [MAX_TRIES]. */
+    private fun keepForLater(): Boolean = synchronized(markerLock) {
+        val now = read() ?: return true
+        if (now.tries + 1 >= MAX_TRIES) return false
+        write(now.copy(tries = now.tries + 1))
+        true
     }
 
     /** Forgets [pull] unless a later pull widened it meanwhile; true when nothing is left to follow. */
@@ -201,5 +219,9 @@ class PulledMoveFollower @Inject constructor(
     internal companion object {
         const val TAG = "PulledMoves"
         const val MARKER = "pulled_moves.json"
+
+        /** How many times a pull's moves are followed before it is given up: its links still open ([GoneLinks]). */
+        const val MAX_TRIES = 3
+        private const val MAX_CAUSES = 16
     }
 }

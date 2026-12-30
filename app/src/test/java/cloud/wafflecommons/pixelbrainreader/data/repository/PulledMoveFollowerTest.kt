@@ -21,6 +21,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.runTest
+import org.eclipse.jgit.errors.MissingObjectException
+import org.eclipse.jgit.lib.ObjectId
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -139,7 +141,7 @@ class PulledMoveFollowerTest {
 
     @Test
     fun `a pull whose commits are gone is dropped, not retried`() = runTest {
-        coEvery { jGit.changesBetween(any(), any(), any()) } throws IllegalStateException("missing")
+        coEvery { jGit.changesBetween(any(), any(), any()) } throws MissingObjectException(ObjectId.zeroId(), "commit")
         follower.pulled("before", "after")
 
         follower.followKept()
@@ -147,4 +149,51 @@ class PulledMoveFollowerTest {
         assertFalse(marker.exists())
         coVerify(exactly = 0) { followers.follow(any(), any(), any()) }
     }
+
+    @Test
+    fun `a passing error keeps the pull, and the next start follows it (15_1's PM)`() = runTest {
+        coEvery { fileDao.getFilePaths() } throws busy andThen listOf("30_Areas/Old.md", yesterdayNote)
+        follower.pulled("before", "after")
+
+        follower.followKept()
+        assertTrue("kept", marker.exists())
+        assertTrue(written.isEmpty())
+        coVerify(exactly = 0) { followers.follow(any(), any(), any()) }
+
+        follower.followKept()
+        assertEquals("- 09:00 Voir [[New]]", written[yesterdayNote])
+        coVerify { followers.follow("30_Areas/Old.md", "30_Areas/New.md", today) }
+        assertFalse(marker.exists())
+    }
+
+    @Test
+    fun `a pull is tried three times, then given up`() = runTest {
+        coEvery { fileDao.getFilePaths() } throws busy
+        follower.pulled("before", "after")
+
+        repeat(2) {
+            follower.followKept()
+            assertTrue("kept after try ${it + 1}", marker.exists())
+        }
+        follower.followKept()
+
+        assertFalse(marker.exists())
+        coVerify(exactly = 3) { jGit.changesBetween("before", "after", true) }
+    }
+
+    @Test
+    fun `a later pull is followed with the one that failed, its tries kept`() = runTest {
+        coEvery { fileDao.getFilePaths() } throws busy
+        follower.pulled("a", "b")
+        repeat(2) { follower.followKept() }
+
+        follower.pulled("b", "c")
+        follower.followKept()
+
+        coVerify(exactly = 1) { jGit.changesBetween("a", "c", true) }
+        assertFalse("given up with it, not tried for ever", marker.exists())
+    }
+
+    /** What a database held by another writer throws. */
+    private val busy = IllegalStateException("database is locked")
 }
