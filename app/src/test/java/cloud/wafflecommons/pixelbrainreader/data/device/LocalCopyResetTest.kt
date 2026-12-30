@@ -11,6 +11,12 @@ import cloud.wafflecommons.pixelbrainreader.data.sync.GitSyncCoordinator
 import cloud.wafflecommons.pixelbrainreader.data.sync.SyncDigest
 import cloud.wafflecommons.pixelbrainreader.data.sync.SyncDigestRepository
 import cloud.wafflecommons.pixelbrainreader.data.sync.VaultPingCheck
+import cloud.wafflecommons.pixelbrainreader.data.work.HandoffDrafts
+import cloud.wafflecommons.pixelbrainreader.data.work.LogDraft
+import cloud.wafflecommons.pixelbrainreader.data.work.LogDraftPlace
+import cloud.wafflecommons.pixelbrainreader.data.work.LogDrafts
+import cloud.wafflecommons.pixelbrainreader.data.work.RunbookRuns
+import cloud.wafflecommons.pixelbrainreader.data.work.Unsaved
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.coVerifyOrder
@@ -30,6 +36,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.io.IOException
+import java.time.LocalDateTime
 
 /**
  * A login that changes the role or the repository starts from a fresh clone (12.6.0). It runs in the
@@ -49,10 +56,11 @@ class LocalCopyResetTest {
     private val digest = SyncDigestRepository(context, jGit, { mockk<VaultPingCheck>() }, { mockk<PulledMoveFollower>() })
     private val pings = mockk<VaultPingCheck>(relaxed = true)
     private val guard = mockk<ConfidentialityGuard>(relaxed = true)
+    private val entries = LogDrafts()
 
     private val reset = LocalCopyReset(
         context, jGit, database, mockk(relaxed = true), mockk(relaxed = true), GitSyncCoordinator(),
-        { fileAges }, { digest }, { pings }, { guard }
+        { fileAges }, { digest }, { pings }, { guard }, Unsaved(HandoffDrafts(), entries, RunbookRuns())
     )
 
     private fun cache(name: String, text: String = "{}") = File(folder.root, name).apply { writeText(text) }
@@ -80,6 +88,16 @@ class LocalCopyResetTest {
             guard.afterCopyReset() // first: a reset cut short must not leave the old phone's list in force
             jGit.deleteLocalClone()
         }
+    }
+
+    @Test
+    fun `what was typed for the old vault and never saved goes too (15_1's KT)`() = runBlocking {
+        val here = LogDraftPlace(workHidden = false, screenShared = false)
+        entries.keep(null, LogDraft(LocalDateTime.of(2026, 12, 29, 10, 0), text = "Typed for the old vault"), here)
+
+        reset.reset()
+
+        assertNull(entries.of(here))
     }
 
     @Test

@@ -13,6 +13,14 @@ For 15.1 (`documentation/plans/2026-12-28-15.1-fixes-steam-and-platforms.md`): w
 15.0 found, the owner's answers to the four questions it left, and a games platform that leaves with its
 games.
 
+### Added
+
+- **What you type waits for you** (15.1's KT): a mission log entry not saved yet comes back with its type
+  and the time it was started, after another tab, a change of theme or a swipe on its sheet; Cancel
+  forgets it. It comes back only where work shows as when you typed it, and a sheet left open hides it while
+  the screen is shared. A runbook left half-way opens again on its step ("Resumed at step 2 of 11"), with *Start
+  over*. Kept in memory only, never on the disk: the log can be encrypted.
+
 ### Fixed
 
 - **Resume syncing is checked too** (15.1's GR): after a conflict that had cleared by itself, everything

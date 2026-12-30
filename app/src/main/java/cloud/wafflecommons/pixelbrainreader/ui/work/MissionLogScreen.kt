@@ -82,6 +82,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cloud.wafflecommons.pixelbrainreader.data.work.LogDraft
 import cloud.wafflecommons.pixelbrainreader.data.work.LogEntry
 import cloud.wafflecommons.pixelbrainreader.data.work.LogKind
 import cloud.wafflecommons.pixelbrainreader.data.work.MissionLogSettings
@@ -97,6 +98,8 @@ import cloud.wafflecommons.pixelbrainreader.ui.components.TextPromptDialog
 import cloud.wafflecommons.pixelbrainreader.ui.theme.NavBarClearance
 import cloud.wafflecommons.pixelbrainreader.ui.utils.DictationListeningDialog
 import cloud.wafflecommons.pixelbrainreader.ui.utils.rememberOnDeviceDictation
+import cloud.wafflecommons.pixelbrainreader.ui.utils.rememberSay
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -114,6 +117,13 @@ internal fun LogKind.icon(): ImageVector = when (this) {
 
 internal fun durationLabel(minutes: Int): String = if (minutes >= 60) "${minutes / 60}h%02d".format(minutes % 60) else "${minutes}m"
 
+/** When something left unfinished was started: "at 14:05" today, "on 28 Dec 2026 at 14:05" another day. */
+internal fun startedLabel(at: LocalDateTime, today: LocalDate): String {
+    val time = at.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
+    val day = at.toLocalDate()
+    return if (day == today) "at $time" else "on ${day.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))} at $time"
+}
+
 /** The mission log (#1): this month's facts, decisions, requests, refusals and off-ticket time. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -130,6 +140,7 @@ fun MissionLogScreen(
     val visibility by viewModel.visibility.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
+    val say = rememberSay()
     LaunchedEffect(Unit) { viewModel.messages.collect { snackbarHostState.showSnackbar(it) } }
 
     val locale = androidx.compose.ui.platform.LocalLocale.current.platformLocale
@@ -223,11 +234,21 @@ fun MissionLogScreen(
     }
 
     if (adding || editing != null) {
+        // The screen shared under an open sheet: what it shows of work was typed, or read, before.
+        val hidden = remember(visibility.screenShareSafe, editing) { visibility.screenShareSafe && (editing != null || viewModel.hidesTyped()) }
         LogEntrySheet(
             initial = editing,
+            hidden = hidden,
             roles = settings.roles,
-            onSave = { draft ->
-                viewModel.save(editing, draft)
+            onSave = { entry ->
+                viewModel.save(editing, entry, say)
+                adding = false
+                editing = null
+            },
+            unsaved = viewModel::unsaved,
+            onTyped = viewModel::typed,
+            onCancel = {
+                if (editing == null) viewModel.cancelled()
                 adding = false
                 editing = null
             },
@@ -237,12 +258,14 @@ fun MissionLogScreen(
                 { viewModel.createDecisionNote(entry, onOpenNote); editing = null }
             },
             onDismiss = {
+                if (editing == null) viewModel.putAway()
                 adding = false
                 editing = null
             },
             templates = settings.templates,
             onUseTemplate = { template ->
                 viewModel.logTemplate(template)
+                viewModel.putAway()
                 adding = false
             },
             onSaveTemplate = viewModel::saveTemplate,
@@ -376,7 +399,12 @@ private fun LogSettingsCard(settings: MissionLogSettings, viewModel: MissionLogV
     }
 }
 
-/** Capture or edit one entry. Dictation stays on the device: this is work content. */
+/**
+ * Capture or edit one entry. Dictation stays on the device: this is work content. A new entry opens where it
+ * was left ([unsaved]) and is kept at each change ([onTyped]) until it is saved, emptied or cancelled (15.1);
+ * swiping the sheet away keeps it. [hidden]: the screen was shared meanwhile, the sheet shows nothing until it
+ * isn't any more.
+ */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun LogEntrySheet(
@@ -385,6 +413,10 @@ internal fun LogEntrySheet(
     onSave: (LogEntry) -> Unit,
     onDelete: (() -> Unit)?,
     onDismiss: () -> Unit,
+    hidden: Boolean = false,
+    unsaved: () -> LogDraft? = { null },
+    onTyped: (LogDraft) -> Unit = {},
+    onCancel: () -> Unit = onDismiss,
     onCreateDecisionNote: (() -> Unit)? = null,
     /** Frequent entries (E4): one tap logs one, a long-press removes it. */
     templates: List<cloud.wafflecommons.pixelbrainreader.data.work.LogTemplate> = emptyList(),
@@ -393,18 +425,24 @@ internal fun LogEntrySheet(
     onRemoveTemplate: (cloud.wafflecommons.pixelbrainreader.data.work.LogTemplate) -> Unit = {}
 ) {
     val context = LocalContext.current
-    var kind by remember { mutableStateOf(initial?.kind ?: LogKind.FACT) }
-    var text by remember { mutableStateOf(initial?.text.orEmpty()) }
-    var role by remember { mutableStateOf(initial?.role) }
-    var status by remember { mutableStateOf(initial?.status.orEmpty()) }
-    var minutes by remember { mutableStateOf(initial?.minutes?.toString().orEmpty()) }
-    var requester by remember { mutableStateOf(initial?.requester.orEmpty()) }
-    var decider by remember { mutableStateOf(initial?.decider.orEmpty()) }
-    var reference by remember { mutableStateOf(initial?.reference.orEmpty()) }
-    var tags by remember { mutableStateOf(initial?.tags.orEmpty().joinToString(" ")) }
-    var at by remember { mutableStateOf(initial?.at ?: LocalDateTime.now().withSecond(0).withNano(0)) }
+    val left = remember { if (initial == null) unsaved() else null }
+    val start = remember { initial?.let { LogDraft.of(it) } ?: left ?: LogDraft(at = LocalDateTime.now().withSecond(0).withNano(0)) }
+    var kind by remember { mutableStateOf(start.kind) }
+    var text by remember { mutableStateOf(start.text) }
+    var role by remember { mutableStateOf(start.role) }
+    var status by remember { mutableStateOf(start.status) }
+    var minutes by remember { mutableStateOf(start.minutes) }
+    var requester by remember { mutableStateOf(start.requester) }
+    var decider by remember { mutableStateOf(start.decider) }
+    var reference by remember { mutableStateOf(start.reference) }
+    var tags by remember { mutableStateOf(start.tags) }
+    var at by remember { mutableStateOf(start.at) }
     var pickDate by remember { mutableStateOf(false) }
     var pickTime by remember { mutableStateOf(false) }
+
+    fun draft() = LogDraft(at, kind, text, role, status, minutes, requester, decider, reference, tags)
+    val typed = draft()
+    if (initial == null && !hidden) LaunchedEffect(typed) { onTyped(typed) }
 
     val dictation = rememberOnDeviceDictation(
         allowNetworkFallback = false,
@@ -419,6 +457,22 @@ internal fun LogEntrySheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(if (initial == null) "Log" else "Edit entry", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            if (hidden) {
+                Text(
+                    "Hidden while your screen is shared. It's back, as you left it, once screen-share safe is off.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                return@Column
+            }
+            // Given back with the time it was started at: said, so another entry isn't typed over it at that time.
+            if (left != null) {
+                Text(
+                    remember { "Started ${startedLabel(left.at, LocalDate.now())}, not saved yet. Cancel forgets it." },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             // Templates (E4): one tap logs the entry as it is, a long-press removes the template.
             if (initial == null && templates.isNotEmpty()) {
                 Text("One tap logs it", style = MaterialTheme.typography.labelLarge)
@@ -522,26 +576,8 @@ internal fun LogEntrySheet(
                         enabled = text.isNotBlank()
                     ) { Text("Save as template") }
                 }
-                TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) { Text("Cancel") }
-                Button(
-                    enabled = text.isNotBlank(), shapes = ButtonDefaults.shapes(),
-                    onClick = {
-                        onSave(
-                            LogEntry(
-                                at = at,
-                                kind = kind,
-                                text = text.trim(),
-                                role = role,
-                                status = status.trim().ifEmpty { null },
-                                minutes = minutes.toIntOrNull()?.takeIf { it > 0 },
-                                requester = requester.trim().ifEmpty { null },
-                                decider = decider.trim().ifEmpty { null },
-                                reference = reference.trim().ifEmpty { null },
-                                tags = tags.split(' ', ',').map { it.trim().removePrefix("#") }.filter { it.isNotEmpty() }
-                            )
-                        )
-                    }
-                ) { Text("Save") }
+                TextButton(onClick = onCancel, shapes = ButtonDefaults.shapes()) { Text("Cancel") }
+                Button(enabled = text.isNotBlank(), shapes = ButtonDefaults.shapes(), onClick = { onSave(draft().toEntry()) }) { Text("Save") }
             }
         }
     }

@@ -36,8 +36,6 @@ import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -53,6 +51,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.vault.CodeBlock
+import cloud.wafflecommons.pixelbrainreader.data.work.RunbookRun
+import cloud.wafflecommons.pixelbrainreader.data.work.RunbookRuns
 import cloud.wafflecommons.pixelbrainreader.data.work.RunbookStep
 import cloud.wafflecommons.pixelbrainreader.data.work.SnippetRepository
 import cloud.wafflecommons.pixelbrainreader.data.work.StepResult
@@ -63,6 +63,9 @@ import cloud.wafflecommons.pixelbrainreader.ui.components.FormScaffold
 import cloud.wafflecommons.pixelbrainreader.ui.components.ReadOnlyNotice
 import cloud.wafflecommons.pixelbrainreader.ui.components.SectionCard
 import cloud.wafflecommons.pixelbrainreader.ui.components.rememberCopyToClipboard
+import cloud.wafflecommons.pixelbrainreader.ui.utils.launchToTheEnd
+import cloud.wafflecommons.pixelbrainreader.ui.utils.pageOpen
+import cloud.wafflecommons.pixelbrainreader.ui.utils.rememberSay
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
@@ -72,13 +75,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 import java.time.LocalDateTime
 import javax.inject.Inject
 import androidx.compose.material.icons.rounded.Book
 import androidx.compose.material.icons.rounded.Code
 
 @HiltViewModel
-class SnippetsViewModel @Inject constructor(private val repository: SnippetRepository) : ViewModel() {
+class SnippetsViewModel @Inject constructor(private val repository: SnippetRepository, private val runs: RunbookRuns) : ViewModel() {
 
     private val _blocks = MutableStateFlow<List<Pair<CodeBlock, String>>?>(null)
     val blocks: StateFlow<List<Pair<CodeBlock, String>>?> = _blocks.asStateFlow()
@@ -88,6 +92,10 @@ class SnippetsViewModel @Inject constructor(private val repository: SnippetRepos
 
     private val _runbook = MutableStateFlow<Pair<WorkNote, List<RunbookStep>>?>(null)
     val runbook: StateFlow<Pair<WorkNote, List<RunbookStep>>?> = _runbook.asStateFlow()
+
+    private val _writing = MutableStateFlow(false)
+    /** The incident log is being written. */
+    val writing: StateFlow<Boolean> = _writing.asStateFlow()
 
     private val _messages = Channel<String>(Channel.BUFFERED)
     val messages: Flow<String> = _messages.receiveAsFlow()
@@ -104,14 +112,30 @@ class SnippetsViewModel @Inject constructor(private val repository: SnippetRepos
         viewModelScope.launch { _runbook.value = repository.runbook(path) }
     }
 
-    fun finish(runbook: WorkNote, startedAt: LocalDateTime, results: List<StepResult>, notes: String?, open: (String) -> Unit) {
-        viewModelScope.launch {
+    /** The run of the runbook at [path] left unfinished (15.1), or null; its [steps] as they are now. */
+    fun unfinished(path: String, steps: List<RunbookStep>): RunbookRun? = runs.of(path, steps)
+
+    fun played(path: String, steps: List<RunbookStep>, run: RunbookRun) = runs.keep(path, steps, run)
+
+    /**
+     * Writes [run]'s incident log, to the end even if the page closes meanwhile, and forgets the run; the log
+     * then [open]s if the page is still there. [say] tells what came of it once it has closed.
+     */
+    fun finish(runbook: WorkNote, run: RunbookRun, say: (String) -> Unit, open: (String) -> Unit) {
+        if (_writing.value) return
+        _writing.value = true
+        launchToTheEnd {
             try {
-                open(repository.writeIncident(runbook, startedAt, results, notes))
+                val written = repository.writeIncident(runbook, run.startedAt, run.results, run.notes)
+                runs.written(runbook.path)
+                if (pageOpen) open(written) else say("Your incident log is written: ${written.substringAfterLast('/')}")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _messages.send("Couldn't write the incident log: ${e.message}")
+                val line = "Couldn't write the incident log: ${e.message}"
+                if (pageOpen) _messages.send(line) else say(line)
+            } finally {
+                _writing.value = false
             }
         }
     }
@@ -203,37 +227,68 @@ fun RunbooksScreen(onBack: () -> Unit, onPlay: (String) -> Unit, selected: Strin
     }
 }
 
+private fun thisMinute(): LocalDateTime = LocalDateTime.now().withSecond(0).withNano(0)
+
+/** Where a run left unfinished is taken up again (15.1), and since when it goes on. */
+internal fun resumedLine(run: RunbookRun, steps: Int, today: LocalDate): String {
+    val where = if (run.results.size < steps) "at step ${run.results.size + 1} of $steps" else "with every step played"
+    return "Resumed $where, started ${startedLabel(run.startedAt, today)}."
+}
+
+@Composable
+private fun ResumedRun(run: RunbookRun, steps: Int, onStartOver: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            remember(run, steps) { resumedLine(run, steps, LocalDate.now()) },
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f)
+        )
+        TextButton(onClick = onStartOver, shapes = ButtonDefaults.shapes()) { Text("Start over") }
+    }
+}
+
 /**
  * Plays a runbook step by step; finishing writes an incident log to the inbox. Half-folded on a
  * desk (tabletop, E6), the step stands above the hinge and the buttons lie below it. [onBack] is null
- * beside the Runbooks list on a big screen: no back arrow there (13.2.1).
+ * beside the Runbooks list on a big screen: no back arrow there (13.2.1). A run left unfinished is
+ * taken up again where it was (15.1).
  */
 @Composable
 fun RunbookPlayerScreen(path: String, onBack: (() -> Unit)?, onOpenNote: (String) -> Unit, viewModel: SnippetsViewModel = hiltViewModel()) {
     LaunchedEffect(path) { viewModel.loadRunbook(path) }
     val loaded by viewModel.runbook.collectAsStateWithLifecycle()
+    val writing by viewModel.writing.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val say = rememberSay()
     LaunchedEffect(Unit) { viewModel.messages.collect { snackbarHostState.showSnackbar(it) } }
-    val startedAt = remember { LocalDateTime.now().withSecond(0).withNano(0) }
-    val results = remember { mutableStateListOf<StepResult>() }
-    var index by remember { mutableIntStateOf(0) }
-    var stepNote by remember { mutableStateOf("") }
-    var runNotes by remember { mutableStateOf("") }
     val copy = rememberCopyToClipboard()
     val tabletop = cloud.wafflecommons.pixelbrainreader.ui.utils.rememberTabletop()
 
     // The runbook played before may still be in the ViewModel shared with the hub's list.
     val (note, steps) = loaded?.takeIf { it.first.path == path } ?: (null to emptyList())
 
+    // The run left unfinished, else a new one: asked once the steps are read, and again when they change.
+    val titles = steps.map { it.title }
+    val left = remember(note?.path, titles) { if (note == null) null else viewModel.unfinished(path, steps) }
+    var run by remember(left, titles) { mutableStateOf(left ?: RunbookRun(startedAt = thisMinute())) }
+    var resumed by remember(left, titles) { mutableStateOf(left) }
+    LaunchedEffect(run) { if (note != null && !writing) viewModel.played(path, steps, run) }
+    val index = run.results.size
+
     fun record(status: StepStatus) {
-        val step = steps.getOrNull(index) ?: return
-        results += StepResult(step, status, LocalDateTime.now().withSecond(0).withNano(0), stepNote.ifBlank { null })
-        stepNote = ""
-        index++
+        val step = steps.getOrNull(run.results.size) ?: return
+        run = run.copy(results = run.results + StepResult(step, status, thisMinute(), run.stepNote.ifBlank { null }), stepNote = "")
     }
 
     val stepContent: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            resumed?.let { from ->
+                ResumedRun(from, steps.size, onStartOver = {
+                    run = RunbookRun(startedAt = thisMinute())
+                    resumed = null
+                })
+            }
             LinearWavyProgressIndicator(progress = { if (steps.isEmpty()) 0f else index.toFloat() / steps.size }, modifier = Modifier.fillMaxWidth())
             val step = steps.getOrNull(index)
             if (step != null) {
@@ -250,20 +305,20 @@ fun RunbookPlayerScreen(path: String, onBack: (() -> Unit)?, onOpenNote: (String
     val controls: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (index < steps.size) {
-                OutlinedTextField(stepNote, { stepNote = it }, label = { Text("Note for this step") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(run.stepNote, { run = run.copy(stepNote = it) }, label = { Text("Note for this step") }, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { record(StepStatus.DONE) }, shapes = ButtonDefaults.shapes()) { Text("Done") }
                     OutlinedButton(onClick = { record(StepStatus.FAILED) }, shapes = ButtonDefaults.shapes()) { Text("Failed") }
                     TextButton(onClick = { record(StepStatus.SKIPPED) }, shapes = ButtonDefaults.shapes()) { Text("Skip") }
                 }
             }
-            OutlinedTextField(runNotes, { runNotes = it }, label = { Text("Incident notes") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(run.notes, { run = run.copy(notes = it) }, label = { Text("Incident notes") }, minLines = 2, modifier = Modifier.fillMaxWidth())
             // The steps play anywhere; the incident log is a vault note (12.15, S2).
             val readOnly = VaultWriteGate.readOnly
             if (readOnly) ReadOnlyNotice()
             Button(
-                enabled = !readOnly && results.isNotEmpty() && note != null, shapes = ButtonDefaults.shapes(),
-                onClick = { note?.let { viewModel.finish(it, startedAt, results.toList(), runNotes, onOpenNote) } }
+                enabled = !readOnly && !writing && run.results.isNotEmpty() && note != null, shapes = ButtonDefaults.shapes(),
+                onClick = { note?.let { viewModel.finish(it, run, say, onOpenNote) } }
             ) { Text(if (index < steps.size) "Stop and write the incident log" else "Write the incident log") }
         }
     }

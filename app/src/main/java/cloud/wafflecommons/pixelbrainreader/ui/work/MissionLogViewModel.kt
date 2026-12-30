@@ -4,10 +4,15 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
 import cloud.wafflecommons.pixelbrainreader.data.modes.Visibility
+import cloud.wafflecommons.pixelbrainreader.data.work.LogDraft
+import cloud.wafflecommons.pixelbrainreader.data.work.LogDraftPlace
+import cloud.wafflecommons.pixelbrainreader.data.work.LogDrafts
 import cloud.wafflecommons.pixelbrainreader.data.work.LogEntry
 import cloud.wafflecommons.pixelbrainreader.data.work.LogKind
 import cloud.wafflecommons.pixelbrainreader.data.work.MissionLogRepository
 import cloud.wafflecommons.pixelbrainreader.data.work.MissionLogSettings
+import cloud.wafflecommons.pixelbrainreader.ui.utils.launchToTheEnd
+import cloud.wafflecommons.pixelbrainreader.ui.utils.pageOpen
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -38,7 +43,8 @@ data class LogMonthState(
 @HiltViewModel
 class MissionLogViewModel @Inject constructor(
     private val repository: MissionLogRepository,
-    modesRepository: ModesRepository
+    modesRepository: ModesRepository,
+    private val drafts: LogDrafts
 ) : ViewModel() {
 
     val settings: StateFlow<MissionLogSettings> = repository.settings
@@ -77,10 +83,57 @@ class MissionLogViewModel @Inject constructor(
         _filter.value = kind
     }
 
-    /** Adds [draft], or replaces [original] by it. */
-    fun save(original: LogEntry?, draft: LogEntry) = run("Couldn't save the entry") {
-        if (original == null) repository.add(draft) else repository.update(original, draft)
-        _month.value = YearMonth.from(draft.at)
+    /** The new entry whose sheet is open, as it was last kept (15.1); null while nothing is typed, or no sheet is open. */
+    private var onScreen: LogDrafts.Kept? = null
+
+    /** What the screen shows of work now: the mode may change under an open sheet. */
+    private val place: LogDraftPlace get() = LogDraftPlace.of(visibility.value)
+
+    /** The new entry on screen, its sheet drawn again; else the one typed here and never saved, or null. */
+    fun unsaved(): LogDraft? {
+        onScreen = onScreen ?: drafts.of(place)
+        return onScreen?.draft
+    }
+
+    /** Keeps the new entry as it is typed. */
+    fun typed(draft: LogDraft) {
+        onScreen = drafts.keep(onScreen, draft, place)
+    }
+
+    /** True while the screen is shared and the new entry on it was typed before: work it shows no more. */
+    fun hidesTyped(): Boolean = place.screenShared && onScreen?.places?.contains(place) == false
+
+    /** The new entry's sheet was put away: what was typed waits. */
+    fun putAway() {
+        onScreen = null
+    }
+
+    /** The new entry isn't wanted any more: its Cancel button. */
+    fun cancelled() {
+        onScreen?.let(drafts::take)
+        onScreen = null
+    }
+
+    /**
+     * Adds [entry], or replaces [original] by it, to the end even if the page closes meanwhile. A new one is
+     * no draft from here on, so the next starts blank; it is one again when it couldn't be saved. [say]
+     * tells of that once the page has closed.
+     */
+    fun save(original: LogEntry?, entry: LogEntry, say: (String) -> Unit) {
+        val typed = onScreen.takeIf { original == null }
+        if (original == null) cancelled()
+        launchToTheEnd {
+            try {
+                if (original == null) repository.add(entry) else repository.update(original, entry)
+                _month.value = YearMonth.from(entry.at)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (typed != null) drafts.putBack(typed)
+                val line = "Couldn't save the entry: ${e.message}"
+                if (pageOpen) _messages.send(line) else say(line)
+            }
+        }
     }
 
     fun delete(entry: LogEntry) = run("Couldn't delete the entry") { repository.delete(entry) }

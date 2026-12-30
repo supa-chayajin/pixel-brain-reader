@@ -10,6 +10,7 @@ import cloud.wafflecommons.pixelbrainreader.data.repository.DailyDashboardReposi
 import cloud.wafflecommons.pixelbrainreader.data.sync.GitSyncCoordinator
 import cloud.wafflecommons.pixelbrainreader.data.sync.SyncDigestRepository
 import cloud.wafflecommons.pixelbrainreader.data.sync.VaultPingCheck
+import cloud.wafflecommons.pixelbrainreader.data.work.Unsaved
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.IOException
@@ -37,7 +38,8 @@ class LocalCopyReset @Inject constructor(
     private val gitFileAges: dagger.Lazy<GitFileAges>,
     private val syncDigest: dagger.Lazy<SyncDigestRepository>,
     private val vaultPings: dagger.Lazy<VaultPingCheck>,
-    private val guard: dagger.Lazy<ConfidentialityGuard>
+    private val guard: dagger.Lazy<ConfidentialityGuard>,
+    private val unsaved: Unsaved
 ) {
 
     /** True when a clone exists and this login changes the role or the repository. */
@@ -86,6 +88,7 @@ class LocalCopyReset @Inject constructor(
         gitFileAges.get().forget()
         syncDigest.get().forget()
         vaultPings.get().afterCopyReset()
+        unsaved.forget()
     }
 
     companion object {

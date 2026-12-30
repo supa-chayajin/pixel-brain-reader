@@ -38,6 +38,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import cloud.wafflecommons.pixelbrainreader.data.work.DeskHandoffFormat
 import cloud.wafflecommons.pixelbrainreader.data.work.DeskHandoffRepository
+import cloud.wafflecommons.pixelbrainreader.data.work.HandoffDraft
+import cloud.wafflecommons.pixelbrainreader.data.work.HandoffDrafts
+import cloud.wafflecommons.pixelbrainreader.data.work.HandoffPlace
 import cloud.wafflecommons.pixelbrainreader.data.work.ProjectFormat
 import cloud.wafflecommons.pixelbrainreader.data.work.ProjectRepository
 import cloud.wafflecommons.pixelbrainreader.data.work.ProjectSummary
@@ -58,35 +61,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
-import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
-import javax.inject.Singleton
-
-/** Where a hand-off composer was opened from: a project or a note's folder, and the text it was given. */
-data class HandoffPlace(val root: String?, val given: String)
-
-/** What a composer holds: the project picked, the kind (null for a plain note) and the text. */
-data class HandoffDraft(val root: String?, val kind: String?, val text: String)
-
-/**
- * The hand-offs typed and not sent, until they are (15.0): a tap on a tab closes the composer opened over
- * Daily, and what was typed in it finds its place again when it opens from there. In memory only.
- */
-@Singleton
-class HandoffDrafts @Inject constructor() {
-    private val unsent = ConcurrentHashMap<HandoffPlace, HandoffDraft>()
-
-    fun of(place: HandoffPlace): HandoffDraft? = unsent[place]
-
-    /** Keeps [draft]; one with no text of its own (blank, or only what the composer was given) is forgotten. */
-    fun keep(place: HandoffPlace, draft: HandoffDraft) {
-        if (draft.text.isBlank() || draft.text == DeskHandoffFormat.split(place.given).second) unsent.remove(place) else unsent[place] = draft
-    }
-
-    fun sent(place: HandoffPlace) {
-        unsent.remove(place)
-    }
-}
 
 @HiltViewModel
 class HandoffViewModel @Inject constructor(
