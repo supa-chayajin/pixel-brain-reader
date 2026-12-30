@@ -48,4 +48,9 @@
     <string name="tile_capture_label">Capture</string>
     <string name="capture_label">Capture</string>
     <string name="tile_game_label">Game</string>
+    <string name="tile_calendar_label">Calendar</string>
+    <string name="tile_mood_label">Mood</string>
+    <string name="tile_today_label">Today</string>
+    <string name="tile_sync_label">Sync</string>
+    <string name="tile_share_safe_label">Screen-share safe</string>
 </resources>

@@ -245,7 +245,8 @@ class DailyDashboardRepository @Inject constructor(
         val path = "10_Journal/${today.format(DateTimeFormatter.ISO_DATE)}.md"
         val content = fileRepository.readFile(path) ?: return@withContext // No disk copy → nothing to recover.
 
-        val parsed = cloud.wafflecommons.pixelbrainreader.data.utils.DailyMarkdownParser.parse(today, content)
+        // The next burn writes this note again from the board: what the board has no place for goes to its Notes.
+        val parsed = cloud.wafflecommons.pixelbrainreader.data.utils.DailyMarkdownParser.parse(today, content, keepOthers = true)
         val dashboard = DailyDashboardEntity(
             date = today,
             dailyMantra = parsed.mantra,

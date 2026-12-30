@@ -55,6 +55,10 @@ object WidgetNav {
     const val SCREEN_VAULT_PING = "vault_ping"
     /** A second device's commit held for a change in the phone's places (15.0's SD8): Changed files. */
     const val SCREEN_CHANGED_FILES = "changed_files"
+    /** The sync conflict to settle (15.1's QT): the Sync tile's tap while one waits. */
+    const val SCREEN_SYNC_CONFLICT = "sync_conflict"
+    /** Settings › Quick Settings tiles (15.1's QT): the long press of a tile without a page of its own. */
+    const val SCREEN_TILES = "tiles"
 
     /**
      * The component the vault pings' notice starts (15.0's VP): a non-exported alias of MainActivity,
@@ -110,6 +114,8 @@ object WidgetNav {
         SCREEN_SECURITY_WATCH -> "review_note/security"
         SCREEN_VAULT_PING -> "daily_note"
         SCREEN_CHANGED_FILES -> "settings_changed_files"
+        SCREEN_SYNC_CONFLICT -> "sync_conflicts"
+        SCREEN_TILES -> "settings_tiles"
         else -> null
     }
 

@@ -136,6 +136,11 @@ object SettingsIndex {
             "places", SettingsPage.PLACES, "The city where you write on Daily, in the day's note; your home, where nothing is recorded",
             keywords = words("location city neighbourhood home")
         ),
+        // 15.1's QT: after the topic's rows too.
+        homeRow(
+            "tiles", SettingsPage.TILES, "Your next event, a mood, a sync or the day's list, from the shade",
+            keywords = words("shade calendar mood sync today share safe mode capture log focus game")
+        ),
         // Modes
         homeRow("modes", SettingsPage.MODES, "Names & icons, what counts as work, schedule, shared custody, leave & key dates"),
         SettingsEntry(

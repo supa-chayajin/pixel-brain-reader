@@ -1,5 +1,8 @@
 package cloud.wafflecommons.pixelbrainreader.data.sync
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -29,4 +32,17 @@ import javax.inject.Singleton
 @Singleton
 class GitSyncCoordinator @Inject constructor() {
     val mutex = Mutex()
+
+    private val _lastSync = MutableStateFlow<LastSync?>(null)
+
+    /**
+     * How the last full sync since the process started ended, whichever of the two above ran it (15.1's
+     * QT); null until one has. `ActiveTiles` keeps it across restarts.
+     */
+    val lastSync: StateFlow<LastSync?> = _lastSync.asStateFlow()
+
+    /** A full sync just ended: [ok] when it went through. */
+    fun syncEnded(ok: Boolean, atMillis: Long = System.currentTimeMillis()) {
+        _lastSync.value = LastSync(ok, atMillis)
+    }
 }

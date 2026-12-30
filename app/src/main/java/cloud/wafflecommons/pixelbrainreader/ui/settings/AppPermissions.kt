@@ -94,6 +94,13 @@ object AppPermissions {
             kind = PermissionKind.RUNTIME
         ),
         AppPermission(
+            key = "calendar",
+            title = "Calendar",
+            purpose = "The Calendar tile: your next events, read when you look at it, never kept nor sent",
+            manifest = listOf("android.permission.READ_CALENDAR"),
+            kind = PermissionKind.RUNTIME
+        ),
+        AppPermission(
             key = "health",
             title = "Health Connect",
             purpose = "Sleep, steps and heart figures for Daily, Life Stats and habits",

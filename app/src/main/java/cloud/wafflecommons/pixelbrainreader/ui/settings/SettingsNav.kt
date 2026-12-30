@@ -9,12 +9,15 @@ import cloud.wafflecommons.pixelbrainreader.ui.modes.ModesNamesScreen
 import cloud.wafflecommons.pixelbrainreader.ui.modes.PersonalProjectsScreen
 import cloud.wafflecommons.pixelbrainreader.ui.modes.ScheduleScreen
 import cloud.wafflecommons.pixelbrainreader.ui.modes.WorkFoldersScreen
+import cloud.wafflecommons.pixelbrainreader.ui.tiles.TilesSettingsScreen
 
 /** The Settings pages added in 13.4 (S-c to S-i), one group per concern. */
 fun NavGraphBuilder.settingsPageDestinations(navController: NavHostController) {
     val back: () -> Unit = { navController.popBackStack() }
     // 15.0's EC, Your day
     composable(SettingsRoutes.PLACES) { PlacesSettingsScreen(onBack = back) }
+    // 15.1's QT, Your day
+    composable(SettingsRoutes.TILES) { TilesSettingsScreen(onBack = back) }
 
     // S-c, Modes
     composable(SettingsRoutes.MODES_NAMES) { ModesNamesScreen(onBack = back) }

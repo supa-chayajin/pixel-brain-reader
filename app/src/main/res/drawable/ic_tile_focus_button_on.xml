@@ -1,0 +1,11 @@
+<!-- The icon in its button. Android sizes a tile's icon at 28dp and draws its own tiles' button at 56dp around it: the inset does the same. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android" android:inset="-14dp">
+    <layer-list>
+        <item android:drawable="@drawable/tile_button_on" />
+        <item
+            android:width="28dp"
+            android:height="28dp"
+            android:drawable="@drawable/ic_tile_focus"
+            android:gravity="center" />
+    </layer-list>
+</inset>

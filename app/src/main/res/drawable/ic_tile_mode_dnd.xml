@@ -1,0 +1,20 @@
+<!-- The Mode tile's icon in its button (15.1's QT), for a mode that wears "dnd" (ModeIcons): see ic_tile_sync_button. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android" android:inset="-14dp">
+    <layer-list>
+        <item android:drawable="@drawable/tile_button" />
+        <item
+            android:width="28dp"
+            android:height="28dp"
+            android:gravity="center">
+            <vector
+                android:width="24dp"
+                android:height="24dp"
+                android:viewportWidth="24"
+                android:viewportHeight="24">
+                <path
+                    android:fillColor="#FFFFFFFF"
+                    android:pathData="M12,2C6.48,2 2,6.48 2,12s4.48,10 10,10s10,-4.48 10,-10S17.52,2 12,2zM16,13H8c-0.55,0 -1,-0.45 -1,-1l0,0c0,-0.55 0.45,-1 1,-1h8c0.55,0 1,0.45 1,1l0,0C17,12.55 16.55,13 16,13z" />
+            </vector>
+        </item>
+    </layer-list>
+</inset>

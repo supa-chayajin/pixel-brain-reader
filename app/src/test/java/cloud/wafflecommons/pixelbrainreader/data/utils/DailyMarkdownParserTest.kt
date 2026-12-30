@@ -287,4 +287,77 @@ class DailyMarkdownParserTest {
         assertEquals("Une idée", parsed.ideas)
         assertEquals("Une note", parsed.notes)
     }
+
+    @Test
+    fun `what the desktop wrote outside the board's sections joins the notes when the note is about to be burned again`() {
+        val md = """
+            ---
+            date: 2026-07-17
+            tags: [desk]
+            ---
+
+            # 2026-07-17
+
+            *Carpe diem*
+
+            Written at the desk before the phone woke up.
+            A second line.
+
+            ## Timeline
+
+            - 09:00 Standup
+            - 25:99 not an hour
+            Between two meetings, a thought.
+
+            ## Journal
+
+            - [ ] Buy milk
+              from the small shop
+
+            ### At home
+
+            - [x] Bins
+
+            ## A section of mine
+
+            ### Its part
+
+            Text under it.
+
+            ## Notes
+
+            The day's own note.
+        """.trimIndent()
+
+        val kept = DailyMarkdownParser.parse(date, md, keepOthers = true)
+        assertEquals(
+            """
+            The day's own note.
+
+            Written at the desk before the phone woke up.
+            A second line.
+
+            - 25:99 not an hour
+            Between two meetings, a thought.
+
+              from the small shop
+
+            ## A section of mine
+
+            ### Its part
+
+            Text under it.
+            """.trimIndent(),
+            kept.notes
+        )
+        assertEquals("Carpe diem", kept.mantra)
+        assertEquals(listOf("Standup"), kept.timeline.map { it.content })
+        assertEquals(listOf("Buy milk", "Bins"), kept.tasks.map { it.label })
+
+        assertEquals("a past day's reading is unchanged", "The day's own note.", DailyMarkdownParser.parse(date, md).notes)
+
+        // The next burn writes it in Notes, where it stays.
+        val burned = MarkdownBurner.burn(DailyDashboardEntity(date = date, dailyMantra = kept.mantra, ideasContent = "", notesContent = kept.notes), kept.timeline, kept.tasks)
+        assertEquals(kept.notes, DailyMarkdownParser.parse(date, burned, keepOthers = true).notes)
+    }
 }

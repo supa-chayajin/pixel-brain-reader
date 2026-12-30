@@ -149,6 +149,7 @@ class SyncOrchestrator @Inject constructor(
             return@withContext false
         }
 
+        val endedBefore = lastSyncTimestamp
         try {
             runCycle(force)
         } catch (e: CancellationException) {
@@ -161,6 +162,8 @@ class SyncOrchestrator @Inject constructor(
         } finally {
             // A cancelled (or crashed) cycle must never leave the UI spinning forever.
             if (_syncState.value is SyncState.Syncing) _syncState.value = SyncState.Idle
+            // A cycle that was skipped or cancelled ended nothing.
+            if (lastSyncTimestamp != endedBefore) gitSyncCoordinator.syncEnded(ok = _syncState.value is SyncState.Success, atMillis = lastSyncTimestamp)
             syncMutex.unlock()
         }
     }
@@ -254,7 +257,12 @@ class SyncOrchestrator @Inject constructor(
         runCatching { vaultDiscoveryRepository.reindexAll(0L) }
             .onFailure { if (it is CancellationException) throw it; Log.w(TAG, "Post-pull reindex failed (non-fatal)", it) }
 
-        if (phone) runPhonePhases() else afterSecondDevicePull()
+        if (phone) {
+            readTodaysNoteIfNew()
+            runPhonePhases()
+        } else {
+            afterSecondDevicePull()
+        }
 
         // Phase 3: Commit + Push (commit() stages everything itself)
         _syncState.value = SyncState.Syncing(SyncStep.PUSHING)
@@ -306,6 +314,17 @@ class SyncOrchestrator @Inject constructor(
         _syncState.value = SyncState.Success
         historyFetcher.get().continueInBackground() // the rest of a shallow clone's history, if any
         return true
+    }
+
+    /**
+     * Today's note as the pull left it, when Room holds no board for today: since 15.1 a sync no longer needs
+     * the app opened that day (the Sync tile), and a note written on the desktop may have just come in. Google's
+     * import would create an empty board, which the next burn writes over that note. What the note holds outside
+     * the board's sections joins its Notes. A no-op once Room holds the day.
+     */
+    private suspend fun readTodaysNoteIfNew() {
+        runCatching { dailyDashboardRepository.rehydrateTodayFromDiskIfEmpty() }
+            .onFailure { if (it is CancellationException) throw it; Log.w(TAG, "Phase 1.6: today's note couldn't be read (non-fatal)", it) }
     }
 
     /**

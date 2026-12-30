@@ -27,6 +27,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.After
@@ -182,6 +183,39 @@ class SyncOrchestratorTest {
         val ran = orchestrator.executeFullSyncCycle(force = true)
         assertTrue(ran)
         assertTrue(orchestrator.syncState.value is SyncState.Success)
+    }
+
+    @Test
+    fun `today's pulled note is read before Google can create an empty board`() = runBlocking {
+        orchestrator.executeFullSyncCycle(force = true)
+        coVerifyOrder {
+            jGit.pull()
+            daily.rehydrateTodayFromDiskIfEmpty()
+            calendar.syncTodayEvents(any())
+        }
+    }
+
+    @Test
+    fun `each sync says when it ended and whether it went through`() = runBlocking {
+        assertNull(coordinator.lastSync.value)
+        val before = System.currentTimeMillis()
+        orchestrator.executeFullSyncCycle(force = true)
+        val first = coordinator.lastSync.value!!
+        assertTrue(first.ok)
+        assertTrue(first.atMillis in before..System.currentTimeMillis())
+
+        Thread.sleep(2) // another millisecond, so that this end is another one
+        coEvery { jGit.push() } returns Result.failure(RuntimeException("offline"))
+        orchestrator.executeFullSyncCycle(force = true)
+        assertFalse(coordinator.lastSync.value!!.ok)
+        assertTrue(coordinator.lastSync.value!!.atMillis > first.atMillis)
+    }
+
+    @Test
+    fun `a sync that never ran says nothing`() = runBlocking {
+        every { jGit.isReady() } returns false
+        orchestrator.executeFullSyncCycle(force = true)
+        assertNull(coordinator.lastSync.value)
     }
 
     @Test

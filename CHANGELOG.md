@@ -36,6 +36,17 @@ its games.
   sessions you typed for it. An expired sign-in, a failed sync or a log-out removes nothing; while one of
   these games is being played, the links can't be read, or GitHub has a newer version of one of these pages
   or can't be reached, the games stay and the app says why.
+- **Five Quick Settings tiles** (15.1's QT, the owner's answers of 2026-12-30), beside the five that were
+  there. *Calendar*: your next event and the time left ("Dentist", "in 25 min"), then "until 10:30" while it
+  runs and tomorrow's first once the day is over; a tap opens today and tomorrow over whatever is on screen,
+  and an event opens in the calendar app. It reads this phone's own calendars, all of them in every mode, with
+  a permission asked at the first tap, and keeps nothing of them. *Mood*: the last one and its time; a tap
+  opens the faces, and the one you tap is saved at once. *Today*: the habits and tasks left, and the list to
+  tick. *Sync*: when the last one was, and one at a tap without opening the app; a conflict or a held change is
+  said, and its page opens. *Screen-share safe*: on or off. The locked phone shows times and counts only, no
+  title nor mood. A tile that acts at a tap has its icon in a button, as Wi-Fi's: these last two, and the older
+  Mode, Focus and Game. Settings › Your day › **Quick Settings tiles** says what each one does and adds it: when
+  Android asks for a size, take the large one.
 - **What you type waits for you** (15.1's KT): a mission log entry not saved yet comes back with its type
   and the time it was started, after another tab, a change of theme or a swipe on its sheet; Cancel
   forgets it. It comes back only where work shows as when you typed it, and a sheet left open hides it while
@@ -64,6 +75,9 @@ its games.
 
 ### Fixed
 
+- **What you wrote on the desktop before the phone's day began stays** (15.1): a paragraph under the title of
+  today's note, a line without a time in its Timeline or a section of your own joins its Notes. The phone's
+  board has no place for them, and dropped them the first time it wrote the note.
 - **Resume syncing is checked too** (15.1's GR): after a conflict that had cleared by itself, everything
   went out without the confidentiality check. What this device would send is now read before any of it is
   recorded, and a refusal leaves the vault as it was. The guard's page shows the same findings while the

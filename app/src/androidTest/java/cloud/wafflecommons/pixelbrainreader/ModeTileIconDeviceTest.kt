@@ -1,23 +1,22 @@
 package cloud.wafflecommons.pixelbrainreader
 
+import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.drawable.Icon
+import androidx.core.graphics.createBitmap
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import cloud.wafflecommons.pixelbrainreader.data.modes.ContextMode
-import cloud.wafflecommons.pixelbrainreader.data.modes.Visibility
 import cloud.wafflecommons.pixelbrainreader.ui.modes.ModeIcons
+import cloud.wafflecommons.pixelbrainreader.ui.modes.ModeTileButtons
 import cloud.wafflecommons.pixelbrainreader.ui.modes.TileIcons
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * The Mode tile's icon on a device (13.6, E2): each icon a mode can wear draws white on clear at
- * the tile's size, the way the system tints a tile's icon by its alpha, and the tile gets a bitmap
- * icon for every mode. No tile, no app state is touched. Emulator only.
+ * The modes' icons on a device (13.6, E2): each one a mode can wear draws white on clear, the way the widgets
+ * tint it, and its button (15.1's QT) draws around it, past the room Android gives a tile's icon. No tile,
+ * no app state is touched. Emulator only.
  */
 @RunWith(AndroidJUnit4::class)
 class ModeTileIconDeviceTest {
@@ -43,11 +42,19 @@ class ModeTileIconDeviceTest {
     }
 
     @Test
-    fun theTileGetsABitmapIconInEveryMode() {
-        ContextMode.entries.forEach { mode ->
-            val icon = TileIcons.iconFor(context, Visibility(mode = mode))
-            assertNotNull(mode.name, icon)
-            assertEquals(mode.name, Icon.TYPE_BITMAP, icon!!.type)
+    fun everyModesButtonDrawsItsIconAndGoesPastItsRoom() {
+        ModeTileButtons.byKey.forEach { (key, id) ->
+            // The room Android gives a tile's icon, in the middle of a picture twice as wide.
+            val picture = createBitmap(size * 2, size * 2)
+            val button = checkNotNull(context.getDrawable(id)) { key }
+            button.setBounds(size / 2, size / 2, size / 2 + size, size / 2 + size)
+            button.draw(Canvas(picture))
+            val pixels = IntArray(size * size * 4)
+            picture.getPixels(pixels, 0, size * 2, 0, 0, size * 2, size * 2)
+            assertTrue("$key: no icon", pixels.count { Color.alpha(it) == 0xFF } > size)
+            assertTrue("$key: no button beside its room", Color.alpha(picture.getPixel(size / 4, size)) in 1..0x80)
+            assertEquals("$key: clear in the corner, the button is round", 0, Color.alpha(picture.getPixel(0, 0)))
+            picture.recycle()
         }
     }
 }

@@ -181,6 +181,33 @@ class WidgetCheckInViewModelTest {
     }
 
     @Test
+    fun `opened by the Mood tile, nothing is written before a face, then the first one at once`() {
+        viewModel.open(null)
+        assertNotNull(viewModel.opened)
+        assertNull(viewModel.at.value)
+        viewModel.end(say)
+        coVerify(exactly = 0) { moods.addQuickCheckIn(any(), any()) }
+        assertEquals("left without a face: nothing to say", emptyList<String>(), said)
+
+        viewModel.picked(draft(score = 4))
+        assertEquals(4, logged.captured.score)
+        assertNotNull(viewModel.at.value)
+        viewModel.picked(draft(score = 5, energy = MoodEnergy.HIGH))
+        viewModel.end(say)
+        coVerify(exactly = 1) { moods.addQuickCheckIn(any(), any()) }
+        coVerify(exactly = 1) { grantXp.execute(any(), XpActionType.MOOD_LOGGED) }
+        coVerify(exactly = 1) { moods.updateEntry(any(), match { it.id == "m1" }, 5, any(), any(), any()) }
+        assertEquals(listOf("Check-in saved"), said)
+    }
+
+    @Test
+    fun `opened by a face of the widget, that face is written at once`() {
+        viewModel.open(2)
+        assertEquals(2, logged.captured.score)
+        assertEquals(viewModel.opened, viewModel.at.value)
+    }
+
+    @Test
     fun `Delete takes the tap's check-in back`() {
         viewModel.log(2)
         viewModel.picked(draft(score = 2, note = "slip"))

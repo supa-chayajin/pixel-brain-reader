@@ -3,13 +3,13 @@ package cloud.wafflecommons.pixelbrainreader.ui.work
 import android.app.PendingIntent
 import android.graphics.drawable.Icon
 import android.service.quicksettings.Tile
-import android.service.quicksettings.TileService
 import cloud.wafflecommons.pixelbrainreader.R
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
+import cloud.wafflecommons.pixelbrainreader.ui.tiles.ShadeTileService
 import cloud.wafflecommons.pixelbrainreader.widget.ui.WidgetNav
 
 /** Quick Settings tile: opens the mission log on a new entry (after unlocking: it is work content). */
-class MissionLogTileService : TileService() {
+class MissionLogTileService : ShadeTileService() {
 
     override fun onStartListening() {
         super.onStartListening()

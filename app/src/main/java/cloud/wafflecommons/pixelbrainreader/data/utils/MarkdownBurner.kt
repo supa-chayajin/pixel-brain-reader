@@ -4,6 +4,7 @@ import cloud.wafflecommons.pixelbrainreader.data.places.DayPlaces
 import cloud.wafflecommons.pixelbrainreader.data.local.entity.DailyDashboardEntity
 import cloud.wafflecommons.pixelbrainreader.data.local.entity.DailyTaskEntity
 import cloud.wafflecommons.pixelbrainreader.data.local.entity.TimelineEntryEntity
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
@@ -18,6 +19,13 @@ data class TimelineLine(val time: LocalTime, val text: String)
  * Strict adherence to the template hierarchy.
  */
 object MarkdownBurner {
+
+    /** What the burn writes in an empty section: [DailyMarkdownParser] knows them as its own. */
+    const val NO_EVENTS = "*No events*"
+    const val NO_TASKS = "*No tasks*"
+
+    /** The day's title line. */
+    fun title(date: LocalDate): String = "# ${date.format(DateTimeFormatter.ISO_DATE)}"
 
     /**
      * Every timeline entry, task, scrap and gratitude is burned as ONE list line, and
@@ -60,8 +68,7 @@ object MarkdownBurner {
         sb.append("\n")
 
         // 2. Date Header
-        val headerDate = dashboard.date.format(DateTimeFormatter.ISO_DATE)
-        sb.append("# $headerDate\n\n")
+        sb.append("${title(dashboard.date)}\n\n")
 
         // 3. Mantra
         if (dashboard.dailyMantra.isNotBlank()) {
@@ -71,7 +78,7 @@ object MarkdownBurner {
         // 4. Timeline Section
         sb.append("## 🗓️ Timeline\n\n")
         if (timeline.isEmpty() && derivedTimeline.isEmpty()) {
-            sb.append("*No events*\n")
+            sb.append("$NO_EVENTS\n")
         } else {
             // Preserve googleEventId across the round-trip so re-parsed Calendar rows
             // stay reclaimable by purgeGoogleTimelineForDate (fixes the triple-dup bug).
@@ -88,7 +95,7 @@ object MarkdownBurner {
         // 5. Journal / Tasks Section
         sb.append("## 📝 Journal\n\n")
         if (tasks.isEmpty()) {
-            sb.append("*No tasks*\n")
+            sb.append("$NO_TASKS\n")
         } else {
             tasks.sortedWith(compareBy<DailyTaskEntity> { it.isDone }
                 .thenBy { it.scheduledTime == null } // Nulls last

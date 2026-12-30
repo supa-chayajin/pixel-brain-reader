@@ -15,6 +15,7 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import cloud.wafflecommons.pixelbrainreader.data.modes.ContextMode
 import cloud.wafflecommons.pixelbrainreader.data.notifications.NotificationModes
+import cloud.wafflecommons.pixelbrainreader.data.sync.LastSync
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -397,6 +398,30 @@ class UserPreferencesRepository @Inject constructor(
 
     suspend fun setGameTileUnlock(required: Boolean) {
         context.dataStore.edit { preferences -> preferences[KEY_GAME_TILE_UNLOCK] = required }
+    }
+
+    // --- Quick Settings tiles (15.1's QT); device-only ---
+    private val KEY_TILES_IN_SHADE = stringSetPreferencesKey("tiles_in_shade")
+
+    /** The app's tiles in the owner's shade, by their keys (`ShadeTile.key`), as Android last told each of them. */
+    val tilesInShade: Flow<Set<String>> = setting { it[KEY_TILES_IN_SHADE] ?: emptySet() }
+
+    /** Said at each opening of the shade: written only when it changes something. */
+    suspend fun setTileInShade(key: String, inShade: Boolean) {
+        if ((key in tilesInShade.first()) == inShade) return
+        context.dataStore.edit { preferences ->
+            val now = preferences[KEY_TILES_IN_SHADE].orEmpty()
+            preferences[KEY_TILES_IN_SHADE] = if (inShade) now + key else now - key
+        }
+    }
+
+    private val KEY_LAST_SYNC = stringPreferencesKey("last_sync")
+
+    /** How the last full sync ended, for the Sync tile; null before the first one. */
+    val lastSync: Flow<LastSync?> = setting { LastSync.decode(it[KEY_LAST_SYNC]) }
+
+    suspend fun setLastSync(last: LastSync) {
+        context.dataStore.edit { preferences -> preferences[KEY_LAST_SYNC] = last.encode() }
     }
 
     // 13.3: the last Xbox sync's outcome (`XboxStatus`: "ok|millis" or "paused|kind|millis|message"). Device-only.

@@ -13,6 +13,7 @@ import cloud.wafflecommons.pixelbrainreader.data.sync.SyncConflicts
 import cloud.wafflecommons.pixelbrainreader.data.sync.GitSyncCoordinator
 import cloud.wafflecommons.pixelbrainreader.data.sync.SyncStep
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -148,9 +149,11 @@ class FileRepository @Inject constructor(
            _syncStatus.value = SyncStep.PUSHING.label
            val pushResult = jGitProvider.push()
 
-           // 5. Reindex file table (so the UI sees post-pull state).
+           // 5. Reindex file table (so the UI sees post-pull state). Not fatal, as in SyncOrchestrator: the
+           // files are here and pushed, and the sync's end has still to be said.
            _syncStatus.value = SyncStep.INDEXING.label
-           vaultDiscoveryRepository.reindexAll()
+           runCatching { vaultDiscoveryRepository.reindexAll() }
+               .onFailure { if (it is CancellationException) throw it; Log.w("FileRepository", "Reindex after a sync failed (non-fatal)", it) }
 
            pushResult
         } finally {
@@ -159,6 +162,7 @@ class FileRepository @Inject constructor(
       }
       // A shallow first clone (the login's) gets its history in steps, once the sync is done.
       if (result.isSuccess) historyFetcher.get().continueInBackground()
+      gitSyncCoordinator.syncEnded(result.isSuccess)
       return result
     }
 

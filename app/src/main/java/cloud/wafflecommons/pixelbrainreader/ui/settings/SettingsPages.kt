@@ -17,6 +17,7 @@ import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.FamilyRestroom
 import androidx.compose.material.icons.rounded.FolderShared
 import androidx.compose.material.icons.rounded.Gamepad
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Layers
@@ -97,6 +98,9 @@ object SettingsRoutes {
 
     /** The day's places (15.0's EC). */
     const val PLACES = "settings_places"
+
+    /** The app's Quick Settings tiles (15.1's QT). */
+    const val TILES = "settings_tiles"
 }
 
 /** The eight topics of the home, in the owner's order (S1): nothing folded, nothing moved. */
@@ -130,6 +134,7 @@ enum class SettingsPage(
     NAVIGATION(SettingsRoutes.NAVIGATION, "Navigation", Icons.Rounded.SwapVert, SettingsTopic.YOUR_DAY),
     REMINDERS(SettingsRoutes.REMINDERS, "Reminders", Icons.Rounded.NotificationsActive, SettingsTopic.YOUR_DAY),
     PLACES(SettingsRoutes.PLACES, "Places", Icons.Rounded.Place, SettingsTopic.YOUR_DAY),
+    TILES(SettingsRoutes.TILES, "Quick Settings tiles", Icons.Rounded.GridView, SettingsTopic.YOUR_DAY),
     MODES(SettingsRoutes.MODES, "Modes", Icons.Rounded.Layers, SettingsTopic.MODES, parent = "Settings"),
     MODES_NAMES(SettingsRoutes.MODES_NAMES, "Names & icons", Icons.Rounded.Edit, SettingsTopic.MODES),
     MODES_WORK(SettingsRoutes.MODES_WORK, "What counts as work", Icons.Rounded.FolderShared, SettingsTopic.MODES),

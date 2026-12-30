@@ -2,13 +2,14 @@ package cloud.wafflecommons.pixelbrainreader.ui.games
 
 import android.graphics.drawable.Icon
 import android.service.quicksettings.Tile
-import android.service.quicksettings.TileService
 import cloud.wafflecommons.pixelbrainreader.R
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.games.GameSessionController
 import cloud.wafflecommons.pixelbrainreader.data.games.GamesRepository
 import cloud.wafflecommons.pixelbrainreader.data.repository.UserPreferencesRepository
 import cloud.wafflecommons.pixelbrainreader.di.ApplicationScope
+import cloud.wafflecommons.pixelbrainreader.ui.tiles.ShadeTile
+import cloud.wafflecommons.pixelbrainreader.ui.tiles.ShadeTileService
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -28,7 +29,7 @@ import javax.inject.Inject
  * are done (a tile already gone just doesn't).
  */
 @AndroidEntryPoint
-class GameTileService : TileService() {
+class GameTileService : ShadeTileService() {
 
     @Inject lateinit var controller: GameSessionController
 
@@ -77,7 +78,6 @@ class GameTileService : TileService() {
     private suspend fun render() {
         val tile = qsTile ?: return
         tile.label = getString(R.string.tile_game_label)
-        tile.icon = Icon.createWithResource(this, R.drawable.ic_tile_game)
         val running = controller.current()
         when {
             VaultWriteGate.readOnly -> {
@@ -93,6 +93,7 @@ class GameTileService : TileService() {
                 tile.subtitle = controller.defaultPage()?.title ?: "No game yet"
             }
         }
+        tile.icon = Icon.createWithResource(this, ShadeTile.GAME.shown(on = tile.state == Tile.STATE_ACTIVE))
         tile.updateTile()
     }
 }

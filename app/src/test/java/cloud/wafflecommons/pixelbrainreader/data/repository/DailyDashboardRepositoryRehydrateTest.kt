@@ -488,4 +488,15 @@ class DailyDashboardRepositoryRehydrateTest {
         // The derived line never becomes a board entry: the next burn writes it from the games data again.
         assertEquals(listOf("[Work] Standup", "Local errand"), timelineSlot.captured.sortedBy { it.time }.map { it.content })
     }
+
+    @Test
+    fun `a note written on the desktop before the board exists loses nothing to the next burn`() = runTest {
+        val h = Harness()
+        coEvery { h.dashboardDao.getDashboard(today) } returns null
+        coEvery { h.fileRepository.readFile(journalPath) } returns "# $todayStr\n\nWritten at the desk.\n\n## Timeline\n\n- 09:00 Standup\n"
+        val dash = slot<DailyDashboardEntity>()
+        coEvery { h.dashboardDao.ingestDailyData(capture(dash), any(), any()) } returns Unit
+        h.repository.rehydrateTodayFromDiskIfEmpty()
+        assertEquals("Written at the desk.", dash.captured.notesContent)
+    }
 }

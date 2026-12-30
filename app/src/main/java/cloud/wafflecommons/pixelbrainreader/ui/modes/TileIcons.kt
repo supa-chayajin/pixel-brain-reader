@@ -1,11 +1,8 @@
 package cloud.wafflecommons.pixelbrainreader.ui.modes
 
-import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.drawable.Icon
-import android.util.Log
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -17,14 +14,12 @@ import cloud.wafflecommons.pixelbrainreader.data.modes.Visibility
 import kotlin.math.roundToInt
 
 /**
- * The Mode tile's icon (13.6, E2): the vector the app shows for the mode ([ModeIcons]), drawn white
- * on clear at 24 dp, the size of the tile's own drawables. The system tints it by its alpha for the
- * tile's states, as it does those drawables. Auto-mirrored icons draw unmirrored (a tile has no
- * layout direction).
+ * A mode's icon as a picture (13.6, E2): the vector the app shows for the mode ([ModeIcons]), drawn white
+ * on clear at 24 dp, for the widgets, which tint it. The Mode tile wore it until 15.1, which put its icon in
+ * a button ([ModeTileButtons]). Auto-mirrored icons draw unmirrored.
  */
 object TileIcons {
     const val SIZE_DP = 24
-    private const val TAG = "TileIcons"
 
     /** The mode's chosen icon; an unknown key falls back to the mode's default, as everywhere. */
     fun vectorFor(visibility: Visibility): ImageVector = ModeIcons.of(visibility.appearance, visibility.mode)
@@ -66,13 +61,5 @@ object TileIcons {
             canvas.drawPath(path, paint)
         }
         return bitmap
-    }
-
-    /** Null when drawing fails: the tile keeps its own drawable for the mode. */
-    fun iconFor(context: Context, visibility: Visibility): Icon? = try {
-        Icon.createWithBitmap(bitmap(vectorFor(visibility), sizePx(context.resources.displayMetrics.density)))
-    } catch (e: Exception) {
-        Log.w(TAG, "Mode tile icon not drawn: ${e.javaClass.simpleName}")
-        null
     }
 }

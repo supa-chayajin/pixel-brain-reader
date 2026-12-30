@@ -58,8 +58,28 @@ object DailyMarkdownParser {
     // (e.g. "Meet Bob at 10:00" -> "Meet Bob", time 10:00).
     private val taskTimeRegex = Regex("^at (\\d{1,2}:\\d{2})(?:\\s|$)")
 
-    fun parse(date: LocalDate, content: String): ParsedDaily {
-        val lines = content.lines()
+    /**
+     * [keepOthers] (15.1): what stands where the board has no place for it, a paragraph under the title, a line
+     * without a time in Timeline, a section of the owner's own, joins the end of [ParsedDaily.notes] instead of
+     * being left out. For a note the next burn writes over: written on the desktop, it would lose that text.
+     */
+    fun parse(date: LocalDate, content: String, keepOthers: Boolean = false): ParsedDaily {
+        val lines = (if (keepOthers) FrontmatterManager.stripFrontmatter(content) else content).lines()
+        val others = StringBuilder()
+        val ownHeadings = mutableListOf<String>()
+
+        /** Keeps [line], under its own headings when it has some. */
+        fun other(line: String) {
+            if (!keepOthers) return
+            if (line.isBlank()) {
+                if (others.isNotEmpty() && !others.endsWith("\n\n")) others.append("\n")
+                return
+            }
+            ownHeadings.forEach { others.append(it).append("\n\n") }
+            ownHeadings.clear()
+            others.append(line.trimEnd()).append("\n")
+        }
+
         val timelineEvents = mutableListOf<TimelineEntryEntity>()
         val tasks = mutableListOf<DailyTaskEntity>()
         val ideas = StringBuilder()
@@ -74,12 +94,19 @@ object DailyMarkdownParser {
             val trimmed = line.trim()
             sectionOf(trimmed)?.let {
                 section = it
+                ownHeadings.clear()
                 return@forEach
             }
-            // Any other heading is the user's own: kept inside the free-text sections, skipped elsewhere.
+            // Any other heading is the user's own: kept inside the free-text sections, skipped elsewhere
+            // unless a line kept under it needs it.
             if (trimmed.startsWith("##") && section != Section.IDEAS && section != Section.NOTES &&
                 section != Section.HEALTH
-            ) return@forEach
+            ) {
+                val level = trimmed.takeWhile { it == '#' }.length
+                ownHeadings.removeAll { heading -> heading.takeWhile { it == '#' }.length >= level }
+                ownHeadings.add(trimmed)
+                return@forEach
+            }
 
             when (section) {
                 Section.TIMELINE -> {
@@ -101,7 +128,10 @@ object DailyMarkdownParser {
                                 )
                             )
                         } catch (e: Exception) {
+                            other(line)
                         }
+                    } else if (trimmed != MarkdownBurner.NO_EVENTS) {
+                        other(line)
                     }
                 }
                 Section.JOURNAL -> {
@@ -136,6 +166,8 @@ object DailyMarkdownParser {
                                 source = if (googleTaskId != null) "GoogleTasks" else "Local"
                             )
                         )
+                    } else if (trimmed != MarkdownBurner.NO_TASKS) {
+                        other(line)
                     }
                 }
                 Section.IDEAS -> { if (line.isNotBlank() || ideas.isNotEmpty()) ideas.append(line).append("\n") }
@@ -144,6 +176,8 @@ object DailyMarkdownParser {
                     if (trimmed.startsWith("-")) {
                         val s = trimmed.removePrefix("-").trim()
                         if (s.isNotBlank()) scraps.add(s)
+                    } else {
+                        other(line)
                     }
                 }
                 Section.GRATITUDE -> {
@@ -152,6 +186,8 @@ object DailyMarkdownParser {
                         val g = trimmed.removePrefix("-").trim()
                             .removePrefix("[x]").removePrefix("[X]").removePrefix("[ ]").trim()
                         if (g.isNotBlank()) gratitude.add(g)
+                    } else {
+                        other(line)
                     }
                 }
                 Section.HEALTH -> {
@@ -172,6 +208,8 @@ object DailyMarkdownParser {
                         !trimmed.startsWith("**")
                     ) {
                         mantra = trimmed.substring(1, trimmed.length - 1).trim()
+                    } else if (trimmed != MarkdownBurner.title(date)) {
+                        other(line)
                     }
                 }
             }
@@ -181,7 +219,7 @@ object DailyMarkdownParser {
             timeline = dedupeTimeline(timelineEvents),
             tasks = dedupeTasks(tasks),
             ideas = ideas.toString().trim(),
-            notes = notes.toString().trim(),
+            notes = listOf(notes.trim(), others.trim()).filter { it.isNotEmpty() }.joinToString("\n\n"),
             scraps = scraps,
             gratitude = gratitude,
             mantra = mantra,

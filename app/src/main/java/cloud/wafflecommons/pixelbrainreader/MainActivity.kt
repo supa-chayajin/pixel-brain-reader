@@ -44,6 +44,7 @@ import cloud.wafflecommons.pixelbrainreader.ui.main.MainScreen
 import cloud.wafflecommons.pixelbrainreader.ui.main.MainViewModel
 import cloud.wafflecommons.pixelbrainreader.ui.share.SharedImageChooser
 import cloud.wafflecommons.pixelbrainreader.ui.theme.PixelBrainReaderTheme
+import cloud.wafflecommons.pixelbrainreader.ui.tiles.ShadeTile
 import cloud.wafflecommons.pixelbrainreader.widget.ui.WidgetNav
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
@@ -468,12 +469,7 @@ class MainActivity : FragmentActivity() {
         // Long-press on one of our Quick Settings tiles: open that tile's screen.
         if (intent.action == android.service.quicksettings.TileService.ACTION_QS_TILE_PREFERENCES) {
             val tile = intent.getParcelableExtra(Intent.EXTRA_COMPONENT_NAME, android.content.ComponentName::class.java)
-            val screen = when {
-                tile?.className?.endsWith(".MissionLogTileService") == true -> WidgetNav.SCREEN_WORK
-                tile?.className?.endsWith(".GameTileService") == true -> WidgetNav.SCREEN_GAMES
-                else -> WidgetNav.SCREEN_MODES
-            }
-            pendingDestination = WidgetNav.screenToRoute(screen)
+            pendingDestination = WidgetNav.screenToRoute(ShadeTile.of(tile?.className)?.screen ?: WidgetNav.SCREEN_TILES)
         }
 
         // Settings › Modes › Game night opens the app: it is that mode's configuration activity (12.17).

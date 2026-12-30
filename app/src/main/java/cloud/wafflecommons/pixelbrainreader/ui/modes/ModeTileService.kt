@@ -3,11 +3,11 @@ package cloud.wafflecommons.pixelbrainreader.ui.modes
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import android.graphics.drawable.Icon
 import android.service.quicksettings.Tile
-import android.service.quicksettings.TileService
 import cloud.wafflecommons.pixelbrainreader.R
 import cloud.wafflecommons.pixelbrainreader.data.modes.ContextMode
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
 import cloud.wafflecommons.pixelbrainreader.data.modes.Visibility
+import cloud.wafflecommons.pixelbrainreader.ui.tiles.ShadeTileService
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -18,11 +18,11 @@ import javax.inject.Inject
 
 /**
  * Quick Settings tile: tap to cycle Work → Personal → Off (under the user's names); long-press opens
- * the modes settings. The tile wears the icon chosen for each mode in Modes settings (13.6, E2),
- * drawn from the vector the app shows ([TileIcons]); its three drawables stay as the fallback.
+ * the modes settings. The tile wears the icon chosen for each mode in Modes settings (13.6, E2), in
+ * its button since 15.1 ([ModeTileButtons]).
  */
 @AndroidEntryPoint
-class ModeTileService : TileService() {
+class ModeTileService : ShadeTileService() {
 
     @Inject lateinit var modesRepository: ModesRepository
 
@@ -56,15 +56,13 @@ class ModeTileService : TileService() {
         val tile = qsTile ?: return
         tile.label = getString(R.string.tile_mode_label)
         tile.subtitle = visibility.label() + if (visibility.screenShareSafe) " · Safe" else ""
-        tile.state = if (visibility.mode == ContextMode.WORK) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-        tile.icon = TileIcons.iconFor(this, visibility) ?: Icon.createWithResource(
-            this,
-            when (visibility.mode) {
-                ContextMode.WORK -> R.drawable.ic_tile_work
-                ContextMode.PERSONAL -> R.drawable.ic_tile_personal
-                ContextMode.OFF -> R.drawable.ic_tile_off
-            }
-        )
+        tile.state = when {
+            // Its button does nothing there: greyed out, as the other tiles that act.
+            VaultWriteGate.readOnly -> Tile.STATE_UNAVAILABLE
+            visibility.mode == ContextMode.WORK -> Tile.STATE_ACTIVE
+            else -> Tile.STATE_INACTIVE
+        }
+        tile.icon = Icon.createWithResource(this, ModeTileButtons.of(visibility))
         tile.updateTile()
     }
 }

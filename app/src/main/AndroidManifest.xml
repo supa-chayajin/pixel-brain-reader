@@ -7,6 +7,8 @@
     <!-- 15.0's EC (the owner's R38): the day's places, a city and its neighbourhood, read only while writing on Daily. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- 15.1 (the owner's answer of 2026-12-30): the Calendar tile reads this phone's own calendar, and only reads it. -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- A focus session shows as a Live Update (12.14, D9; owner 2026-11-11): a normal permission, no prompt. -->
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
@@ -119,7 +121,7 @@
             android:windowSoftInputMode="adjustResize" />
 
         <!-- The Mood widget's check-in (15.0): the app's own sheet over the home screen, in a see-through
-             window of its own, out of the recents. Opened by the widget's faces only. -->
+             window of its own, out of the recents. Opened by the widget's faces and the Mood tile (15.1) only. -->
         <activity
             android:name=".ui.mood.WidgetCheckInActivity"
             android:exported="false"
@@ -406,6 +408,98 @@
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
         </service>
+
+        <!-- Quick Settings (15.1): the next event of this phone's calendar. -->
+        <service
+            android:name=".ui.tiles.CalendarTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_calendar"
+            android:label="@string/tile_calendar_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <!-- Quick Settings (15.1): the last mood; a tap opens the faces. -->
+        <service
+            android:name=".ui.tiles.MoodTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_mood"
+            android:label="@string/tile_mood_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <!-- Quick Settings (15.1): the habits and tasks left. ACTIVE_TILE: the shade keeps its last words, ActiveTiles says when to look again. -->
+        <service
+            android:name=".ui.tiles.TodayTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_today"
+            android:label="@string/tile_today_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.ACTIVE_TILE"
+                android:value="true" />
+        </service>
+
+        <!-- Quick Settings (15.1): the last sync, and one at a tap. -->
+        <service
+            android:name=".ui.tiles.SyncTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_sync"
+            android:label="@string/tile_sync_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.ACTIVE_TILE"
+                android:value="true" />
+        </service>
+
+        <!-- Quick Settings (15.1): Screen-share safe, on or off. -->
+        <service
+            android:name=".ui.tiles.ShareSafeTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_share_safe"
+            android:label="@string/tile_share_safe_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.ACTIVE_TILE"
+                android:value="true" />
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
+        </service>
+
+        <!-- What a tile opens over whatever is on screen (15.1), as the Mood widget's check-in: see-through, out of the recents. -->
+        <activity
+            android:name=".ui.tiles.CalendarPanelActivity"
+            android:exported="false"
+            android:label="@string/tile_calendar_label"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|density|fontScale"
+            android:theme="@style/Theme.PixelBrainReader.OverHome" />
+        <activity
+            android:name=".ui.tiles.TodayPanelActivity"
+            android:exported="false"
+            android:label="@string/tile_today_label"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|density|fontScale"
+            android:theme="@style/Theme.PixelBrainReader.OverHome" />
 
         <!-- v14 (WO2): the watch companion's messages, on /pbr/ only. Exported for Play services, which
              binds it and checks the call itself (WearableListenerService refuses any other caller), and

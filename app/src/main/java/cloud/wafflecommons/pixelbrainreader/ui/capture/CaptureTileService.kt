@@ -4,14 +4,14 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.graphics.drawable.Icon
 import android.service.quicksettings.Tile
-import android.service.quicksettings.TileService
 import cloud.wafflecommons.pixelbrainreader.R
+import cloud.wafflecommons.pixelbrainreader.ui.tiles.ShadeTileService
 
 /**
  * Quick Settings tile (X4, 12.21): opens the capture screen, over the lock screen too, since that
  * screen shows nothing of the vault and leads nowhere else (the owner's D6).
  */
-class CaptureTileService : TileService() {
+class CaptureTileService : ShadeTileService() {
 
     override fun onStartListening() {
         super.onStartListening()

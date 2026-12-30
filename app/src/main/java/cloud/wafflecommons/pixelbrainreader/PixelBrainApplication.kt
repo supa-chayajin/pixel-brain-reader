@@ -58,6 +58,7 @@ class PixelBrainApplication : Application(), Configuration.Provider {
     @Inject lateinit var watchStatePublisher: dagger.Lazy<cloud.wafflecommons.pixelbrainreader.data.wear.WatchStatePublisher>
     @Inject lateinit var secondDevicePolicy: dagger.Lazy<cloud.wafflecommons.pixelbrainreader.data.device.SecondDevicePolicy>
     @Inject lateinit var pulledMoveFollower: dagger.Lazy<cloud.wafflecommons.pixelbrainreader.data.repository.PulledMoveFollower>
+    @Inject lateinit var activeTiles: dagger.Lazy<cloud.wafflecommons.pixelbrainreader.ui.tiles.ActiveTiles>
 
     /** Application-scoped coroutine scope — survives Activity recreation. */
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + cloud.wafflecommons.pixelbrainreader.di.AppScopeErrors.handler)
@@ -126,6 +127,8 @@ class PixelBrainApplication : Application(), Configuration.Provider {
         // v14 (WO2): the watch companion's state, sent when it changes while a watch is nearby. A
         // read-only device sends it too (marked read-only): it shows, and refuses every action.
         appScope.launch { safely("Watch state") { watchStatePublisher.get().start(appScope) } }
+        // 15.1 (QT): the tiles whose last words the shade keeps, told when they change.
+        appScope.launch { safely("Quick Settings tiles") { activeTiles.get().start() } }
     }
 
     /**

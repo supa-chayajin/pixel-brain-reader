@@ -13,6 +13,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.DoNotDisturbOn
 import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.Language
@@ -166,6 +167,7 @@ private fun iconOf(permission: AppPermission): ImageVector = when (permission.ke
     "location" -> Icons.Rounded.LocationOn
     "precise_location" -> Icons.Rounded.MyLocation
     "microphone" -> Icons.Rounded.Mic
+    "calendar" -> Icons.Rounded.CalendarMonth
     "health" -> Icons.Rounded.HealthAndSafety
     "internet" -> Icons.Rounded.Language
     else -> Icons.Rounded.Shield

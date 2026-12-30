@@ -2,13 +2,14 @@ package cloud.wafflecommons.pixelbrainreader.ui.focus
 
 import android.graphics.drawable.Icon
 import android.service.quicksettings.Tile
-import android.service.quicksettings.TileService
 import cloud.wafflecommons.pixelbrainreader.R
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.focus.FocusRepository
 import cloud.wafflecommons.pixelbrainreader.data.focus.FocusSession
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModeBlocks
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
+import cloud.wafflecommons.pixelbrainreader.ui.tiles.ShadeTile
+import cloud.wafflecommons.pixelbrainreader.ui.tiles.ShadeTileService
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -23,7 +24,7 @@ import javax.inject.Inject
  * unavailable on a read-only device (a session logs and earns XP).
  */
 @AndroidEntryPoint
-class FocusTileService : TileService() {
+class FocusTileService : ShadeTileService() {
 
     @Inject lateinit var repository: FocusRepository
     @Inject lateinit var modes: ModesRepository
@@ -69,7 +70,6 @@ class FocusTileService : TileService() {
     private fun render(session: FocusSession?, hiddenIn: String?) {
         val tile = qsTile ?: return
         tile.label = getString(R.string.tile_focus_label)
-        tile.icon = Icon.createWithResource(this, R.drawable.ic_tile_focus)
         when {
             VaultWriteGate.readOnly -> {
                 tile.state = Tile.STATE_UNAVAILABLE
@@ -89,6 +89,7 @@ class FocusTileService : TileService() {
                 tile.subtitle = "${FocusSession.DEFAULT_MINUTES} min"
             }
         }
+        tile.icon = Icon.createWithResource(this, ShadeTile.FOCUS.shown(on = tile.state == Tile.STATE_ACTIVE))
         tile.updateTile()
     }
 }

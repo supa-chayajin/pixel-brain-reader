@@ -612,4 +612,13 @@ class MarkdownBurnerRoundTripTest {
         assertFalse(md.contains("places"))
         assertTrue(md.startsWith("---\ndate: $dateStr\ncustom_key: kept\n---\n"))
     }
+
+    @Test
+    fun `a burned note holds nothing the board has no place for`() {
+        val empty = MarkdownBurner.burn(DailyDashboardEntity(date = date, dailyMantra = "", ideasContent = "", notesContent = ""), emptyList(), emptyList())
+        assertEquals("", DailyMarkdownParser.parse(date, empty, keepOthers = true).notes)
+        for (md in listOf(burnMaximal(), burnMaximal("date: $date\ntags:\n  - a\n"))) {
+            assertEquals(DailyMarkdownParser.parse(date, md).notes, DailyMarkdownParser.parse(date, md, keepOthers = true).notes)
+        }
+    }
 }

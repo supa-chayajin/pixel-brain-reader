@@ -73,6 +73,10 @@ reworded `@moi` line, a hand-off ticked on the desktop). It never pulls, never r
 touches the vault's files, Room or today's board: only git's own refs and objects. It only posts
 notices; the owner's tap runs the sync. Asked for on 2026-11-27, placed first in 15.0 on 2026-12-17.
 
+**The Sync tile (owner, 2026-12-30, 15.1's QT)** in Quick Settings is the same gesture as the app's button: one
+tap, one sync, without opening the app. Its job runs within five minutes of the tap, once, or not at all, so
+that Android can never run it hours later (`SyncNowWorker`). Nothing schedules it.
+
 ## 7. The daily note round-trips losslessly
 
 Whatever Room holds for the daily board must survive `MarkdownBurner.burn` →

@@ -49,6 +49,10 @@ class WidgetCheckInViewModel @Inject constructor(
     /** When the face was tapped, to the minute: the check-in's own time, which the sheet shows and doesn't change. */
     val at: StateFlow<LocalDateTime?> = _at.asStateFlow()
 
+    /** When the sheet opened, to the minute; null in a sheet the system brought back without this. */
+    var opened: LocalDateTime? = null
+        private set
+
     private val _failed = MutableStateFlow(false)
 
     /** The face couldn't be written: there is nothing to complete. */
@@ -58,6 +62,12 @@ class WidgetCheckInViewModel @Inject constructor(
     private var writing: Deferred<QuickCheckIn?>? = null
     private var draft: MoodCheckInDraft? = null
     private var ended = false
+
+    /** The sheet opens: with the face the widget's tap picked, or on its faces ([score] null: the Mood tile, 15.1's QT). */
+    fun open(score: Int?) {
+        opened = LocalDateTime.now().truncatedTo(ChronoUnit.MINUTES)
+        if (score != null) log(score)
+    }
 
     /**
      * Writes the check-in of [score] for right now, once for this sheet, and earns the widget's XP. A
@@ -101,8 +111,9 @@ class WidgetCheckInViewModel @Inject constructor(
         }
     }
 
-    /** What the sheet holds now, at each change. */
+    /** What the sheet holds now, at each change. Opened on its faces, its first one is the check-in: written at once. */
     fun picked(draft: MoodCheckInDraft) {
+        log(draft.score)
         this.draft = draft
     }
 

@@ -38,8 +38,9 @@ import javax.inject.Inject
  * opens the app's own check-in sheet over the home screen, on its energy page, the face already saved
  * ([WidgetCheckInViewModel]). The window is see-through and holds nothing but the sheet, out of the
  * recents, and it lasts while it's on screen: Save, a swipe, Back, a tap beside the sheet, the Home
- * gesture and the screen turning off all end it, and what was picked is kept. Not exported: only the
- * widget opens it.
+ * gesture and the screen turning off all end it, and what was picked is kept. The Mood tile (15.1's QT)
+ * opens the same sheet over whatever is on screen, on its faces: the one tapped there is saved at once.
+ * Not exported: only the widget and the tile open it.
  */
 @AndroidEntryPoint
 class WidgetCheckInActivity : ComponentActivity() {
@@ -58,7 +59,7 @@ class WidgetCheckInActivity : ComponentActivity() {
             window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         }
         val score = scoreOf(intent.action)
-        if (score == null) {
+        if (score == null && intent.action != ACTION_FACES) {
             finish()
             return
         }
@@ -68,13 +69,14 @@ class WidgetCheckInActivity : ComponentActivity() {
             finish()
             return
         }
-        if (savedInstanceState == null) checkIn.log(score)
-        if (checkIn.at.value == null) {
+        if (savedInstanceState == null) checkIn.open(score)
+        if (checkIn.opened == null) {
             // Brought back by the system without its check-in: there is nothing to complete.
             finish()
             return
         }
-        val darkIcons = homeHasDarkIcons()
+        // Over the home screen as it is; over any other, as the phone's theme most likely draws it.
+        val darkIcons = if (score != null) homeHasDarkIcons() else !resources.configuration.isNightModeActive
         val icons = if (darkIcons) SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT) else SystemBarStyle.dark(Color.TRANSPARENT)
         enableEdgeToEdge(statusBarStyle = icons)
         setContent {
@@ -84,7 +86,7 @@ class WidgetCheckInActivity : ComponentActivity() {
 
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
-    private fun Sheet(score: Int, darkIcons: Boolean) {
+    private fun Sheet(score: Int?, darkIcons: Boolean) {
         val tags by looks.availableTags.collectAsStateWithLifecycle()
         val book by looks.tagBook.collectAsStateWithLifecycle()
         val emojiSet by looks.emojiSet.collectAsStateWithLifecycle()
@@ -116,11 +118,16 @@ class WidgetCheckInActivity : ComponentActivity() {
                 onSave = checkIn::picked,
                 onDismiss = ::close,
                 initialScore = score,
-                loggedAt = at,
+                loggedAt = at ?: checkIn.opened,
                 onDraft = checkIn::picked,
-                onDelete = {
-                    checkIn.delete(sayer())
-                    finish()
+                // Nothing to delete before a face is picked.
+                onDelete = if (at == null) {
+                    null
+                } else {
+                    {
+                        checkIn.delete(sayer())
+                        finish()
+                    }
                 },
                 properties = ModalBottomSheetProperties(
                     isAppearanceLightStatusBars = darkIcons,
@@ -168,12 +175,20 @@ class WidgetCheckInActivity : ComponentActivity() {
         /** The face is in the action, so each of the widget's five taps is an intent of its own. */
         private const val ACTION_CHECK_IN = "cloud.wafflecommons.pixelbrainreader.action.WIDGET_CHECK_IN."
 
+        private const val ACTION_FACES = "cloud.wafflecommons.pixelbrainreader.action.TILE_CHECK_IN"
+
         private const val DOUBLE_TAP_MS = 600L
 
         /** The widget's tap on the face of [score] (1 to 5). */
         fun intent(context: Context, score: Int): Intent =
             Intent(context, WidgetCheckInActivity::class.java)
                 .setAction(ACTION_CHECK_IN + score)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+        /** The Mood tile's tap: the sheet on its faces. */
+        fun facesIntent(context: Context): Intent =
+            Intent(context, WidgetCheckInActivity::class.java)
+                .setAction(ACTION_FACES)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
         /** The face [action] names; null for anything but one of the widget's five. */
