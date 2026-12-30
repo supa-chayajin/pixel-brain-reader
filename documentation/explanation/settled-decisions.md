@@ -261,7 +261,9 @@ by itself 5 minutes after it leaves the screen (V2). A new face or fingerprint i
 and the password is typed once.
 
 Never store a readable copy of the password again, not even to make a background feature work:
-such a feature runs after an unlock instead (`PrivateVaultFollowUps`).
+such a feature runs after an unlock instead (`PrivateVaultFollowUps`). It is never offered to a password
+manager either (the owner, 2026-12-30, 15.1's PW): Android's keeps a copy in an account, which would open the
+journal without them. This password only: the GitHub token can still be saved.
 
 *Why:* RFC-008 asked for a password only the owner's finger opens; the app had kept it readable so
 background work could use it. The owner chose V3 for 12.18 on 2026-11-15, with face → fingerprint →

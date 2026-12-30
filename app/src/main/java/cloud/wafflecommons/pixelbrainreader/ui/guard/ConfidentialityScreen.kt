@@ -84,6 +84,7 @@ import cloud.wafflecommons.pixelbrainreader.ui.settings.SettingsPage
 import cloud.wafflecommons.pixelbrainreader.ui.settings.SettingsPageScaffold
 import cloud.wafflecommons.pixelbrainreader.ui.settings.SettingsRow
 import cloud.wafflecommons.pixelbrainreader.ui.settings.SettingsRowPadding
+import cloud.wafflecommons.pixelbrainreader.ui.utils.notForPasswordManagers
 import cloud.wafflecommons.pixelbrainreader.ui.utils.rememberSay
 import com.google.zxing.common.BitMatrix
 import kotlinx.coroutines.launch
@@ -423,7 +424,8 @@ private fun MoveToPrivateDialog(path: String, onConfirm: (String, CharArray) -> 
                     onValueChange = { title = it },
                     label = { Text("Title") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    // Beside a password, it would be offered as the name that goes with it.
+                    modifier = Modifier.fillMaxWidth().notForPasswordManagers()
                 )
                 OutlinedTextField(
                     value = password,
@@ -432,7 +434,7 @@ private fun MoveToPrivateDialog(path: String, onConfirm: (String, CharArray) -> 
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().notForPasswordManagers()
                 )
             }
         },

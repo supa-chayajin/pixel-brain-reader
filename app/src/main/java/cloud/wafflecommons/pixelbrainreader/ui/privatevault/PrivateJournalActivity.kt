@@ -70,6 +70,7 @@ import cloud.wafflecommons.pixelbrainreader.data.privatevault.VaultPasswordBindi
 import cloud.wafflecommons.pixelbrainreader.ui.components.ComposeCortexEditor
 import cloud.wafflecommons.pixelbrainreader.ui.components.CortexIconButton
 import cloud.wafflecommons.pixelbrainreader.ui.theme.PixelBrainReaderTheme
+import cloud.wafflecommons.pixelbrainreader.ui.utils.notForPasswordManagers
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -381,7 +382,7 @@ fun PrivateVaultScreen(
                     label = { Text("Master Password") },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().notForPasswordManagers()
                 )
                 Spacer(modifier = Modifier.height(16.dp))
                 FilledTonalButton(
@@ -644,7 +645,7 @@ private fun ChangePasswordDialog(viewModel: PrivateJournalViewModel, onClose: ()
                             singleLine = true,
                             enabled = !working,
                             visualTransformation = PasswordVisualTransformation(),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth().notForPasswordManagers()
                         )
                         OutlinedTextField(
                             value = new,
@@ -654,7 +655,7 @@ private fun ChangePasswordDialog(viewModel: PrivateJournalViewModel, onClose: ()
                             singleLine = true,
                             enabled = !working,
                             visualTransformation = PasswordVisualTransformation(),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth().notForPasswordManagers()
                         )
                         OutlinedTextField(
                             value = repeat,
@@ -663,7 +664,7 @@ private fun ChangePasswordDialog(viewModel: PrivateJournalViewModel, onClose: ()
                             singleLine = true,
                             enabled = !working,
                             visualTransformation = PasswordVisualTransformation(),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth().notForPasswordManagers()
                         )
                         if (state is PrivateJournalViewModel.PasswordChange.Working) {
                             LinearWavyProgressIndicator(

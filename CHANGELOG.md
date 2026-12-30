@@ -64,6 +64,9 @@ its games.
   the meeting note* still writes everything, and waits to open it. Nothing changes in Personal and Off.
 - **A new phone starts clean** (15.1's NP): Android's copy from one phone to another no longer takes the
   app's files. It would have brought the settings and the vault without the protected names, and unsaid.
+- **The journal's password stays yours** (15.1's PW, the owner's answer of 2026-12-30): Android's password
+  manager no longer offers to save it, wherever the app asks for it (the journal, a meeting's prep, moving a
+  note into the private vault). A copy there would open the journal without you. The GitHub token still can be saved.
 - **Chat keeps to the month you name** (15.1's CM): "What did I do in Lyon in March?" reads March's days
   there and no other, or a year's when you name a year, and says so when there is none; "the first week of
   March" and "in March two years ago" count too. For a month before the notes kept places, it searches them as

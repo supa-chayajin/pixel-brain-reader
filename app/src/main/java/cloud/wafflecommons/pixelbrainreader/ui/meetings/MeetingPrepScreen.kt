@@ -62,6 +62,7 @@ import cloud.wafflecommons.pixelbrainreader.ui.components.EmptyHint
 import cloud.wafflecommons.pixelbrainreader.ui.components.FormScaffold
 import cloud.wafflecommons.pixelbrainreader.ui.components.SectionCard
 import cloud.wafflecommons.pixelbrainreader.ui.privatevault.PrivateJournalActivity
+import cloud.wafflecommons.pixelbrainreader.ui.utils.notForPasswordManagers
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -502,7 +503,8 @@ private fun PasswordDialog(onUnlock: (CharArray, (Boolean) -> Unit) -> Unit, onD
                     onValueChange = { typed = it; wrong = false },
                     label = { Text("Password") },
                     singleLine = true,
-                    visualTransformation = PasswordVisualTransformation()
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.notForPasswordManagers()
                 )
                 if (wrong) Text("Wrong password", color = MaterialTheme.colorScheme.error)
             }

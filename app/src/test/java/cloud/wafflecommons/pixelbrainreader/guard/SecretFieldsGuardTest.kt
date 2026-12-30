@@ -19,10 +19,7 @@ class SecretFieldsGuardTest {
 
     /** Files whose masked fields a password manager may fill and save. */
     private val allowed = mapOf(
-        "ui/login/LoginScreen.kt" to "the GitHub token: typed again on each device, a manager is where it's kept",
-        "ui/privatevault/PrivateJournalActivity.kt" to "the private journal's password: as before 15.1, the owner's call",
-        "ui/meetings/MeetingPrepScreen.kt" to "the private journal's password, as above",
-        "ui/guard/ConfidentialityScreen.kt" to "the private journal's password, as above"
+        "ui/login/LoginScreen.kt" to "the GitHub token: typed again on each device, a manager is where it's kept"
     )
 
     private val field = Regex("(?<![A-Za-z])(?:Outlined)?TextField\\(")
