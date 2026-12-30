@@ -24,8 +24,8 @@ import java.util.zip.Inflater
 
 /**
  * The phone's confidentiality list as one QR code's text (15.0's SD4, settled decision 14): the phone
- * shows it in Settings › Confidentiality guard, a second device photographs it once and adds what it
- * reads to its own encrypted preferences; never the vault, GitHub or a commit. The text is [PREFIX],
+ * shows it in Settings › Confidentiality guard, a second device photographs it and keeps what it reads
+ * in its own encrypted preferences ([follow]); never the vault, GitHub or a commit. The text is [PREFIX],
  * then the zlib-deflated JSON (its checksum included) of the protected names and the exceptions, in
  * URL-safe Base64.
  */
@@ -100,14 +100,32 @@ object GuardListCode {
     }
 
     /**
-     * This device's settings once the phone's list is read: the phone's names and exceptions added to
-     * this device's own (a name once, ignoring case), its secrets switch kept.
+     * A device's list once its phone's is read: the [settings] the guard applies, the part the phone
+     * alone [gave], which the next read replaces, and how many names left ([gone]).
      */
-    fun merge(own: GuardSettings, phone: PhoneList): GuardSettings {
-        val terms = (own.terms + phone.terms)
-            .distinctBy { it.lowercase() }
-            .sortedBy { it.lowercase() }
-        return own.copy(terms = terms, allowed = (own.allowed + phone.allowed).distinct())
+    data class Followed(val settings: GuardSettings, val gave: PhoneList, val gone: Int)
+
+    /**
+     * [current] once the [phone]'s list is read (15.1's GL, the owner's answer of 2026-12-29): what the
+     * last read [gave] and the phone no longer has leaves, the phone's names and exceptions join this
+     * device's own (a name once, ignoring case), its secrets switch kept. What this device had by itself
+     * always stays, and is never taken for the phone's.
+     */
+    fun follow(current: GuardSettings, gave: PhoneList, phone: PhoneList): Followed {
+        val given = gave.terms.map { it.lowercase() }.toSet()
+        val ownTerms = current.terms.filter { it.lowercase() !in given }
+        val own = ownTerms.map { it.lowercase() }.toSet()
+        val brought = PhoneList(
+            terms = phone.terms.distinctBy { it.lowercase() }.filter { it.lowercase() !in own },
+            allowed = phone.allowed.distinct().filter { it !in current.allowed || it in gave.allowed }
+        )
+        val terms = (ownTerms + brought.terms).sortedBy { it.lowercase() }
+        val kept = terms.map { it.lowercase() }.toSet()
+        return Followed(
+            settings = current.copy(terms = terms, allowed = current.allowed.filter { it !in gave.allowed } + brought.allowed),
+            gave = brought,
+            gone = current.terms.count { it.lowercase() !in kept }
+        )
     }
 
     private const val BUFFER = 4_096

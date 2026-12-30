@@ -94,33 +94,35 @@ class ConfidentialityGuard @Inject constructor(
 
     /**
      * A second device reads its phone's [list] (15.0's SD4): the phone's names and exceptions join this
-     * device's own, kept with the moment; findings the new exceptions clear stop holding.
+     * device's own in the place of those the last read gave (15.1's GL), kept with the moment; findings
+     * nothing holds any more stop holding. Returns how many names left: the phone no longer has them.
      */
-    fun importPhoneList(list: GuardListCode.PhoneList, atMillis: Long) {
-        val next = synchronized(lock) {
-            val merged = GuardListCode.merge(current(), list)
-            store.savePhoneList(merged, atMillis)
-            _settings.value = merged
+    fun importPhoneList(list: GuardListCode.PhoneList, atMillis: Long): Int {
+        val followed = synchronized(lock) {
+            val next = GuardListCode.follow(current(), store.phoneGave(), list)
+            store.savePhoneList(next.settings, next.gave, atMillis)
+            _settings.value = next.settings
             // The wait it ends goes with its notice; the push the page asks next says what holds then.
             if (notifiedSignature == SecondDeviceHold.WAITING_FOR_LIST) notifiedSignature = null
             _secondDeviceHold.compareAndSet(SecondDeviceHold.WAITING_FOR_LIST, null)
-            merged
+            next
         }
-        publish(ConfidentialityScanner.stillHeld(_held.value, next), checked = false)
+        publish(ConfidentialityScanner.stillHeld(_held.value, followed.settings), checked = false)
+        return followed.gone
     }
 
     /**
      * A fresh clone ([cloud.wafflecommons.pixelbrainreader.data.device.LocalCopyReset]): what the old copy
      * held back goes with it, so the hold leaves this page and its notice. A list read from the old vault's
      * phone says nothing of the new one's: a second device waits for its own phone's again. The names it
-     * brought stay protected; what it allowed, in the old vault's notes, doesn't. Keystore-backed: off the
-     * main thread.
+     * brought stay protected until then; what it allowed, in the old vault's notes, doesn't.
+     * Keystore-backed: off the main thread.
      */
     fun afterCopyReset() {
         synchronized(lock) {
             if (store.hasPhoneList()) {
                 val kept = current().copy(allowed = emptyList())
-                store.forgetPhoneList(kept)
+                store.forgetPhoneList(kept, store.phoneGave().copy(allowed = emptyList()))
                 _settings.value = kept
             }
             notifiedSignature = null

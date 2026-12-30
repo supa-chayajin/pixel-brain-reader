@@ -453,8 +453,20 @@ internal fun phoneListLine(readAt: Long?): String =
     if (readAt == null) {
         "Not read yet: this device's changes wait, held, until it is. On your phone: Settings › Confidentiality guard › Show the code."
     } else {
-        "Read on ${Instant.ofEpochMilli(readAt).atZone(ZoneId.systemDefault()).format(READ_DATE)}. Read it again after you change the list on your phone."
+        "Read on ${Instant.ofEpochMilli(readAt).atZone(ZoneId.systemDefault()).format(READ_DATE)}. " +
+            "Read it again after you change the list on your phone: a name you removed there leaves this device too."
     }
+
+/** What the page says once the phone's code is read (15.1's GL): its [names], and those [gone] from the phone since the last read. */
+internal fun phoneListRead(names: Int, gone: Int): String {
+    val read = if (names == 1) "1 protected name" else "$names protected names"
+    val left = when (gone) {
+        0 -> ""
+        1 -> " 1 name you removed on your phone is gone from this device too."
+        else -> " $gone names you removed on your phone are gone from this device too."
+    }
+    return "Your phone's list is read: $read.$left Your changes will sync."
+}
 
 /** What is held, and what lets it go: a second device has no private vault to move a note to (15.0's SD8). */
 internal fun heldLine(items: Int, notes: Int, secondDevice: Boolean): String {

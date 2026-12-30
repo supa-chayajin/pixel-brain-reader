@@ -21,4 +21,17 @@ class HeldLineTest {
             heldLine(items = 3, notes = 2, secondDevice = true)
         )
     }
+
+    @Test
+    fun `reading the phone's code says what left with it (GL)`() {
+        assertEquals("Your phone's list is read: 1 protected name. Your changes will sync.", phoneListRead(names = 1, gone = 0))
+        assertEquals(
+            "Your phone's list is read: 4 protected names. 1 name you removed on your phone is gone from this device too. Your changes will sync.",
+            phoneListRead(names = 4, gone = 1)
+        )
+        assertEquals(
+            "Your phone's list is read: 0 protected names. 2 names you removed on your phone are gone from this device too. Your changes will sync.",
+            phoneListRead(names = 0, gone = 2)
+        )
+    }
 }

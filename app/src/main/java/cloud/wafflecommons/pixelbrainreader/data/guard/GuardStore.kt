@@ -59,18 +59,37 @@ class GuardStore @Inject constructor(
     /** When this device last read its phone's list, null before the first read (15.0's SD4). */
     fun phoneListAt(): Long? = prefs.getLong(KEY_PHONE_LIST_AT, 0L).takeIf { it > 0L }
 
-    /** The settings with the phone's list added, and the moment it was read, in one write. */
-    fun savePhoneList(settings: GuardSettings, atMillis: Long) {
+    /**
+     * What this device has from its phone's list alone (15.1's GL): the next read replaces it. Empty before
+     * the first read, and for a list 15.0 read, which didn't keep it: its names count as this device's own.
+     */
+    fun phoneGave(): GuardListCode.PhoneList {
+        val raw = prefs.getString(KEY_PHONE_GAVE, null) ?: return GuardListCode.PhoneList()
+        return try {
+            json.decodeFromString(GuardListCode.PhoneList.serializer(), raw)
+        } catch (e: IllegalArgumentException) {
+            Log.e(TAG, "What the phone gave is unreadable (${e.javaClass.simpleName}); its names stay as this device's own")
+            GuardListCode.PhoneList()
+        }
+    }
+
+    /** The settings with the phone's list in, what it alone [gave], and the moment it was read, in one write. */
+    fun savePhoneList(settings: GuardSettings, gave: GuardListCode.PhoneList, atMillis: Long) {
         prefs.edit(commit = true) {
             putString(KEY_SETTINGS, json.encodeToString(GuardSettings.serializer(), settings))
+            putString(KEY_PHONE_GAVE, json.encodeToString(GuardListCode.PhoneList.serializer(), gave))
             putLong(KEY_PHONE_LIST_AT, atMillis)
         }
     }
 
-    /** The phone's list is no longer this device's (another vault): the [settings] left without it, in one write. */
-    fun forgetPhoneList(settings: GuardSettings) {
+    /**
+     * The phone's list is no longer this device's (another vault): the [settings] left without it, in one
+     * write. What the phone [gave] of them is kept, so the next read still replaces it.
+     */
+    fun forgetPhoneList(settings: GuardSettings, gave: GuardListCode.PhoneList) {
         prefs.edit(commit = true) {
             putString(KEY_SETTINGS, json.encodeToString(GuardSettings.serializer(), settings))
+            putString(KEY_PHONE_GAVE, json.encodeToString(GuardListCode.PhoneList.serializer(), gave))
             remove(KEY_PHONE_LIST_AT)
         }
     }
@@ -88,5 +107,6 @@ class GuardStore @Inject constructor(
         const val FILE = "confidentiality_guard"
         const val KEY_SETTINGS = "settings"
         const val KEY_PHONE_LIST_AT = "phone_list_at"
+        const val KEY_PHONE_GAVE = "phone_gave"
     }
 }

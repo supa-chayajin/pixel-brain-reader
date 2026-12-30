@@ -128,9 +128,11 @@ written to either would publish the very names it protects; the work rule is "no
 data in any external tool".
 
 *A second writing device* (15.0's SD, the owner's answer of 2026-12-18): its commits pass the
-same guard with the phone's list, copied once by a QR code the phone shows, straight into the
+same guard with the phone's list, copied by a QR code the phone shows, straight into the
 second device's own encrypted preferences. The list still never reaches the vault, GitHub or a
-commit; scanning again after a change keeps the two in step.
+commit; scanning again after a change keeps the two in step: each read replaces what the phone gave
+before, so a name removed on the phone leaves the second device too, whose own names stay (15.1's
+GL, the owner's answer of 2026-12-29).
 
 ## 15. A project's live TODO is read; a mirrored TODO is only linked
 

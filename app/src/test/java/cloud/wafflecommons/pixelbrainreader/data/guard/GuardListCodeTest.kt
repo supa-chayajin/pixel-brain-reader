@@ -51,16 +51,68 @@ class GuardListCodeTest {
         assertEquals(listOf("Acme"), GuardListCode.decode(code)?.terms)
     }
 
+    private val none = GuardListCode.PhoneList()
+
     @Test
     fun `the phone's names and exceptions join this device's own, its switch kept`() {
         val own = GuardSettings(terms = listOf("acme", "Local"), detectSecrets = false, allowed = listOf(AllowEntry("a.md", "r1")))
         val phone = GuardListCode.PhoneList(listOf("ACME", "Zorg"), listOf(AllowEntry("a.md", "r1"), AllowEntry("b/", "r2")))
 
-        val merged = GuardListCode.merge(own, phone)
+        val read = GuardListCode.follow(own, none, phone)
 
-        assertEquals(listOf("acme", "Local", "Zorg"), merged.terms)
-        assertFalse(merged.detectSecrets)
-        assertEquals(listOf(AllowEntry("a.md", "r1"), AllowEntry("b/", "r2")), merged.allowed)
+        assertEquals(listOf("acme", "Local", "Zorg"), read.settings.terms)
+        assertFalse(read.settings.detectSecrets)
+        assertEquals(listOf(AllowEntry("a.md", "r1"), AllowEntry("b/", "r2")), read.settings.allowed)
+        assertEquals("only what this device didn't have by itself", GuardListCode.PhoneList(listOf("Zorg"), listOf(AllowEntry("b/", "r2"))), read.gave)
+        assertEquals(0, read.gone)
+    }
+
+    @Test
+    fun `reading the code again replaces what the phone gave, this device's own names stay (GL)`() {
+        val own = GuardSettings(terms = listOf("acme", "Local"), allowed = listOf(AllowEntry("a.md", "r1")))
+        val first = GuardListCode.follow(
+            own, none, GuardListCode.PhoneList(listOf("ACME", "Zorg", "Umbra"), listOf(AllowEntry("a.md", "r1"), AllowEntry("b/", "r2")))
+        )
+
+        // The phone dropped ACME and Zorg and an exception, and added one name.
+        val second = GuardListCode.follow(first.settings, first.gave, GuardListCode.PhoneList(listOf("umbra", "Vantage")))
+
+        assertEquals("ACME was this device's own too", listOf("acme", "Local", "umbra", "Vantage"), second.settings.terms)
+        assertEquals(listOf(AllowEntry("a.md", "r1")), second.settings.allowed)
+        assertEquals("Zorg alone left: another spelling is the same name", 1, second.gone)
+        assertEquals(GuardListCode.PhoneList(listOf("umbra", "Vantage")), second.gave)
+    }
+
+    @Test
+    fun `an empty list on the phone takes back all it gave, and nothing else (GL)`() {
+        val first = GuardListCode.follow(GuardSettings(terms = listOf("Local")), none, GuardListCode.PhoneList(listOf("Zorg", "Umbra")))
+
+        val second = GuardListCode.follow(first.settings, first.gave, none)
+
+        assertEquals(listOf("Local"), second.settings.terms)
+        assertEquals(2, second.gone)
+        assertEquals(none, second.gave)
+    }
+
+    @Test
+    fun `a list 15_0 read counts as this device's own, nothing of it leaves by itself (GL)`() {
+        val fromBefore = GuardSettings(terms = listOf("Local", "Zorg"))
+
+        val read = GuardListCode.follow(fromBefore, none, GuardListCode.PhoneList(listOf("Umbra")))
+
+        assertEquals(listOf("Local", "Umbra", "Zorg"), read.settings.terms)
+        assertEquals(0, read.gone)
+    }
+
+    @Test
+    fun `a name removed here comes back while the phone has it, and one added here stays (GL)`() {
+        val first = GuardListCode.follow(GuardSettings(), none, GuardListCode.PhoneList(listOf("Zorg", "Umbra")))
+        val changedHere = first.settings.copy(terms = listOf("Local", "Umbra"))
+
+        val second = GuardListCode.follow(changedHere, first.gave, GuardListCode.PhoneList(listOf("Zorg")))
+
+        assertEquals(listOf("Local", "Zorg"), second.settings.terms)
+        assertEquals(1, second.gone)
     }
 
     @Test

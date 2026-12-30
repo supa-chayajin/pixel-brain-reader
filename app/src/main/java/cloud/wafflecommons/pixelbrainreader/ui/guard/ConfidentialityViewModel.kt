@@ -134,8 +134,8 @@ class ConfidentialityViewModel @Inject constructor(
     }
 
     /**
-     * Reads the photo the camera app took (when [taken]): the code's list joins this device's, and
-     * whatever its commits held goes with the next push. The photo is deleted whatever happens.
+     * Reads the photo the camera app took (when [taken]): the code's list replaces what this device last
+     * read, and whatever its commits held goes with the next push. The photo is deleted whatever happens.
      */
     fun readPhoto(taken: Boolean) {
         viewModelScope.launch {
@@ -148,15 +148,10 @@ class ConfidentialityViewModel @Inject constructor(
                     list == null -> _messages.send("This code isn't a confidentiality list.")
                     else -> {
                         val at = System.currentTimeMillis()
-                        withContext(Dispatchers.IO) { guard.importPhoneList(list, at) }
+                        val gone = withContext(Dispatchers.IO) { guard.importPhoneList(list, at) }
                         _phoneListAt.value = at
                         pushScheduler.requestPush()
-                        _messages.send(
-                            when (val names = list.terms.size) {
-                                1 -> "Your phone's list is read: 1 protected name. Your changes will sync."
-                                else -> "Your phone's list is read: $names protected names. Your changes will sync."
-                            }
-                        )
+                        _messages.send(phoneListRead(list.terms.size, gone))
                         check()
                     }
                 }

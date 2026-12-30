@@ -27,12 +27,20 @@ import org.junit.Test
 class ConfidentialityGuardNoticeTest {
 
     private var listRead = false
+    private var gave = GuardListCode.PhoneList()
     private val store = mockk<GuardStore> {
         every { load() } returns GuardSettings(terms = listOf("Zorblax"), detectSecrets = false)
         every { wasReset } returns false
         every { save(any()) } just Runs
-        every { savePhoneList(any(), any()) } answers { listRead = true }
-        every { forgetPhoneList(any()) } answers { listRead = false }
+        every { savePhoneList(any(), any(), any()) } answers {
+            listRead = true
+            gave = secondArg()
+        }
+        every { forgetPhoneList(any(), any()) } answers {
+            listRead = false
+            gave = secondArg()
+        }
+        every { phoneGave() } answers { gave }
         every { hasPhoneList() } answers { listRead }
         every { phoneListAt() } answers { if (listRead) 1L else null }
     }
@@ -173,7 +181,23 @@ class ConfidentialityGuardNoticeTest {
         assertFalse("it waits for the new vault's phone", guard.ready())
         assertEquals("the names stay protected", setOf("Zorblax", "Quuxly"), guard.settings.value.terms.toSet())
         assertTrue("what the old phone allowed doesn't", guard.settings.value.allowed.isEmpty())
-        verify(exactly = 1) { store.forgetPhoneList(guard.settings.value) }
+        verify(exactly = 1) { store.forgetPhoneList(guard.settings.value, GuardListCode.PhoneList(terms = listOf("Quuxly"))) }
+
+        assertEquals("the new phone's list takes the old one's place", 1, guard.importPhoneList(GuardListCode.PhoneList(terms = listOf("Vantage")), atMillis = 2L))
+        assertEquals(listOf("Vantage", "Zorblax"), guard.settings.value.terms)
+    }
+
+    @Test
+    fun `a name the phone dropped stops holding here once its code is read again (GL)`() {
+        guard.importPhoneList(GuardListCode.PhoneList(terms = listOf("Quuxly")), atMillis = 1L)
+        guard.review(listOf(staged("Quuxly and Zorblax\n")))
+        assertEquals(2, guard.held.value.size)
+
+        val gone = guard.importPhoneList(GuardListCode.PhoneList(), atMillis = 2L)
+
+        assertEquals(1, gone)
+        assertEquals("this device's own name still holds", listOf("term:zorblax"), guard.held.value.map { it.ruleKey })
+        assertEquals(listOf("Zorblax"), guard.settings.value.terms)
     }
 
     @Test
@@ -183,6 +207,6 @@ class ConfidentialityGuardNoticeTest {
         guard.afterCopyReset()
 
         assertEquals(1, guard.settings.value.allowed.size)
-        verify(exactly = 0) { store.forgetPhoneList(any()) }
+        verify(exactly = 0) { store.forgetPhoneList(any(), any()) }
     }
 }

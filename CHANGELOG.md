@@ -23,6 +23,9 @@ games.
 
 ### Changed
 
+- **The phone's code replaces** (15.1's GL, the owner's answer of 2026-12-29): photographed again on a second
+  device, it takes the place of what the phone gave before, so a name removed on the phone leaves that device
+  too. It only added until now. The device's own names stay, those a 15.0 read brought included.
 - **The README** (15.1's RM) describes the app as it is, on the device alone and synced by hand, where it
   still told of a cloud AI and an automatic sync.
 
