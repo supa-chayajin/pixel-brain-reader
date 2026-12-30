@@ -39,6 +39,7 @@ import cloud.wafflecommons.pixelbrainreader.ui.components.ReadOnlyNotice
 import cloud.wafflecommons.pixelbrainreader.ui.components.SectionCard
 import cloud.wafflecommons.pixelbrainreader.ui.settings.SettingsPage
 import cloud.wafflecommons.pixelbrainreader.ui.settings.SettingsPageScaffold
+import cloud.wafflecommons.pixelbrainreader.ui.utils.notForPasswordManagers
 import cloud.wafflecommons.pixelbrainreader.ui.utils.rememberSay
 
 /**
@@ -115,7 +116,7 @@ fun PsnSettingsScreen(onBack: () -> Unit, viewModel: PsnSettingsViewModel = hilt
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().notForPasswordManagers()
                 )
                 Button(
                     onClick = {

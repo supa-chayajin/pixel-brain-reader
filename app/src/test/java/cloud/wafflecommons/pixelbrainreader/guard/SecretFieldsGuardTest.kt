@@ -22,8 +22,7 @@ class SecretFieldsGuardTest {
         "ui/login/LoginScreen.kt" to "the GitHub token: typed again on each device, a manager is where it's kept",
         "ui/privatevault/PrivateJournalActivity.kt" to "the private journal's password: as before 15.1, the owner's call",
         "ui/meetings/MeetingPrepScreen.kt" to "the private journal's password, as above",
-        "ui/guard/ConfidentialityScreen.kt" to "the private journal's password, as above",
-        "ui/games/PsnSettingsScreen.kt" to "the PlayStation code: next, on its own"
+        "ui/guard/ConfidentialityScreen.kt" to "the private journal's password, as above"
     )
 
     private val field = Regex("(?<![A-Za-z])(?:Outlined)?TextField\\(")

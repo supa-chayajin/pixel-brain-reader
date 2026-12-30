@@ -89,6 +89,8 @@ its games.
 - **The photo of the phone's code is read** (15.1's QC) when Android closed the app behind the camera: it
   was deleted first.
 - **The guard's page on a read-only device** (15.1's RG) no longer changes git's index.
+- **PlayStation's code stays out of password managers** (15.1), as Steam's key does: its page says the code
+  is never saved, and Android's own could have offered to.
 
 ## [15.0.0] — 2026-12-26
 
