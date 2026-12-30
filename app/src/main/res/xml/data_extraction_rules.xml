@@ -1,22 +1,32 @@
-<?xml version="1.0" encoding="utf-8"?><!--
-   Sample data extraction rules file; uncomment and customize as necessary.
-   See https://developer.android.com/about/versions/12/backup-restore#xml-changes
-   for details.
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+   Nothing of this app is backed up or copied to another phone (15.1's NP, the owner's answer of 2026-12-29): a
+   new phone starts clean, with a login and a fresh copy of the vault. What it keeps encrypted (the token, the
+   protected names) opens on this phone alone, so a copy would look complete and hold its commits to an empty
+   list. A section left out means "take everything", even with allowBackup="false": keep both, and every domain
+   (BackupRulesGuardTest).
 -->
 <data-extraction-rules>
     <cloud-backup>
-        <!-- Exclude Git Metadata and potential lock files -->
-        <exclude domain="file" path="vault/.git" />
-        <exclude domain="file" path="vault/.git/index.lock" />
-        <exclude domain="file" path="vault/.git/HEAD.lock" />
-        <exclude domain="file" path="vault/.git/config.lock" />
-        <exclude domain="file" path="vault/.git/refs/heads/master.lock" />
-        <exclude domain="file" path="vault/.git/refs/heads/main.lock" />
+        <exclude domain="root" path="." />
+        <exclude domain="file" path="." />
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="external" path="." />
+        <exclude domain="device_root" path="." />
+        <exclude domain="device_file" path="." />
+        <exclude domain="device_database" path="." />
+        <exclude domain="device_sharedpref" path="." />
     </cloud-backup>
-    <!--
     <device-transfer>
-        <include .../>
-        <exclude .../>
+        <exclude domain="root" path="." />
+        <exclude domain="file" path="." />
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="external" path="." />
+        <exclude domain="device_root" path="." />
+        <exclude domain="device_file" path="." />
+        <exclude domain="device_database" path="." />
+        <exclude domain="device_sharedpref" path="." />
     </device-transfer>
-    -->
 </data-extraction-rules>

@@ -29,6 +29,8 @@ games.
 - **Meetings on a shared screen** (15.1's MT): while screen-share safe is on, Daily and the watch's day say
   "Meeting" at its time instead of its title; so do the page it opens, which hides the notes about it too
   (they quote the title), and the reminder before it. Nothing changes in the note, nor in Personal and Off.
+- **A new phone starts clean** (15.1's NP): Android's copy from one phone to another no longer takes the
+  app's files. It would have brought the settings and the vault without the protected names, and unsaid.
 - **The README** (15.1's RM) describes the app as it is, on the device alone and synced by hand, where it
   still told of a cloud AI and an automatic sync.
 
