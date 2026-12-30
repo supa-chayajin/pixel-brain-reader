@@ -1,5 +1,6 @@
 package cloud.wafflecommons.pixelbrainreader.ui.sync
 
+import androidx.lifecycle.ViewModelStore
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.guard.CommitHeldException
 import cloud.wafflecommons.pixelbrainreader.data.remote.JGitProvider
@@ -47,6 +48,10 @@ class SyncConflictViewModelTest {
     private val stops = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     private var screen: SyncConflictViewModel? = null
     private var pendingVm: PendingConflictViewModel? = null
+
+    /** What was said over whatever is on screen, once the page had closed. */
+    private val said = mutableListOf<String>()
+    private val say: (String) -> Unit = { said += it }
 
     private val story = ConflictFile("notes/story.md", "mine\n", "theirs\n", "<<<<<<< téléphone\nmine\n=======\ntheirs\n>>>>>>> GitHub\n")
     private val habits = ConflictFile("10_Journal/data/habits.json", "{}", "{}", null)
@@ -111,12 +116,13 @@ class SyncConflictViewModelTest {
 
         vm.choose(story.path, ConflictChoice.Edited("à la main\n"))
         vm.choose(habits.path, ConflictChoice.Theirs)
-        vm.resolve()
+        vm.resolve(say)
         advanceUntilIdle()
 
         coVerify { provider.resolveConflicts(mapOf(story.path to ConflictChoice.Edited("à la main\n"), habits.path to ConflictChoice.Theirs)) }
         assertEquals(true, vm.ui.value.pushed)
         assertFalse(vm.ui.value.resolving)
+        assertTrue("the page says it", said.isEmpty())
         verify(exactly = 1) { orchestrator.requestSync(true) }
     }
 
@@ -129,7 +135,7 @@ class SyncConflictViewModelTest {
         assertTrue(vm.ui.value.waiting)
         assertEquals(emptyList<ConflictFile>(), vm.ui.value.files)
 
-        vm.resolve()
+        vm.resolve(say)
         advanceUntilIdle()
 
         coVerify { provider.resolveConflicts(emptyMap()) }
@@ -167,7 +173,7 @@ class SyncConflictViewModelTest {
         vm.choose(story.path, ConflictChoice.Mine)
         vm.choose(habits.path, ConflictChoice.Mine)
 
-        vm.resolve()
+        vm.resolve(say)
         advanceUntilIdle()
 
         assertEquals(listOf(story, other), vm.ui.value.files)
@@ -185,7 +191,7 @@ class SyncConflictViewModelTest {
         val vm = screen()
         advanceUntilIdle()
         vm.choose(story.path, ConflictChoice.Mine)
-        vm.resolve()
+        vm.resolve(say)
         advanceUntilIdle()
         assertEquals(true, vm.ui.value.pushed)
 
@@ -204,13 +210,59 @@ class SyncConflictViewModelTest {
         advanceUntilIdle()
         vm.choose(story.path, ConflictChoice.Mine)
 
-        vm.resolve()
+        vm.resolve(say)
         advanceUntilIdle()
 
         assertTrue(vm.ui.value.error!!.contains("Confidentiality"))
         assertFalse(vm.ui.value.resolving)
         assertNull(vm.ui.value.pushed)
         verify(exactly = 0) { orchestrator.requestSync(any()) }
+    }
+
+    // --- Its page closed while it resolves (15.1, SR) ---
+
+    /** The page, open on a conflict whose resolution ends with [result] after the page has closed. */
+    private fun closedWhileResolving(result: Result<Boolean>): SyncConflictViewModel {
+        val vm = screen()
+        val store = ViewModelStore().apply { put("page", vm) }
+        coEvery { provider.conflictFiles() } returns Result.success(emptyList())
+        coEvery { provider.resolveConflicts(any()) } coAnswers { store.clear(); result }
+        return vm
+    }
+
+    @Test
+    fun `its page closed meanwhile, a resolution is said and the sync still follows`() = runTest(testDispatcher) {
+        val vm = closedWhileResolving(Result.success(true))
+        advanceUntilIdle()
+
+        vm.resolve(say)
+        advanceUntilIdle()
+
+        assertEquals(listOf(resolvedLine(pushed = true)), said)
+        verify(exactly = 1) { orchestrator.requestSync(true) }
+    }
+
+    @Test
+    fun `its page closed meanwhile, a held resolution is said`() = runTest(testDispatcher) {
+        val vm = closedWhileResolving(Result.failure(CommitHeldException(emptyList())))
+        advanceUntilIdle()
+
+        vm.resolve(say)
+        advanceUntilIdle()
+
+        assertTrue(said.single().contains("Confidentiality"))
+        verify(exactly = 0) { orchestrator.requestSync(any()) }
+    }
+
+    @Test
+    fun `its page closed meanwhile, a conflict that changed is said`() = runTest(testDispatcher) {
+        val vm = closedWhileResolving(Result.failure(ConflictChangedException(listOf(story.path))))
+        advanceUntilIdle()
+
+        vm.resolve(say)
+        advanceUntilIdle()
+
+        assertTrue(said.single().startsWith("GitHub changed again"))
     }
 
     // --- The banner and the Settings row ---

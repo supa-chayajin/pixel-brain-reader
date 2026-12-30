@@ -48,6 +48,7 @@ import cloud.wafflecommons.pixelbrainreader.ui.components.ReadOnlyNotice
 import cloud.wafflecommons.pixelbrainreader.ui.components.SectionCard
 import cloud.wafflecommons.pixelbrainreader.ui.utils.launchToTheEnd
 import cloud.wafflecommons.pixelbrainreader.ui.utils.pageOpen
+import cloud.wafflecommons.pixelbrainreader.ui.utils.rememberSay
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
@@ -121,8 +122,11 @@ class HandoffViewModel @Inject constructor(
 
     fun typed(place: HandoffPlace, draft: HandoffDraft) = drafts.keep(place, draft)
 
-    /** Appends the hand-off to the project's `Handoff.md` (read from disk first), then [onSent] if the page is still open. */
-    fun send(place: HandoffPlace, project: ProjectSummary, kind: String?, text: String, onSent: () -> Unit) {
+    /**
+     * Appends the hand-off to the project's `Handoff.md` (read from disk first), then [onSent] if the page
+     * is still open; [say] tells of one that couldn't be saved after it closed (15.1).
+     */
+    fun send(place: HandoffPlace, project: ProjectSummary, kind: String?, text: String, say: (String) -> Unit, onSent: () -> Unit) {
         if (_sending.value || text.isBlank()) return
         _sending.value = true
         launchToTheEnd {
@@ -133,7 +137,8 @@ class HandoffViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _messages.send("Couldn't save the hand-off: ${e.message}")
+                val line = "Couldn't save the hand-off: ${e.message}"
+                if (pageOpen) _messages.send(line) else say(line)
             } finally {
                 _sending.value = false
             }
@@ -160,6 +165,7 @@ fun HandoffScreen(
     val projects by viewModel.projects.collectAsStateWithLifecycle()
     val sending by viewModel.sending.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val say = rememberSay()
     LaunchedEffect(Unit) { viewModel.messages.collect { snackbarHostState.showSnackbar(it) } }
 
     val place = remember(initialRoot, initialText) { HandoffPlace(initialRoot?.takeIf { it.isNotBlank() }, initialText) }
@@ -215,7 +221,7 @@ fun HandoffScreen(
                     minLines = 3
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Button(enabled = !readOnly && !sending && chosen != null && text.isNotBlank(), shapes = ButtonDefaults.shapes(), onClick = { chosen?.let { viewModel.send(place, it, kind, text, onSent) } }) {
+                    Button(enabled = !readOnly && !sending && chosen != null && text.isNotBlank(), shapes = ButtonDefaults.shapes(), onClick = { chosen?.let { viewModel.send(place, it, kind, text, say, onSent) } }) {
                         Text("Hand off")
                     }
                     if (sending) LoadingIndicator(modifier = Modifier.size(24.dp))

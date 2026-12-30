@@ -31,6 +31,10 @@ class HandoffViewModelTest {
     private val store = ViewModelStore()
     private var sent = 0
 
+    /** What was said over whatever is on screen, once the composer had closed. */
+    private val said = mutableListOf<String>()
+    private val say: (String) -> Unit = { said += it }
+
     private val project = mockk<ProjectSummary> {
         every { root } returns ROOT
         every { title } returns "A project"
@@ -79,7 +83,7 @@ class HandoffViewModelTest {
         val composer = composer()
         composer.typed(place, HandoffDraft(ROOT, "tâche", "Read the log"))
 
-        composer.send(place, project, "tâche", "Read the log") { sent++ }
+        composer.send(place, project, "tâche", "Read the log", say) { sent++ }
 
         coVerify(exactly = 1) { handoffs.add(ROOT, "A project", "tâche: Read the log", any()) }
         assertEquals(1, sent)
@@ -92,10 +96,11 @@ class HandoffViewModelTest {
         val composer = composer()
         composer.typed(place, HandoffDraft(ROOT, null, "Read the log"))
 
-        composer.send(place, project, null, "Read the log") { sent++ }
+        composer.send(place, project, null, "Read the log", say) { sent++ }
 
         assertEquals(0, sent)
         assertEquals("Read the log", composer.unsent(place)?.text)
+        assertEquals("the composer says it", emptyList<String>(), said)
     }
 
     @Test
@@ -104,13 +109,28 @@ class HandoffViewModelTest {
         coEvery { handoffs.add(any(), any(), any(), any()) } coAnswers { saved.await() }
         val composer = composer()
         composer.typed(place, HandoffDraft(ROOT, null, "Read the log"))
-        composer.send(place, project, null, "Read the log") { sent++ }
+        composer.send(place, project, null, "Read the log", say) { sent++ }
 
         store.clear()
         saved.complete(Unit)
 
         assertEquals(0, sent)
         assertNull(drafts.of(place))
+    }
+
+    @Test
+    fun `its page closed while it is saved, one that fails is said and kept (15_1's SR)`() {
+        val saved = CompletableDeferred<Unit>()
+        coEvery { handoffs.add(any(), any(), any(), any()) } coAnswers { saved.await() }
+        val composer = composer()
+        composer.typed(place, HandoffDraft(ROOT, null, "Read the log"))
+        composer.send(place, project, null, "Read the log", say) { sent++ }
+
+        store.clear()
+        saved.completeExceptionally(IOException("disk"))
+
+        assertEquals(listOf("Couldn't save the hand-off: disk"), said)
+        assertEquals("Read the log", drafts.of(place)?.text)
     }
 
     private companion object {

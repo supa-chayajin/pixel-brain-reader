@@ -67,6 +67,8 @@ import cloud.wafflecommons.pixelbrainreader.ui.settings.SettingsPage
 import cloud.wafflecommons.pixelbrainreader.ui.settings.SettingsPageScaffold
 import cloud.wafflecommons.pixelbrainreader.ui.utils.isMediumOrWider
 import cloud.wafflecommons.pixelbrainreader.ui.utils.launchToTheEnd
+import cloud.wafflecommons.pixelbrainreader.ui.utils.pageOpen
+import cloud.wafflecommons.pixelbrainreader.ui.utils.rememberSay
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -157,7 +159,8 @@ class SyncConflictViewModel @Inject constructor(
         editingPath = null
     }
 
-    fun resolve() {
+    /** Resolves with the choices made; once the page has closed, [say] tells how it ended (15.1). */
+    fun resolve(say: (String) -> Unit) {
         val chosen = choices.toMap()
         // To its end: the sync that follows brings what GitHub's side changed into the app.
         launchToTheEnd {
@@ -165,14 +168,18 @@ class SyncConflictViewModel @Inject constructor(
             jGitProvider.resolveConflicts(chosen).fold(
                 onSuccess = { pushed ->
                     _ui.update { it.copy(resolving = false, pushed = pushed) }
+                    if (!pageOpen) say(resolvedLine(pushed))
                     syncOrchestrator.requestSync(force = true)
                 },
                 onFailure = { e ->
                     if (e is ConflictChangedException) {
-                        load("GitHub changed again: choose for the files that conflict now.")
+                        val line = "GitHub changed again: choose for the files that conflict now."
+                        if (pageOpen) load(line) else say(line)
                     } else {
                         // A hold carries the guard's own message, which says where to review it.
-                        _ui.update { it.copy(resolving = false, error = e.message ?: "The resolution didn't apply.") }
+                        val line = e.message ?: "The resolution didn't apply."
+                        _ui.update { it.copy(resolving = false, error = line) }
+                        if (!pageOpen) say(line)
                     }
                 }
             )
@@ -180,19 +187,21 @@ class SyncConflictViewModel @Inject constructor(
     }
 }
 
+/** What the page says once the conflict is resolved: [pushed] now, or by the sync that follows. */
+internal fun resolvedLine(pushed: Boolean): String =
+    if (pushed) "Resolved and pushed to GitHub. A sync is bringing the app up to date."
+    else "Resolved on ${VaultWriteGate.thisDevice}. GitHub changed again meanwhile: the sync starting now sends it."
+
 @Composable
 fun SyncConflictScreen(onBack: () -> Unit, viewModel: SyncConflictViewModel = hiltViewModel()) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
+    val say = rememberSay()
     // 13.4 (S-k): the Settings frame, under Vault & device.
     SettingsPageScaffold(page = SettingsPage.SYNC_CONFLICTS, onBack = onBack) {
         if (ui.loading || ui.resolving) LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
         val pushed = ui.pushed
         if (pushed != null) {
-            Text(
-                if (pushed) "Resolved and pushed to GitHub. A sync is bringing the app up to date."
-                else "Resolved on ${VaultWriteGate.thisDevice}. GitHub changed again meanwhile: the sync starting now sends it.",
-                style = MaterialTheme.typography.bodyLarge
-            )
+            Text(resolvedLine(pushed), style = MaterialTheme.typography.bodyLarge)
             Button(onClick = onBack, shapes = ButtonDefaults.shapes()) { Text("Done") }
             return@SettingsPageScaffold
         }
@@ -210,7 +219,7 @@ fun SyncConflictScreen(onBack: () -> Unit, viewModel: SyncConflictViewModel = hi
                     "GitHub's side changed since the sync stopped, and nothing conflicts any more.",
                     style = MaterialTheme.typography.bodyLarge
                 )
-                Button(onClick = viewModel::resolve, shapes = ButtonDefaults.shapes(), enabled = !ui.resolving, modifier = Modifier.fillMaxWidth()) { Text("Resume syncing") }
+                Button(onClick = { viewModel.resolve(say) }, shapes = ButtonDefaults.shapes(), enabled = !ui.resolving, modifier = Modifier.fillMaxWidth()) { Text("Resume syncing") }
             }
             return@SettingsPageScaffold
         }
@@ -229,7 +238,7 @@ fun SyncConflictScreen(onBack: () -> Unit, viewModel: SyncConflictViewModel = hi
         }
         ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
         Button(
-            onClick = viewModel::resolve, shapes = ButtonDefaults.shapes(),
+            onClick = { viewModel.resolve(say) }, shapes = ButtonDefaults.shapes(),
             enabled = ui.files.all { it.path in viewModel.choices } && !ui.resolving && !ui.loading,
             modifier = Modifier.fillMaxWidth()
         ) { Text("Resolve and push") }

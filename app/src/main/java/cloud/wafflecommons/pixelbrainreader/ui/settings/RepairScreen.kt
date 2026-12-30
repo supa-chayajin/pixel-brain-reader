@@ -15,10 +15,10 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -26,7 +26,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.ui.components.ReadOnlyNotice
-import kotlinx.coroutines.launch
+import cloud.wafflecommons.pixelbrainreader.ui.utils.rememberSay
 
 /**
  * Settings › Vault & device › Repair (13.4, S7): the 12.x Import / Export All buttons as two repair
@@ -39,7 +39,12 @@ fun RepairScreen(onBack: () -> Unit, viewModel: RepairViewModel = hiltViewModel(
     val running by viewModel.running.collectAsStateWithLifecycle()
     val readOnly = VaultWriteGate.readOnly
     val snackbarHostState = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
+    val say = rememberSay()
+    LaunchedEffect(Unit) {
+        viewModel.results.collect {
+            snackbarHostState.showSnackbar(it.line, duration = if (it.long) SnackbarDuration.Long else SnackbarDuration.Short)
+        }
+    }
     // The tool waiting for its confirmation: a SettingsAnchors key.
     var confirming by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -88,10 +93,7 @@ fun RepairScreen(onBack: () -> Unit, viewModel: RepairViewModel = hiltViewModel(
             confirm = "Reload",
             onConfirm = {
                 confirming = null
-                viewModel.reload { ok ->
-                    val message = if (ok) "Reloaded habits, rooms and chores from the vault." else "The reload failed."
-                    scope.launch { snackbarHostState.showSnackbar(message) }
-                }
+                viewModel.reload(say)
             },
             onDismiss = { confirming = null }
         )
@@ -102,12 +104,7 @@ fun RepairScreen(onBack: () -> Unit, viewModel: RepairViewModel = hiltViewModel(
             confirm = "Write back",
             onConfirm = {
                 confirming = null
-                viewModel.writeBack { outcome ->
-                    // A file left as it is asks for a reload first: long enough to be read.
-                    val left = (outcome as? WriteBackOutcome.Done)?.left.orEmpty()
-                    val duration = if (left.isEmpty()) SnackbarDuration.Short else SnackbarDuration.Long
-                    scope.launch { snackbarHostState.showSnackbar(writeBackMessage(outcome), duration = duration) }
-                }
+                viewModel.writeBack(say)
             },
             onDismiss = { confirming = null }
         )

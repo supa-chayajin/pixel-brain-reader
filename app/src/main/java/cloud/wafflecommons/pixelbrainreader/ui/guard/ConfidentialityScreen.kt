@@ -84,6 +84,7 @@ import cloud.wafflecommons.pixelbrainreader.ui.settings.SettingsPage
 import cloud.wafflecommons.pixelbrainreader.ui.settings.SettingsPageScaffold
 import cloud.wafflecommons.pixelbrainreader.ui.settings.SettingsRow
 import cloud.wafflecommons.pixelbrainreader.ui.settings.SettingsRowPadding
+import cloud.wafflecommons.pixelbrainreader.ui.utils.rememberSay
 import com.google.zxing.common.BitMatrix
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -114,6 +115,7 @@ fun ConfidentialityScreen(
     val here = VaultWriteGate.thisDevice
 
     val snackbarHostState = remember { SnackbarHostState() }
+    val say = rememberSay()
     LaunchedEffect(Unit) { viewModel.messages.collect { snackbarHostState.showSnackbar(it) } }
 
     var addingTerm by remember { mutableStateOf(false) }
@@ -248,7 +250,7 @@ fun ConfidentialityScreen(
         MoveToPrivateDialog(
             path = path,
             onConfirm = { title, password ->
-                viewModel.moveToPrivate(path, title, password)
+                viewModel.moveToPrivate(path, title, password, say)
                 movingPath = null
             },
             onDismiss = { movingPath = null }
