@@ -411,11 +411,24 @@ class UserPreferencesRepository @Inject constructor(
         }
     }
 
+    // 15.1 (ST): the last Steam sync's outcome (`SteamStatus`, the same line). Device-only.
+    private val KEY_STEAM_STATUS = stringPreferencesKey("steam_status")
+
+    val steamStatus: Flow<String?> = setting { it[KEY_STEAM_STATUS] }
+
+    /** Keeps [encoded] as the last Steam sync's outcome; null removes it (Disconnect). */
+    suspend fun setSteamStatus(encoded: String?) {
+        context.dataStore.edit { preferences ->
+            if (encoded == null) preferences.remove(KEY_STEAM_STATUS) else preferences[KEY_STEAM_STATUS] = encoded
+        }
+    }
+
     // 13.3: a new sign-in's syncs are baselines (no session) until one saves its snapshot, so a first
-    // sync that fails or is cancelled hands it to the next run (`XboxAccount`/`PsnAccount.baselinePending`).
+    // sync that fails or is cancelled hands it to the next run (each account's `baselinePending`).
     // Device-only; absent = no baseline pending.
     private val KEY_XBOX_BASELINE = booleanPreferencesKey("xbox_baseline_pending")
     private val KEY_PSN_BASELINE = booleanPreferencesKey("psn_baseline_pending")
+    private val KEY_STEAM_BASELINE = booleanPreferencesKey("steam_baseline_pending")
 
     val xboxBaselinePending: Flow<Boolean> = setting { it[KEY_XBOX_BASELINE] == true }
 
@@ -430,6 +443,14 @@ class UserPreferencesRepository @Inject constructor(
     suspend fun setPsnBaselinePending(pending: Boolean) {
         context.dataStore.edit { preferences ->
             if (pending) preferences[KEY_PSN_BASELINE] = true else preferences.remove(KEY_PSN_BASELINE)
+        }
+    }
+
+    val steamBaselinePending: Flow<Boolean> = setting { it[KEY_STEAM_BASELINE] == true }
+
+    suspend fun setSteamBaselinePending(pending: Boolean) {
+        context.dataStore.edit { preferences ->
+            if (pending) preferences[KEY_STEAM_BASELINE] = true else preferences.remove(KEY_STEAM_BASELINE)
         }
     }
 

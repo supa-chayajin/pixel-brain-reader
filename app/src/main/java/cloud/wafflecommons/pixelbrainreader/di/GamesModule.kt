@@ -5,6 +5,8 @@ import cloud.wafflecommons.pixelbrainreader.data.games.GameTimelineSource
 import cloud.wafflecommons.pixelbrainreader.data.games.GamesRepository
 import cloud.wafflecommons.pixelbrainreader.data.games.psn.OkHttpPsnTransport
 import cloud.wafflecommons.pixelbrainreader.data.games.psn.PsnClient
+import cloud.wafflecommons.pixelbrainreader.data.games.steam.OkHttpSteamTransport
+import cloud.wafflecommons.pixelbrainreader.data.games.steam.SteamClient
 import cloud.wafflecommons.pixelbrainreader.data.games.xbox.OkHttpXboxTransport
 import cloud.wafflecommons.pixelbrainreader.data.games.xbox.XboxClient
 import dagger.Binds
@@ -32,5 +34,10 @@ abstract class GamesModule {
         @Provides
         @Singleton
         fun xboxClient(): XboxClient = XboxClient(OkHttpXboxTransport(), BuildConfig.XBOX_CLIENT_ID)
+
+        /** Nothing of the build's (15.1, ST): the owner gives their own key in Settings. */
+        @Provides
+        @Singleton
+        fun steamClient(): SteamClient = SteamClient(OkHttpSteamTransport())
     }
 }

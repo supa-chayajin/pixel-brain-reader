@@ -14,6 +14,8 @@ import androidx.work.workDataOf
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.games.psn.PsnException
 import cloud.wafflecommons.pixelbrainreader.data.games.psn.PsnSync
+import cloud.wafflecommons.pixelbrainreader.data.games.steam.SteamException
+import cloud.wafflecommons.pixelbrainreader.data.games.steam.SteamSync
 import cloud.wafflecommons.pixelbrainreader.data.games.xbox.XboxException
 import cloud.wafflecommons.pixelbrainreader.data.games.xbox.XboxSync
 import cloud.wafflecommons.pixelbrainreader.di.AppScopeErrors
@@ -24,10 +26,10 @@ import java.time.LocalTime
 import java.util.concurrent.TimeUnit
 
 /**
- * The PlayStation and Xbox syncs (RFC-009 §7, D3; XB6), twice a day, each slot pinned to its time
+ * The PlayStation, Xbox and (15.1) Steam syncs (RFC-009 §7, D3; XB6), twice a day, each slot pinned to its time
  * like the burn: at 23:40, so the 23:50 burn writes the evening's game lines, and at 06:00 for the
- * sessions that ran past midnight (D11). PSN runs first, then Xbox, each on its own: one failing
- * (or not connected) never stops the other. A failure waits for the next slot; it never touches
+ * sessions that ran past midnight (D11). PSN runs first, then Xbox, then Steam, each on its own: one failing
+ * (or not connected) never stops the next. A failure waits for the next slot; it never touches
  * the vault sync. Nothing runs on a read-only device.
  */
 @HiltWorker
@@ -35,7 +37,8 @@ class GamesSyncWorker @AssistedInject constructor(
     @Assisted appContext: Context,
     @Assisted workerParams: WorkerParameters,
     private val psnSync: PsnSync,
-    private val xboxSync: XboxSync
+    private val xboxSync: XboxSync,
+    private val steamSync: SteamSync
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
@@ -43,6 +46,7 @@ class GamesSyncWorker @AssistedInject constructor(
         if (!VaultWriteGate.readOnly) {
             syncOne("PSN", slot) { psnSync.sync() }
             syncOne("Xbox", slot) { xboxSync.sync() }
+            syncOne("Steam", slot) { steamSync.sync() }
         }
         try {
             DailyWorkScheduler.repin(WorkManager.getInstance(applicationContext), uniqueName(slot)) { buildRequest(slot) }
@@ -69,6 +73,7 @@ class GamesSyncWorker @AssistedInject constructor(
     private fun kindOf(failure: Throwable): String = when (failure) {
         is PsnException -> failure.kind.name
         is XboxException -> failure.kind.name
+        is SteamException -> failure.kind.name
         else -> failure.javaClass.simpleName
     }
 

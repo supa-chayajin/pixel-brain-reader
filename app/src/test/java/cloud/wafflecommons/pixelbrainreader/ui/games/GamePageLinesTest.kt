@@ -3,13 +3,14 @@ package cloud.wafflecommons.pixelbrainreader.ui.games
 import cloud.wafflecommons.pixelbrainreader.data.games.AchievementRecord
 import cloud.wafflecommons.pixelbrainreader.data.games.AchievementSetFile
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 import java.time.ZoneId
 
-/** The game page's achievement lines (13.3, XB2): earned first by date, then the others, by id. */
+/** The game page's achievement lines (13.3, XB2; 15.1: Steam's too): earned first by date, then the others, by id. */
 class GamePageLinesTest {
 
     private val paris = ZoneId.of("Europe/Paris")
@@ -64,6 +65,34 @@ class GamePageLinesTest {
         val odd = file("1915865634", "Ring of Ash", AchievementRecord("5", "Odd Date", earnedAt = "yesterday"))
 
         assertNull(achievementLines(listOf(odd), paris).single().earnedOn)
+    }
+
+    @Test
+    fun `a list counts what is earned, its gamerscore, and whether several titles are in it`() {
+        val one = file(
+            "1915865634", "Ring of Ash",
+            AchievementRecord("1", "First Steps", gamerscore = 10, earnedAt = "2026-11-03T20:00:00Z"), AchievementRecord("2", "Lord of Ash", gamerscore = 30)
+        )
+        val list = AchievementList(achievementLines(listOf(one), paris))
+        assertEquals(listOf(1, 10, 40), listOf(list.earned, list.gamerscoreEarned, list.gamerscore))
+        assertFalse(list.severalTitles)
+        val legacy = file("1234567890", "Ring of Ash (360)", AchievementRecord("1", "Old Steps", gamerscore = 5, earnedAt = "2026-11-02T20:00:00Z"))
+        val both = AchievementList(achievementLines(listOf(one, legacy), paris))
+        assertTrue(both.severalTitles)
+        assertEquals(listOf(2, 15, 45), listOf(both.earned, both.gamerscoreEarned, both.gamerscore))
+        assertFalse(AchievementList().severalTitles)
+    }
+
+    @Test
+    fun `Steam's ids are names, sorted as such, without a gamerscore`() {
+        val steam = file(
+            "1001", "Ring of Ash", AchievementRecord("ACH_B", "Second"), AchievementRecord("ACH_A", "First"),
+            AchievementRecord("ACH_C", "Earned", earnedAt = "2026-11-03T20:00:00Z")
+        )
+        val list = AchievementList(achievementLines(listOf(steam), paris))
+        assertEquals(listOf("ACH_C", "ACH_A", "ACH_B"), list.lines.map { it.record.id })
+        assertEquals(1, list.earned)
+        assertEquals(0, list.gamerscore)
     }
 
     @Test

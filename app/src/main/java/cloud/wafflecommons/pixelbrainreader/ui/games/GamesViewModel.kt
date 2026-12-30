@@ -27,12 +27,18 @@ import cloud.wafflecommons.pixelbrainreader.data.games.PsnSnapshot
 import cloud.wafflecommons.pixelbrainreader.data.games.PsnTitleState
 import cloud.wafflecommons.pixelbrainreader.data.games.RunningGame
 import cloud.wafflecommons.pixelbrainreader.data.games.SessionCheck
+import cloud.wafflecommons.pixelbrainreader.data.games.SteamSnapshot
+import cloud.wafflecommons.pixelbrainreader.data.games.SteamTitleState
 import cloud.wafflecommons.pixelbrainreader.data.games.XboxSnapshot
 import cloud.wafflecommons.pixelbrainreader.data.games.XboxTitleState
 import cloud.wafflecommons.pixelbrainreader.data.games.psn.PsnAccount
 import cloud.wafflecommons.pixelbrainreader.data.games.psn.PsnException
 import cloud.wafflecommons.pixelbrainreader.data.games.psn.PsnStatus
 import cloud.wafflecommons.pixelbrainreader.data.games.psn.PsnSync
+import cloud.wafflecommons.pixelbrainreader.data.games.steam.SteamAccount
+import cloud.wafflecommons.pixelbrainreader.data.games.steam.SteamException
+import cloud.wafflecommons.pixelbrainreader.data.games.steam.SteamStatus
+import cloud.wafflecommons.pixelbrainreader.data.games.steam.SteamSync
 import cloud.wafflecommons.pixelbrainreader.data.games.xbox.XboxAccount
 import cloud.wafflecommons.pixelbrainreader.data.games.xbox.XboxException
 import cloud.wafflecommons.pixelbrainreader.data.games.xbox.XboxStatus
@@ -82,7 +88,7 @@ data class GameRow(
     val art: GameArt,
     /**
      * When it was last played (13.5, FV7: the Favorites' order): the latest of its sessions' starts
-     * and both consoles' last-played times; null when never played.
+     * and the platforms' last-played times; null when never played.
      */
     val lastPlayedAt: LocalDateTime? = null
 )
@@ -92,6 +98,7 @@ data class GameRow(
  * was deleted; also a title the owner hid (13.4: the Hidden folds). [hours] is null when the console
  * doesn't say (an Xbox title without its minutes). [looksLike] (13.4, the owner's call): a page whose
  * name begins with this title, word for word, offered in one tap and never linked on its own.
+ * [neverPlayed] (15.1): a Steam game never opened, which gets no page by itself.
  */
 data class UnlinkedTitle(
     val titleId: String,
@@ -100,7 +107,8 @@ data class UnlinkedTitle(
     val lastPlayed: LocalDate?,
     val console: GameConsole = GameConsole.PSN,
     val art: GameArt = GameArtRules.initialsOnly(name),
-    val looksLike: GamePage? = null
+    val looksLike: GamePage? = null,
+    val neverPlayed: Boolean = false
 ) {
     /** The title in [GamesUiState.pendingHidden]: its console and id. */
     val foldKey: String get() = "$console:$titleId"
@@ -124,6 +132,14 @@ data class XboxLine(
     val configured: Boolean,
     val connected: Boolean,
     val status: XboxStatus?,
+    val syncing: Boolean = false,
+    val readOnly: Boolean = false
+)
+
+/** The Steam line of the tab (15.1), in every build: the key is the owner's own. [syncing] and [readOnly] as PSN's. */
+data class SteamLine(
+    val connected: Boolean,
+    val status: SteamStatus?,
     val syncing: Boolean = false,
     val readOnly: Boolean = false
 )
@@ -169,6 +185,8 @@ data class GamesUiState(
     val lastPlayedPath: String? = null,
     val psn: PsnLine = PsnLine(configured = false, connected = false, status = null, expiresInDays = null),
     val xbox: XboxLine = XboxLine(configured = false, connected = false, status = null),
+    /** Null until the first load. */
+    val steam: SteamLine? = null,
     val readOnly: Boolean = VaultWriteGate.readOnly,
     /** A game night would have started, but Do Not Disturb access isn't granted yet. */
     val askAccess: Boolean = false,
@@ -214,7 +232,7 @@ sealed interface GamesUndo {
 data class GamesMessage(val text: String, val undo: GamesUndo? = null)
 
 /**
- * The Games tab (RFC-009 §4.1; 13.3: the Xbox beside the PlayStation; 13.4: pictures, a grid, and
+ * The Games tab (RFC-009 §4.1; 13.3: the Xbox beside the PlayStation; 15.1: Steam; 13.4: pictures, a grid, and
  * nothing read while the tab isn't on screen).
  */
 @HiltViewModel
@@ -223,9 +241,11 @@ class GamesViewModel @Inject constructor(
     private val controller: GameSessionController,
     private val account: PsnAccount,
     private val xboxAccount: XboxAccount,
+    private val steamAccount: SteamAccount,
     private val clock: AppClock,
     private val psnSync: PsnSync,
     private val xboxSync: XboxSync,
+    private val steamSync: SteamSync,
     private val modesRepository: ModesRepository
 ) : ViewModel() {
 
@@ -248,7 +268,7 @@ class GamesViewModel @Inject constructor(
      * reloads): the screen calls this inside `repeatOnLifecycle(STARTED)`, so a tab left, or the app
      * sent to the background, reads nothing, and each return loads once. The first value of the
      * games files' ticks loads at once; a burst of writes (a sync's) loads once, [RELOAD_DEBOUNCE_MS]
-     * after its last one. A day change, the running session, its question, both consoles' lines and
+     * after its last one. A day change, the running session, its question, the platforms' lines and
      * their syncs load too. Each load reads the disk, then builds the rows off the main thread; a
      * newer trigger cancels a load still running.
      */
@@ -258,9 +278,11 @@ class GamesViewModel @Inject constructor(
             .debounce { tick -> if (tick.index == 0) 0L else RELOAD_DEBOUNCE_MS }
             .map { it.value }
         val session = combine(controller.running, controller.runningCheck) { running, check -> SessionInputs(running, check) }
-        val consoles = combine(account.status, xboxAccount.status, psnSync.syncing, xboxSync.syncing) { psn, xbox, psnSyncing, xboxSyncing ->
-            ConsoleInputs(psn, xbox, psnSyncing, xboxSyncing)
-        }
+        val consoles = combine(
+            combine(account.status, psnSync.syncing, ::Pair),
+            combine(xboxAccount.status, xboxSync.syncing, ::Pair),
+            combine(steamAccount.status, steamSync.syncing, ::Pair)
+        ) { psn, xbox, steam -> ConsoleInputs(psn.first, xbox.first, steam.first, psn.second, xbox.second, steam.second) }
         combine(ticks, session, consoles, clock.today) { tick, sessionInputs, consoleInputs, day -> Inputs(tick, sessionInputs, consoleInputs, day) }
             .distinctUntilChanged()
             .mapLatest { inputs -> inputs.tick to load(inputs) }
@@ -286,6 +308,7 @@ class GamesViewModel @Inject constructor(
         val pages = games.pages()
         val psn = games.snapshot()
         val xbox = games.xboxSnapshot()
+        val steam = games.steamSnapshot()
         val links = games.linksRead()
         // Every month on disk (13.4): a game's typed hours count them all, not the last year's.
         val sessions = games.allSessions()
@@ -296,6 +319,7 @@ class GamesViewModel @Inject constructor(
         // A build without a client never reads its sign-in.
         val tokens = if (account.configured) account.tokens() else null
         val xboxConnected = xboxAccount.configured && xboxAccount.isConnected()
+        val steamConnected = steamAccount.isConnected()
         val today = clock.today.value
         val zone = ZoneId.systemDefault()
         val resolve = games.resolver(pages, links.links)
@@ -311,7 +335,8 @@ class GamesViewModel @Inject constructor(
                 zone = zone,
                 covers = covers,
                 coverStamps = stamps,
-                running = inputs.session.running
+                running = inputs.session.running,
+                steam = steam
             )
         }
         val readOnly = VaultWriteGate.readOnly
@@ -349,6 +374,12 @@ class GamesViewModel @Inject constructor(
                 connected = xboxConnected,
                 status = inputs.consoles.xbox,
                 syncing = inputs.consoles.xboxSyncing,
+                readOnly = readOnly
+            ),
+            steam = SteamLine(
+                connected = steamConnected,
+                status = inputs.consoles.steam,
+                syncing = inputs.consoles.steamSyncing,
                 readOnly = readOnly
             ),
             readOnly = readOnly,
@@ -533,7 +564,14 @@ class GamesViewModel @Inject constructor(
 
     private data class SessionInputs(val running: RunningGame?, val check: SessionCheck?)
 
-    private data class ConsoleInputs(val psn: PsnStatus?, val xbox: XboxStatus?, val psnSyncing: Boolean, val xboxSyncing: Boolean)
+    private data class ConsoleInputs(
+        val psn: PsnStatus?,
+        val xbox: XboxStatus?,
+        val steam: SteamStatus?,
+        val psnSyncing: Boolean,
+        val xboxSyncing: Boolean,
+        val steamSyncing: Boolean
+    )
 
     private companion object {
         const val TAG = "GamesTab"
@@ -566,7 +604,7 @@ internal data class GamesLibraryView(
  */
 internal data class LibrarySections(val groups: Map<GameGroup, List<GameRow>>, val favorites: List<GameRow>)
 
-/** The library's rows and folds, from the pages, both consoles' snapshots and the sessions (pure, 13.3; 13.4: pictures, hidden titles, typed sessions of a page that's gone). */
+/** The library's rows and folds, from the pages, the platforms' snapshots and the sessions (pure, 13.3; 13.4: pictures, hidden titles, typed sessions of a page that's gone). */
 internal object GamesLibrary {
 
     /**
@@ -635,7 +673,8 @@ internal object GamesLibrary {
         zone: ZoneId,
         covers: Map<String, File> = emptyMap(),
         coverStamps: Map<String, Long> = emptyMap(),
-        running: RunningGame? = null
+        running: RunningGame? = null,
+        steam: SteamSnapshot? = null
     ): GamesLibraryView {
         // One cell per path: the grid's keys are the paths.
         val library = pages.distinctBy { it.path }
@@ -656,11 +695,12 @@ internal object GamesLibrary {
             playedAt.getOrPut(path) { ArrayList() }.add(day.atTime(start))
         }
         val rows = library.map { page ->
-            val (psnTitles, xboxTitles) = GameArtRules.titlesOf(page, links.links, psn, xbox)
+            val titles = GameArtRules.titlesOf(page, links.links, psn, xbox, steam)
             row(
                 page = page,
-                psn = psnTitles,
-                xbox = xboxTitles,
+                psn = titles.psn,
+                xbox = titles.xbox,
+                steam = titles.steam,
                 sessionMinutes = totals[page.path] ?: 0,
                 playedDays = playedDays[page.path].orEmpty(),
                 zone = zone,
@@ -672,10 +712,10 @@ internal object GamesLibrary {
         val byPath = rows.associateBy { it.page.path }
         val sections = sections(rows)
         val paths = library.mapTo(HashSet()) { it.path }
-        val unlinked = if (links.readable) unlinked(psn, xbox, links.links, paths, zone, library) else emptyList()
-        val hidden = if (links.readable) hidden(psn, xbox, links.links, zone) else emptyList()
+        val unlinked = if (links.readable) unlinked(psn, xbox, links.links, paths, zone, library, steam) else emptyList()
+        val hidden = if (links.readable) hidden(psn, xbox, links.links, zone, steam) else emptyList()
         val recent = today.minusDays(LAST_PLAYED_DAYS).toString()..today.toString()
-        val lastPlayed = LastPlayed.page(library, links.links, sessions.filter { it.date in recent }, psn, xbox, zone, resolve)
+        val lastPlayed = LastPlayed.page(library, links.links, sessions.filter { it.date in recent }, psn, xbox, zone, steam, resolve)
         val runningPage = running?.let { r -> library.firstOrNull { it.path == r.page } ?: OrphanedSessions.movedTo(r.page, library) }
         val runningTitle = running?.let { r -> runningPage?.title ?: fileTitle(r.page) }
         val runningArt = runningTitle?.let { title -> runningPage?.let { byPath[it.path]?.art } ?: GameArtRules.initialsOnly(title) }
@@ -693,11 +733,11 @@ internal object GamesLibrary {
     }
 
     /**
-     * [page]'s row; [psn] and [xbox] are the page's linked titles of each console. The hours add both
-     * consoles' totals once either measures the game, else `played_before` plus the sessions (XB3);
-     * the picture is the owner's [ownCover] (13.4, P5), else PlayStation's, else Xbox's (P7), else the
+     * [page]'s row; [psn], [xbox] and [steam] are the page's linked titles of each platform. The hours add
+     * their totals once one measures the game, else `played_before` plus the sessions (XB3); the picture
+     * is the owner's [ownCover] (13.4, P5), else PlayStation's, else Xbox's (P7), else Steam's, else the
      * initials, by [GameArtRules.of]. [ownCoverStamp]: the cover's last change, so a replaced one loads again.
-     * [playedAt] (13.5): the sessions' starts; with both consoles' last-played times and [playedDays]
+     * [playedAt] (13.5): the sessions' starts; with the platforms' last-played times and [playedDays]
      * (at midnight) they make the row's [GameRow.lastPlayedAt].
      */
     fun row(
@@ -709,32 +749,35 @@ internal object GamesLibrary {
         zone: ZoneId,
         ownCover: File? = null,
         ownCoverStamp: Long = 0L,
-        playedAt: List<LocalDateTime> = emptyList()
+        playedAt: List<LocalDateTime> = emptyList(),
+        steam: List<SteamTitleState> = emptyList()
     ): GameRow {
-        val art = GameArtRules.of(page, ownCover, psn, xbox)
-        val consolesAt = psn.mapNotNull { dateTime(it.lastPlayed, zone) } + xbox.mapNotNull { dateTime(it.lastPlayed, zone) }
+        val art = GameArtRules.of(page, ownCover, psn, xbox, steam)
+        val consolesAt = (psn.map { it.lastPlayed } + xbox.map { it.lastPlayed } + steam.map { it.lastPlayed }).mapNotNull { dateTime(it, zone) }
         return GameRow(
             page = page,
             hours = GameHours.of(
                 psn.sumOf { it.playSeconds },
                 page.playedBefore,
                 sessionMinutes,
-                xboxMinutes = xbox.sumOf { it.minutesPlayed ?: 0L }
+                xboxMinutes = xbox.sumOf { it.minutesPlayed ?: 0L },
+                steamMinutes = steam.sumOf { it.minutesPlayed }
             ),
             trophyPercent = psn.mapNotNull { it.progress }.maxOrNull(),
-            achievementPercent = xbox.mapNotNull { achievementPercent(it) }.maxOrNull(),
-            lastPlayed = (psn.mapNotNull { date(it.lastPlayed, zone) } + xbox.mapNotNull { date(it.lastPlayed, zone) } + playedDays).maxOrNull(),
+            achievementPercent = (xbox.mapNotNull { achievementPercent(it) } + steam.mapNotNull { percent(it.earned, it.total) }).maxOrNull(),
+            lastPlayed = (consolesAt.map { it.toLocalDate() } + playedDays).maxOrNull(),
             art = if (art.ownFile != null && ownCoverStamp != 0L) art.copy(ownFileStamp = ownCoverStamp) else art,
             lastPlayedAt = (consolesAt + playedAt + playedDays.map { it.atStartOfDay() }).maxOrNull()
         )
     }
 
     /**
-     * The titles no page claims, both consoles, the latest played first: no link, or a link to a page
+     * The titles no page claims, every platform, the latest played first: no link, or a link to a page
      * that isn't in [pagePaths] any more (the owner deleted it: no new page comes, the fold offers it
-     * again). Each console's hidden titles stay out; a PSN title needs play time, an Xbox one is
-     * listed whatever its minutes (null hours while Xbox doesn't say). Each carries its picture, and
-     * the page of [pages] it looks like ([GameNames.lookalike]). None of a console that left (15.1, PL).
+     * again). Each platform's hidden titles stay out; a PSN title needs play time, an Xbox one is
+     * listed whatever its minutes (null hours while Xbox doesn't say), a Steam one never opened too, last
+     * (15.1). Each carries its picture, and the page of [pages] it looks like ([GameNames.lookalike]).
+     * None of a platform that left (15.1, PL).
      */
     fun unlinked(
         psn: PsnSnapshot?,
@@ -742,32 +785,44 @@ internal object GamesLibrary {
         links: GameLinks,
         pagePaths: Set<String>,
         zone: ZoneId,
-        pages: List<GamePage> = emptyList()
+        pages: List<GamePage> = emptyList(),
+        steam: SteamSnapshot? = null
     ): List<UnlinkedTitle> {
-        fun claimed(console: GameConsole, titleId: String): Boolean = links.consolePage(console, titleId)?.let { it in pagePaths } ?: false
         val lookalikes = Lookalikes(pages)
-        val fromPsn = psn?.titles.takeIf { links.leftOf(GameConsole.PSN) == null }.orEmpty().distinctBy { it.titleId }
-            .filter { it.playSeconds > 0 && !claimed(GameConsole.PSN, it.titleId) && !links.isHidden(GameConsole.PSN, it.titleId) }
-            .map { t -> instant(t.lastPlayed) to psnTitle(t, zone).copy(looksLike = lookalikes.of(t.name)) }
-        val fromXbox = xbox?.titles.takeIf { links.leftOf(GameConsole.XBOX) == null }.orEmpty().distinctBy { it.titleId }
-            .filter { !claimed(GameConsole.XBOX, it.titleId) && !links.isHidden(GameConsole.XBOX, it.titleId) }
-            .map { t -> instant(t.lastPlayed) to xboxTitle(t, zone).copy(looksLike = lookalikes.of(t.name)) }
-        return newestFirst(fromPsn + fromXbox)
+        val free = listed(psn, xbox, steam, links).filter {
+            it.shown && links.consolePage(it.console, it.titleId) !in pagePaths && !links.isHidden(it.console, it.titleId)
+        }
+        return newestFirst(free, zone).map { it.copy(looksLike = lookalikes.of(it.name)) }
     }
 
     /**
-     * The titles the owner hid (13.4: the Hidden folds, where Unhide brings one back), both consoles,
+     * The titles the owner hid (13.4: the Hidden folds, where Unhide brings one back), every platform,
      * the latest played first. Only the titles a snapshot holds: a hidden id without one has no name; none
-     * of a console that left (15.1, PL): hidden, they wait for it.
+     * of a platform that left (15.1, PL): hidden, they wait for it.
      */
-    fun hidden(psn: PsnSnapshot?, xbox: XboxSnapshot?, links: GameLinks, zone: ZoneId): List<UnlinkedTitle> {
-        val fromPsn = psn?.titles.takeIf { links.leftOf(GameConsole.PSN) == null }.orEmpty().distinctBy { it.titleId }
-            .filter { links.isHidden(GameConsole.PSN, it.titleId) }
-            .map { t -> instant(t.lastPlayed) to psnTitle(t, zone) }
-        val fromXbox = xbox?.titles.takeIf { links.leftOf(GameConsole.XBOX) == null }.orEmpty().distinctBy { it.titleId }
-            .filter { links.isHidden(GameConsole.XBOX, it.titleId) }
-            .map { t -> instant(t.lastPlayed) to xboxTitle(t, zone) }
-        return newestFirst(fromPsn + fromXbox)
+    fun hidden(psn: PsnSnapshot?, xbox: XboxSnapshot?, links: GameLinks, zone: ZoneId, steam: SteamSnapshot? = null): List<UnlinkedTitle> =
+        newestFirst(listed(psn, xbox, steam, links).filter { links.isHidden(it.console, it.titleId) }, zone)
+
+    /** A title as its platform's last sync listed it. [shown]: not a PSN title without play time, which no list offers. */
+    private class Listed(
+        val console: GameConsole,
+        val titleId: String,
+        val name: String,
+        val minutes: Double?,
+        val lastPlayed: Instant?,
+        val imageUrl: String?,
+        val shown: Boolean = true
+    )
+
+    private fun listed(psn: PsnSnapshot?, xbox: XboxSnapshot?, steam: SteamSnapshot?, links: GameLinks): List<Listed> {
+        val all = psn?.titles.orEmpty().map {
+            Listed(GameConsole.PSN, it.titleId, it.name, (it.playSeconds / 60.0).takeIf { m -> m > 0 }, instant(it.lastPlayed), it.imageUrl, it.playSeconds > 0)
+        } + xbox?.titles.orEmpty().map {
+            Listed(GameConsole.XBOX, it.titleId, it.name, it.minutesPlayed?.toDouble(), instant(it.lastPlayed), it.imageUrl)
+        } + steam?.titles.orEmpty().map {
+            Listed(GameConsole.STEAM, it.titleId, it.name, it.minutesPlayed.toDouble().takeIf { m -> m > 0 }, it.lastPlayedAt, it.imageUrl)
+        }
+        return all.filter { links.leftOf(it.console) == null }.distinctBy { it.console to it.titleId }
     }
 
     /**
@@ -786,37 +841,21 @@ internal object GamesLibrary {
      * a link to [page]; unchanged when the title isn't linked to [page] any more (linked elsewhere
      * since: that change stays).
      */
-    fun linkedBack(links: GameLinks, console: GameConsole, titleId: String, page: String, previous: String?): GameLinks {
-        if (links.consolePage(console, titleId) != page) return links
-        return when (console) {
-            GameConsole.PSN -> links.copy(links = if (previous == null) links.links - titleId else links.links + (titleId to previous))
-            GameConsole.XBOX -> links.copy(
-                xbox = links.xbox.copy(links = if (previous == null) links.xbox.links - titleId else links.xbox.links + (titleId to previous))
-            )
-        }
-    }
-
-    private fun psnTitle(t: PsnTitleState, zone: ZoneId) = UnlinkedTitle(
-        titleId = t.titleId,
-        name = t.name,
-        hours = t.playSeconds.takeIf { it > 0 }?.let { it / 3600.0 },
-        lastPlayed = date(t.lastPlayed, zone),
-        console = GameConsole.PSN,
-        art = GameArtRules.forTitle(t.name, t.imageUrl, GameConsole.PSN)
-    )
-
-    private fun xboxTitle(t: XboxTitleState, zone: ZoneId) = UnlinkedTitle(
-        titleId = t.titleId,
-        name = t.name,
-        hours = t.minutesPlayed?.let { it / 60.0 },
-        lastPlayed = date(t.lastPlayed, zone),
-        console = GameConsole.XBOX,
-        art = GameArtRules.forTitle(t.name, t.imageUrl, GameConsole.XBOX)
-    )
+    fun linkedBack(links: GameLinks, console: GameConsole, titleId: String, page: String, previous: String?): GameLinks =
+        if (links.consolePage(console, titleId) != page) links else links.withLink(console, titleId, previous)
 
     /** Newest first; a title without a last played time goes last. */
-    private fun newestFirst(titles: List<Pair<Instant?, UnlinkedTitle>>): List<UnlinkedTitle> =
-        titles.sortedByDescending { it.first }.map { it.second }
+    private fun newestFirst(titles: List<Listed>, zone: ZoneId): List<UnlinkedTitle> = titles.sortedByDescending { it.lastPlayed }.map { t ->
+        UnlinkedTitle(
+            titleId = t.titleId,
+            name = t.name,
+            hours = t.minutes?.let { it / 60.0 },
+            lastPlayed = t.lastPlayed?.atZone(zone)?.toLocalDate(),
+            console = t.console,
+            art = GameArtRules.forTitle(t.name, t.imageUrl, t.console),
+            neverPlayed = t.console == GameConsole.STEAM && t.minutes == null
+        )
+    }
 
     /**
      * [GameNames.lookalike], asked only of a title that looks like some page's name ([GameNames.looksAlike],
@@ -837,23 +876,22 @@ internal object GamesLibrary {
 
     /** The earned share from the achievements file's total (kept in the snapshot), else titlehub's progress. */
     private fun achievementPercent(title: XboxTitleState): Int? {
-        val total = title.totalAchievements?.takeIf { it > 0 }
-        val earned = title.currentAchievements
-        return if (total != null && earned != null) (earned * 100 / total).coerceIn(0, 100) else title.progress
+        return percent(title.currentAchievements, title.totalAchievements) ?: title.progress
     }
+
+    private fun percent(earned: Int?, total: Int?): Int? =
+        if (earned != null && total != null && total > 0) (earned * 100 / total).coerceIn(0, 100) else null
 
     /** A page's title from its file name, once the page is gone (the session notification's way). */
     private fun fileTitle(path: String): String = path.substringAfterLast('/').removeSuffix(".md").replace('_', ' ')
 
     private fun instant(raw: String?): Instant? = raw?.let { runCatching { Instant.parse(it) }.getOrNull() }
 
-    private fun date(raw: String?, zone: ZoneId): LocalDate? = instant(raw)?.atZone(zone)?.toLocalDate()
-
     private fun dateTime(raw: String?, zone: ZoneId): LocalDateTime? = instant(raw)?.atZone(zone)?.toLocalDateTime()
 }
 
 /**
- * The PlayStation and Xbox lines' words (13.4, pure: the audit's status-lines-mislead). A read-only
+ * The PlayStation, Xbox and Steam lines' words (13.4, pure: the audit's status-lines-mislead). A read-only
  * device says the console syncs on the phone, a running sync says so, a sync says its day with its
  * time, and only a connected console whose last sync failed shows in the error colour.
  */
@@ -893,10 +931,27 @@ internal object GamesLines {
         }
     }
 
+    fun steam(line: SteamLine, today: LocalDate, zone: ZoneId = ZoneId.systemDefault()): String {
+        val status = line.status
+        return when {
+            line.readOnly -> "Steam syncs on your phone"
+            !line.connected -> "Connect Steam to bring play time and achievements"
+            line.syncing -> "Steam: syncing…"
+            status == null -> "Steam connected · first sync tonight at 23:40"
+            status.ok -> "Steam ✓ ${syncedLabel(status.atMillis, today, zone)}"
+            status.kind == SteamException.Kind.LINKS_UNREADABLE -> "Steam: links.json can't be read: fix it on the desktop"
+            status.kind == SteamException.Kind.KEY_REFUSED -> "Steam paused: paste a new key"
+            status.kind == SteamException.Kind.PROFILE_HIDDEN -> "Steam paused: your profile hides its games"
+            else -> "Steam: last sync failed (${status.message.ifBlank { "unknown error" }})"
+        }
+    }
+
     /** The error colour: a connected console whose last sync failed, never a status kept from before a disconnect, nor while a sync runs. */
     fun failed(line: PsnLine): Boolean = line.connected && !line.readOnly && !line.syncing && line.status?.ok == false
 
     fun failed(line: XboxLine): Boolean = line.connected && !line.readOnly && !line.syncing && line.status?.ok == false
+
+    fun failed(line: SteamLine): Boolean = line.connected && !line.readOnly && !line.syncing && line.status?.ok == false
 
     private fun days(count: Long): String = if (count == 1L) "1 day" else "$count days"
 }

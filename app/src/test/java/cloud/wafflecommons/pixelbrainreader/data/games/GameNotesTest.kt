@@ -355,6 +355,55 @@ class GameNotesTest {
         )
     }
 
+    // --- The 🏅 section (15.1, ST) -----------------------------------------------------------
+
+    private val onSteam = achievements(
+        AchievementRecord("ACH_B", "Second Wind", earnedAt = "2026-11-01T21:00:00Z"),
+        AchievementRecord("ACH_A", "First Steps", earnedAt = "2026-11-01T08:00:00Z"),
+        AchievementRecord("ACH_C", "The Hidden Boss"),
+        titleId = "1001"
+    )
+
+    @Test
+    fun `Steam's section says whose it is, without a gamerscore`() {
+        val steamIcon = SteamSection.ICON
+        val lines = SteamSection.lines(listOf(onSteam), zone)
+        assertEquals(listOf("*2 of 3 achievements · 66 %*", "", "- $steamIcon First Steps — 2026-11-01", "- $steamIcon Second Wind — 2026-11-01"), lines)
+        assertEquals("## $steamIcon Steam achievements", SteamSection.HEADING)
+        assertEquals("🏅", steamIcon)
+        val demo = achievements(AchievementRecord("ACH_D", "A Taste", earnedAt = "2026-10-01T08:00:00Z"), titleId = "1005", title = "Ring of Ash\nDemo")
+        assertEquals("- $steamIcon A Taste — 2026-10-01 · Ring of Ash Demo", SteamSection.lines(listOf(onSteam, demo), zone)[2])
+        // Its own lines, and nobody else's.
+        lines.filter { it.isNotEmpty() }.forEach { assertTrue(it, SteamSection.isDerivedLine(it) && isPlatformLine(it)) }
+        assertFalse(SteamSection.isDerivedLine("- $icon First Steps — 2026-11-01 · 10 G"))
+        assertFalse(AchievementSection.isDerivedLine(lines.first()))
+        assertFalse(SteamSection.isDerivedLine("- $steamIcon my own medal"))
+        assertFalse(SteamSection.isHeading(heading) || AchievementSection.isHeading(SteamSection.HEADING))
+    }
+
+    @Test
+    fun `the three platforms' sections read in the same order whichever syncs first`() {
+        val writers = listOf<(String) -> String>(
+            { TrophySection.apply(it, TrophySection.lines(listOf(earnedSet), zone)) },
+            { AchievementSection.apply(it, AchievementSection.lines(listOf(earnedAchievements), zone)) },
+            { SteamSection.apply(it, SteamSection.lines(listOf(onSteam), zone)) }
+        )
+        val head = "---\ngame_template: souls-like\n---\n# Ring of Ash\n\n## Bosses\n\n- [ ] One\n"
+        val orders = listOf(listOf(0, 1, 2), listOf(0, 2, 1), listOf(1, 0, 2), listOf(1, 2, 0), listOf(2, 0, 1), listOf(2, 1, 0))
+        val pages = orders.map { order -> order.fold(head) { page, i -> writers[i](page) } }
+        val whole = pages.first()
+        assertEquals(listOf("## Bosses", TrophySection.HEADING, heading, SteamSection.HEADING), whole.lines().filter { it.startsWith("## ") })
+        pages.forEachIndexed { i, page -> assertEquals("${orders[i]}", whole, page) }
+        // Written again, nothing moves; without Steam, the page as it was before it.
+        writers.forEach { assertEquals(whole, it(whole)) }
+        assertEquals(writers[1](writers[0](head)), SteamSection.apply(whole, emptyList()))
+        // The owner's next section stays below, and what they wrote in Steam's is kept.
+        val withNotes = SteamSection.apply(writers[0](head) + "\n## My notes\n\nKeep me.\n", SteamSection.lines(listOf(onSteam), zone))
+        assertTrue(withNotes, withNotes.endsWith("- ${SteamSection.ICON} Second Wind — 2026-11-01\n\n## My notes\n\nKeep me.\n"))
+        val written = withNotes.replace("\n\n## My notes", "\n\nThe last one is brutal.\n\n## My notes")
+        assertTrue(SteamSection.apply(written, emptyList()).endsWith("\n\nThe last one is brutal.\n\n## My notes\n\nKeep me.\n"))
+    }
+
     private val achievementChecklist = """
         ## Bosses
         - [ ] Beat the first knight <!--achievement:1915865634#12-->

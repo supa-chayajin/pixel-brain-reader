@@ -18,6 +18,8 @@ enum class NetPurpose(val key: String, val label: String) {
     MAPS("maps", "Game maps"),
     /** 13.3: the Xbox sign-in and its reads (Microsoft's sign-in, the Xbox network). */
     XBOX("xbox", "Xbox sync"),
+    /** 15.1 (ST): the owner's Steam library and achievements, read with their own key. */
+    STEAM("steam", "Steam sync"),
     /** 13.4: the games' pictures from the consoles' image hosts, through the games image loader only. */
     GAME_PICTURES("game_pictures", "Game pictures"),
     /** 13.4 (F7): the feeds' thumbnails, from any public https host, through the feeds' image loader only. */

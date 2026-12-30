@@ -57,8 +57,8 @@ internal fun isHeadingLine(line: String): Boolean {
  * a line the section doesn't own ([apply]'s `owns`: its summary and entry shapes) is the owner's, and
  * stays, in its order, right after the rewritten lines. Everything above the heading, and every
  * section after it, stays as written. A section that isn't there yet goes right before the line
- * `before` finds, else right after the section `after` finds when another section follows that one,
- * else at the end of the note.
+ * `before` finds, else right after the last section `after` finds when another section follows that
+ * one, else at the end of the note.
  */
 internal object PageSections {
 
@@ -119,7 +119,7 @@ internal object PageSections {
             val gap = if (head.isNotEmpty() && head.last().isNotBlank()) listOf("") else emptyList()
             return (head + gap + listOf(heading, "") + lines + "" + all.subList(next, all.size)).joinToString("\n")
         }
-        val anchor = if (after == null) -1 else all.indexOfFirst { after(it.trimEnd('\r').trim()) }
+        val anchor = if (after == null) -1 else all.indexOfLast { after(it.trimEnd('\r').trim()) }
         if (anchor >= 0) {
             val end = anchorEnd(all, anchor)
             if (end < all.size) {
@@ -175,11 +175,14 @@ object TrophySection {
         SUMMARY.matches(trimmed) || (ENTRY_STARTS.any { trimmed.startsWith(it) } && ENTRY_END.containsMatchIn(trimmed))
 
     /**
-     * [content] with its section's own lines replaced by [lines] (placed right before an existing 🎖️
+     * [content] with its section's own lines replaced by [lines] (placed right before another platform's
      * section, else appended, when absent; removed when [lines] is empty), the owner's lines kept.
      */
     fun apply(content: String, lines: List<String>): String =
-        PageSections.apply(content, HEADING, { it == HEADING }, lines, owns = ::isDerivedLine, before = AchievementSection::isHeading)
+        PageSections.apply(
+            content, HEADING, { it == HEADING }, lines, owns = ::isDerivedLine,
+            before = { AchievementSection.isHeading(it) || SteamSection.isHeading(it) }
+        )
 
     fun gradeIcon(grade: String): String = when (grade.lowercase()) {
         "platinum" -> "🏆"
@@ -233,13 +236,15 @@ object TrophyMarkers {
  * EARNED ones only, dated, and with their gamerscore when [scored]. The heading is matched whole, with or
  * without its emoji's variation selector (an editor may drop it), and written with it. Only the section's own
  * lines ([isDerivedLine]) are rewritten; the owner's stay (13.4). A page without the section gets it right
- * after the one [after] finds when another section follows, else at the end.
+ * before the line [before] finds, else right after the last one [after] finds when another section follows,
+ * else at the end.
  */
 sealed class EarnedSection(
     private val heading: String,
     val icon: String,
     val scored: Boolean,
-    private val after: (trimmedLine: String) -> Boolean
+    private val after: (trimmedLine: String) -> Boolean,
+    private val before: ((trimmedLine: String) -> Boolean)? = null
 ) {
     private val bareHeading = bare(heading)
     private val bareStart = bare("- $icon ")
@@ -285,7 +290,7 @@ sealed class EarnedSection(
 
     /** [content] with its section's own lines replaced by [lines] (placed when absent, removed when [lines] is empty), the owner's lines kept. */
     fun apply(content: String, lines: List<String>): String =
-        PageSections.apply(content, heading, ::isHeading, lines, owns = ::isDerivedLine, after = after)
+        PageSections.apply(content, heading, ::isHeading, lines, owns = ::isDerivedLine, after = after, before = before)
 
     private fun earnedOn(achievement: AchievementRecord, zone: ZoneId): LocalDate? =
         achievement.earnedAt?.let { runCatching { Instant.parse(it).atZone(zone).toLocalDate() }.getOrNull() }
@@ -297,32 +302,47 @@ sealed class EarnedSection(
 /** U+1F396 with its variation selector, an escape so no editor drops it from the source. */
 private const val XBOX_ICON = "🎖\uFE0F"
 private const val XBOX_HEADING = "## $XBOX_ICON Achievements"
+private const val STEAM_ICON = "🏅"
+private const val STEAM_HEADING = "## $STEAM_ICON Steam achievements"
 
-/** Xbox's `## 🎖️ Achievements` (13.3, XB2): after 🏆. */
+/** Xbox's `## 🎖️ Achievements` (13.3, XB2): after 🏆, before Steam's. */
 object AchievementSection : EarnedSection(
     heading = XBOX_HEADING,
     icon = XBOX_ICON,
     scored = true,
-    after = { it == TrophySection.HEADING }
+    after = { it == TrophySection.HEADING },
+    before = { SteamSection.isHeading(it) }
 ) {
     const val HEADING = XBOX_HEADING
     const val ICON = XBOX_ICON
 }
 
+/** Steam's `## 🏅 Steam achievements` (15.1), the last of the three: it says whose, since a page can hold Xbox's too. */
+object SteamSection : EarnedSection(
+    heading = STEAM_HEADING,
+    icon = STEAM_ICON,
+    scored = false,
+    after = { it == TrophySection.HEADING || AchievementSection.isHeading(it) }
+) {
+    const val HEADING = STEAM_HEADING
+    const val ICON = STEAM_ICON
+}
+
 /** A line one of the platforms' sections writes itself, [trimmed]. */
 internal fun isPlatformLine(trimmed: String): Boolean =
-    TrophySection.isDerivedLine(trimmed) || AchievementSection.isDerivedLine(trimmed)
+    TrophySection.isDerivedLine(trimmed) || AchievementSection.isDerivedLine(trimmed) || SteamSection.isDerivedLine(trimmed)
 
 /** What tells a platform's own lines under its [heading] (trimmed); null under any other: its lines are the owner's. */
 internal fun derivedLinesUnder(heading: String): ((trimmedLine: String) -> Boolean)? = when {
     heading == TrophySection.HEADING -> TrophySection::isDerivedLine
     AchievementSection.isHeading(heading) -> AchievementSection::isDerivedLine
+    SteamSection.isHeading(heading) -> SteamSection::isDerivedLine
     else -> null
 }
 
 /**
  * Achievement markers (13.3, pure), like [TrophyMarkers]: a checklist line ending with
- * `<!--achievement:<title id>#<id>-->` waits for that Xbox achievement. When it is earned the sync
+ * `<!--achievement:<title id>#<id>-->` waits for that Xbox or (15.1) Steam achievement. When it is earned the sync
  * ticks the line and adds ` ✅ yyyy-MM-dd` before the marker; a ticked line is never unticked, and a
  * line already dated isn't dated twice. In the app an unticked marked line shows as ??? until
  * revealed.
@@ -330,7 +350,7 @@ internal fun derivedLinesUnder(heading: String): ((trimmedLine: String) -> Boole
 object AchievementMarkers {
 
     private val LINE = Regex(
-        "^(\\s*[-*+]\\s+\\[)([ xX])(\\]\\s+)(.*?)(\\s*<!--\\s*achievement:([0-9]+)#([A-Za-z0-9_]+)\\s*-->\\s*)$"
+        "^(\\s*[-*+]\\s+\\[)([ xX])(\\]\\s+)(.*?)(\\s*<!--\\s*achievement:([0-9]+)#([^\\s>]+?)\\s*-->\\s*)$"
     )
 
     /** [content] with every waiting line whose achievement [earnedOn] dates ticked. */

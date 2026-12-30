@@ -24,6 +24,11 @@ class PlatformWordsTest {
             ),
             PlatformWords.before("Xbox", games, disconnects = true)
         )
+        // Steam has a key, not a sign-in.
+        assertEquals(
+            "The key is forgotten and the nightly sync stops for Steam.",
+            PlatformWords.before("Steam", games, disconnects = true, access = "key").first()
+        )
         // Already disconnected: nothing about a sign-in.
         assertEquals(
             listOf("1 game is only on PlayStation: its page goes.", "One of the pages that go holds something you added: Ring of Ash.", kept),

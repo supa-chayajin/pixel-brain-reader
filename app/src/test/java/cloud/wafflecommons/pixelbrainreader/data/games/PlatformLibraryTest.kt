@@ -379,6 +379,35 @@ class PlatformLibraryTest {
         assertEquals(PlatformGames(leaving = 1, staying = 1, ownWork = listOf("Star")), phone.library.gamesOf(GameConsole.PSN))
     }
 
+    @Test
+    fun `Steam leaves and comes back like a console, its numbers never taken for Xbox's`() = runBlocking {
+        val anvil = "30_Areas/Games/Anvil/Anvil.md"
+        val part = "${SteamSection.HEADING}\n\n*1 of 3 achievements · 33 %*\n\n- ${SteamSection.ICON} Hello again — 2025-03-02\n\n"
+        val anvilText = page("Anvil", "game_state: done") + part + "Worth a second go.\n"
+        phone.write(anvil, anvilText)
+        phone.write(ring, ringText.replace("The hard ones", part + "The hard ones"))
+        // On Xbox 22 is Bricks; on Steam it's Ring of Ash.
+        phone.games.updateLinks { it.linkConsole(GameConsole.STEAM, "22", ring).linkConsole(GameConsole.STEAM, "77", anvil) }
+        phone.write(
+            GameFiles.STEAM_SNAPSHOT,
+            """{"syncedAt":"2026-11-27T22:40:00Z","titles":[{"titleId":"22","name":"Ring of Ash"},{"titleId":"77","name":"Anvil"},{"titleId":"78","name":"Never opened"}]}"""
+        )
+        val linked = phone.games.links()
+        assertEquals(PlatformGames(leaving = 1, staying = 1, ownWork = listOf("Anvil"), listed = 3), phone.library.gamesOf(GameConsole.STEAM))
+
+        assertEquals(LeaveResult.Done(removed = 1, stayed = 1), phone.library.leave(GameConsole.STEAM))
+
+        assertFalse(phone.file(anvil).exists())
+        assertEquals("both consoles' parts stay as they were", ringText, phone.text(ring))
+        assertEquals(bricksText, phone.text(bricks))
+        assertEquals(linked.xbox, phone.games.links().xbox)
+        assertEquals(mapOf("22" to ring, "77" to anvil), phone.games.links().steam.left!!.links)
+
+        assertEquals(ComeBack.Done(pages = 1), phone.back(GameConsole.STEAM))
+        assertEquals(anvilText, phone.text(anvil))
+        assertEquals(linked, phone.games.links())
+    }
+
     // --- Coming back --------------------------------------------------------------------------------
 
     @Test

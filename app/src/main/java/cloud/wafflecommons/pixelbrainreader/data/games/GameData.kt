@@ -4,6 +4,7 @@ import cloud.wafflecommons.pixelbrainreader.data.vault.MovedPaths
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import java.security.MessageDigest
+import java.time.Instant
 
 /**
  * The files Games keeps in the vault (RFC-009 §6), all under [GameFiles.FOLDER] and written by the
@@ -16,6 +17,8 @@ object GameFiles {
     /** The last Xbox sync (13.3), written whole by each one. */
     const val XBOX_SNAPSHOT = "$FOLDER/xbox.json"
 
+    /** The last Steam sync (15.1), written whole by each one. */
+    const val STEAM_SNAPSHOT = "$FOLDER/steam.json"
     const val LINKS = "$FOLDER/links.json"
     const val CONFIG = "$FOLDER/config.json"
 
@@ -28,12 +31,14 @@ object GameFiles {
     fun achievementsFolder(console: GameConsole): String = when (console) {
         GameConsole.PSN -> "playstation"
         GameConsole.XBOX -> "xbox"
+        GameConsole.STEAM -> "steam"
     }
 
     /** The folder 12.17 to 15.0 kept it in: read until a sync has moved it (`GamesRepository.moveOldAchievements`). */
     fun oldAchievementsFolder(console: GameConsole): String? = when (console) {
         GameConsole.PSN -> "trophies"
         GameConsole.XBOX -> "achievements"
+        GameConsole.STEAM -> null
     }
 
     /** One title's achievements (or trophy list), in its platform's folder; unearned names stay there. */
@@ -61,18 +66,19 @@ object GameFiles {
     private const val MAX_NAME = 60
 }
 
-/** The consoles a sync reads (13.3). [source] is the sessions' persisted `source` value. */
+/** The platforms a sync reads (13.3; Steam since 15.1). [source] is the sessions' persisted `source` value. */
 enum class GameConsole(val source: String, val label: String) {
     PSN(GameSessionRecord.SOURCE_PSN, "PlayStation"),
-    XBOX(GameSessionRecord.SOURCE_XBOX, "Xbox");
+    XBOX(GameSessionRecord.SOURCE_XBOX, "Xbox"),
+    STEAM(GameSessionRecord.SOURCE_STEAM, "Steam");
 
     companion object {
-        /** The console that measured a session of this [source]; null for a typed one. */
+        /** The platform that measured a session of this [source]; null for a typed one. */
         fun of(source: String): GameConsole? = entries.firstOrNull { it.source == source }
     }
 }
 
-/** One console's links (13.3, Xbox): title id → page path, the titles the owner hid from the fold, and those that left with it. */
+/** One console's links (13.3, Xbox; 15.1, Steam): title id → page path, the titles the owner hid from the fold, and those that left with it. */
 @Serializable
 data class ConsoleLinks(
     val links: Map<String, String> = emptyMap(),
@@ -148,8 +154,9 @@ data class PsnTitleState(
 /**
  * PSN title → page path. [hidden] titles stay out of the "not in your library" fold; hiding a title
  * keeps its link (13.4), so a hide made while the notes' mirror was empty can't delete a real one,
- * and Unhide gives it back as it was. The Xbox titles (13.3) sit apart in [xbox], so PSN's keys read
- * and write exactly as 12.17 wrote them; the file leaves [xbox] out while it is empty. A console that
+ * and Unhide gives it back as it was. The Xbox titles (13.3) sit apart in [xbox] and Steam's (15.1) in
+ * [steam], so PSN's keys read and write exactly as 12.17 wrote them; the file leaves each out while it is
+ * empty. A console that
  * left the library (15.1, PL) has its titles in its `left` instead of its links, so nothing that reads
  * the links shows it any more; the pages it took along wait there too ([waiting]).
  */
@@ -159,18 +166,22 @@ data class GameLinks(
     val hidden: List<String> = emptyList(),
     /** 13.3: the Xbox titles, apart from PSN's keys. */
     val xbox: ConsoleLinks = ConsoleLinks(),
-    /** 15.1: what left with PlayStation; Xbox's is in [xbox]. */
-    val left: LeftPlatform? = null
+    /** 15.1: what left with PlayStation; the others' is in their own. */
+    val left: LeftPlatform? = null,
+    /** 15.1: the Steam titles, kept as Xbox's. */
+    val steam: ConsoleLinks = ConsoleLinks()
 ) {
     /** What the file says of [console]: a new platform is one line here, and one in [withConsoleLinks]. */
     private fun consoleLinks(console: GameConsole): ConsoleLinks = when (console) {
         GameConsole.PSN -> ConsoleLinks(links, hidden, left)
         GameConsole.XBOX -> xbox
+        GameConsole.STEAM -> steam
     }
 
     private fun withConsoleLinks(console: GameConsole, its: ConsoleLinks): GameLinks = when (console) {
         GameConsole.PSN -> copy(links = its.links, hidden = its.hidden, left = its.left)
         GameConsole.XBOX -> copy(xbox = its)
+        GameConsole.STEAM -> copy(steam = its)
     }
 
     fun pageOf(titleId: String): String? = links[titleId]
@@ -194,6 +205,14 @@ data class GameLinks(
     /** [titleId] of [console] linked to [page]; a hidden title comes back to the library. */
     fun linkConsole(console: GameConsole, titleId: String, page: String): GameLinks =
         consoleLinks(console).let { withConsoleLinks(console, it.copy(links = it.links + (titleId to page), hidden = it.hidden - titleId)) }
+
+    /** [titleId] of [console] linked to nothing. */
+    fun unlinkConsole(console: GameConsole, titleId: String): GameLinks = withLink(console, titleId, null)
+
+    /** [titleId] of [console] linked to [page] (null: to nothing), hidden or not as it was. */
+    fun withLink(console: GameConsole, titleId: String, page: String?): GameLinks = consoleLinks(console).let {
+        withConsoleLinks(console, it.copy(links = if (page == null) it.links - titleId else it.links + (titleId to page)))
+    }
 
     /** [titleId] of [console] hidden from the fold; its link, if any, is kept (13.4). */
     fun hideConsole(console: GameConsole, titleId: String): GameLinks =
@@ -333,9 +352,9 @@ data class GameLinks(
 data class GameSessionsMonth(val sessions: List<GameSessionRecord> = emptyList())
 
 /**
- * A session: [SOURCE_PSN] from the play time PSN measured between two syncs, [SOURCE_XBOX] (13.3)
- * from the minutes Xbox measured between two syncs (both carry the console's title, and the page is
- * found through that console's links when shown), or [SOURCE_MANUAL] from a start and a stop on the
+ * A session: [SOURCE_PSN] from the play time PSN measured between two syncs, [SOURCE_XBOX] (13.3) and
+ * [SOURCE_STEAM] (15.1) from the minutes Xbox and Steam did (each carries the console's title, and the page
+ * is found through that console's links when shown), or [SOURCE_MANUAL] from a start and a stop on the
  * phone (it carries the page). The `source` values are persisted: never rename one. [since] (13.4,
  * G1; persisted, never rename it): the earlier sync's instant (ISO) when the two syncs were more than
  * [SessionDiff.UNDATED_GAP_SECONDS] apart, so no console said which day the play was. Such a record
@@ -362,6 +381,7 @@ data class GameSessionRecord(
         const val SOURCE_PSN = "psn"
         const val SOURCE_MANUAL = "manual"
         const val SOURCE_XBOX = "xbox"
+        const val SOURCE_STEAM = "steam"
     }
 }
 
@@ -429,7 +449,35 @@ data class XboxTitleState(
     val newcomerSince: String? = null
 )
 
-/** One Xbox title's achievements, with the owner's earned dates (13.3). Unearned names stay in this file. */
+/**
+ * The last Steam sync (15.1): one entry per game the owner has there, played or not, written whole by each
+ * sync. Never the key nor the profile's number.
+ */
+@Serializable
+data class SteamSnapshot(val syncedAt: String = "", val titles: List<SteamTitleState> = emptyList())
+
+/**
+ * One Steam game as the last sync saw it. [minutesPlayed]: its whole play time, 0 for one never opened.
+ * [lastPlayed]: when its last session ended, an `Instant` string. [hasAchievements]: Steam keeps some for it.
+ * [achievementsAt]: the [lastPlayed] its achievements were read at (one played since is read again), and
+ * [earned] of [total] what was read then.
+ */
+@Serializable
+data class SteamTitleState(
+    val titleId: String,
+    val name: String,
+    val minutesPlayed: Long = 0,
+    val lastPlayed: String? = null,
+    val imageUrl: String? = null,
+    val hasAchievements: Boolean = false,
+    val achievementsAt: String? = null,
+    val earned: Int? = null,
+    val total: Int? = null
+) {
+    val lastPlayedAt: Instant? get() = lastPlayed?.let { runCatching { Instant.parse(it) }.getOrNull() }
+}
+
+/** One title's achievements, Xbox's (13.3) or Steam's (15.1, without gamerscore), with the owner's earned dates. Unearned names stay in this file. */
 @Serializable
 data class AchievementSetFile(
     val titleId: String,
@@ -449,7 +497,7 @@ data class AchievementSetFile(
 
 @Serializable
 data class AchievementRecord(
-    /** Microsoft's id, as a string. */
+    /** Microsoft's id, or Steam's name for it, as a string. */
     val id: String,
     val name: String = "",
     val description: String = "",

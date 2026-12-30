@@ -6,6 +6,7 @@ import android.util.Log
 import androidx.core.content.edit
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import cloud.wafflecommons.pixelbrainreader.data.games.steam.SteamAccess
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import javax.inject.Inject
@@ -46,6 +47,10 @@ class SecretManager @Inject constructor(
         private const val KEY_XBOX_ACCESS_EXPIRES_AT = "xbox_access_expires_at"
         private const val KEY_XBOX_REFRESH = "xbox_refresh_token"
         private const val KEY_XBOX_REFRESH_ISSUED_AT = "xbox_refresh_issued_at"
+
+        // 15.1 (ST): the Web API key the owner made on Steam, and the number of their profile.
+        private const val KEY_STEAM_KEY = "steam_web_api_key"
+        private const val KEY_STEAM_PROFILE = "steam_profile"
 
         // 15.0's EC (R43): the home spot, on the phone only, never in the vault.
         private const val KEY_HOME_LATITUDE = "places_home_latitude"
@@ -327,6 +332,29 @@ class SecretManager @Inject constructor(
             remove(KEY_XBOX_ACCESS_EXPIRES_AT)
             remove(KEY_XBOX_REFRESH)
             remove(KEY_XBOX_REFRESH_ISSUED_AT)
+        }
+    }
+
+    // --- 15.1: Steam (the owner's own key) ---------------------------------------
+
+    fun saveSteamAccess(access: SteamAccess) {
+        encryptedPrefs.edit(commit = true) {
+            putString(KEY_STEAM_KEY, access.key)
+            putString(KEY_STEAM_PROFILE, access.profile)
+        }
+    }
+
+    /** Null unless both the key and the profile are there. */
+    fun getSteamAccess(): SteamAccess? {
+        val key = encryptedPrefs.getString(KEY_STEAM_KEY, null) ?: return null
+        val profile = encryptedPrefs.getString(KEY_STEAM_PROFILE, null) ?: return null
+        return SteamAccess(key, profile)
+    }
+
+    fun clearSteamAccess() {
+        encryptedPrefs.edit(commit = true) {
+            remove(KEY_STEAM_KEY)
+            remove(KEY_STEAM_PROFILE)
         }
     }
 }

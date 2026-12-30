@@ -16,7 +16,7 @@ import javax.inject.Singleton
 
 /**
  * A game's awards on the Now playing widget (13.7, NP): the trophies of its PlayStation lists, else
- * the achievements of its Xbox titles, earned out of all of them.
+ * the achievements of its Xbox and Steam titles, earned out of all of them.
  */
 data class AwardProgress(val earned: Int, val total: Int, val kind: Kind) {
     enum class Kind { TROPHIES, ACHIEVEMENTS }
@@ -141,6 +141,7 @@ class NowPlayingReader @Inject constructor(
         val links: GameLinks,
         val psn: PsnSnapshot?,
         val xbox: XboxSnapshot?,
+        val steam: SteamSnapshot?,
         val sessions: List<GameSessionRecord>,
         val resolve: (GameSessionRecord) -> GamePage?
     ) {
@@ -150,24 +151,25 @@ class NowPlayingReader @Inject constructor(
     private suspend fun library(): Library {
         val pages = games.pages()
         val links = games.links()
-        return Library(pages, links, games.snapshot(), games.xboxSnapshot(), games.allSessions(), games.resolver(pages, links))
+        return Library(pages, links, games.snapshot(), games.xboxSnapshot(), games.steamSnapshot(), games.allSessions(), games.resolver(pages, links))
     }
 
     private suspend fun figuresOf(page: GamePage, library: Library, today: LocalDate): GameFigures {
         val mine = library.sessionsOf(page)
         val todayKey = today.toString()
         val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).toString()
-        val (psn, xbox) = GameArtRules.titlesOf(page, library.links, library.psn, library.xbox)
+        val titles = GameArtRules.titlesOf(page, library.links, library.psn, library.xbox, library.steam)
         return GameFigures(
             todayMinutes = minutesOf(page, mine.filter { it.date == todayKey }, library),
             weekMinutes = minutesOf(page, mine.filter { it.date in monday..todayKey }, library),
             hours = GameHours.of(
-                psn.sumOf { it.playSeconds },
+                titles.psn.sumOf { it.playSeconds },
                 page.playedBefore,
                 GameDays.totals(mine, library.resolve)[page.path] ?: 0,
-                xboxMinutes = xbox.sumOf { it.minutesPlayed ?: 0L }
+                xboxMinutes = titles.xbox.sumOf { it.minutesPlayed ?: 0L },
+                steamMinutes = titles.steam.sumOf { it.minutesPlayed }
             ),
-            awards = awardsOf(page, psn, library)
+            awards = awardsOf(page, titles.psn, library)
         )
     }
 
@@ -177,7 +179,7 @@ class NowPlayingReader @Inject constructor(
 
     /**
      * The trophies of [psn]'s lists (every list of each title, as the game's page counts them), else
-     * the achievements of the Xbox titles linked to [page]; null without either. Decoration: a
+     * the achievements of the Xbox and Steam titles linked to [page]; null without either. Decoration: a
      * failed read gives null.
      */
     private suspend fun awardsOf(page: GamePage, psn: List<PsnTitleState>, library: Library): AwardProgress? = try {
@@ -186,7 +188,9 @@ class NowPlayingReader @Inject constructor(
         if (trophies > 0) {
             AwardProgress(sets.sumOf { it.earnedCount }, trophies, AwardProgress.Kind.TROPHIES)
         } else {
-            val files = library.links.consoleTitles(GameConsole.XBOX, page.path).distinct().mapNotNull { games.achievementSet(GameConsole.XBOX, it) }
+            val files = listOf(GameConsole.XBOX, GameConsole.STEAM).flatMap { console ->
+                library.links.consoleTitles(console, page.path).mapNotNull { games.achievementSet(console, it) }
+            }
             val achievements = files.sumOf { it.achievements.size }
             if (achievements > 0) AwardProgress(files.sumOf { it.earnedCount }, achievements, AwardProgress.Kind.ACHIEVEMENTS) else null
         }

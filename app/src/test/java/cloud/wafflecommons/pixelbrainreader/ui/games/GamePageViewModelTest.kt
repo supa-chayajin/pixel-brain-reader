@@ -3,7 +3,10 @@ package cloud.wafflecommons.pixelbrainreader.ui.games
 import androidx.lifecycle.SavedStateHandle
 import cloud.wafflecommons.pixelbrainreader.data.capture.PhotoReader
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
+import cloud.wafflecommons.pixelbrainreader.data.games.AchievementRecord
+import cloud.wafflecommons.pixelbrainreader.data.games.AchievementSetFile
 import cloud.wafflecommons.pixelbrainreader.data.games.GameArtRules
+import cloud.wafflecommons.pixelbrainreader.data.games.GameConsole
 import cloud.wafflecommons.pixelbrainreader.data.games.GameGuidesView
 import cloud.wafflecommons.pixelbrainreader.data.games.GameLinks
 import cloud.wafflecommons.pixelbrainreader.data.games.GamePage
@@ -16,6 +19,8 @@ import cloud.wafflecommons.pixelbrainreader.data.games.GuideKind
 import cloud.wafflecommons.pixelbrainreader.data.games.GuideNote
 import cloud.wafflecommons.pixelbrainreader.data.games.NotAGameResult
 import cloud.wafflecommons.pixelbrainreader.data.games.RunningGame
+import cloud.wafflecommons.pixelbrainreader.data.games.SteamSnapshot
+import cloud.wafflecommons.pixelbrainreader.data.games.SteamTitleState
 import cloud.wafflecommons.pixelbrainreader.data.games.pictures.GamePictureSource
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
 import cloud.wafflecommons.pixelbrainreader.data.modes.Visibility
@@ -39,6 +44,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.time.LocalDate
@@ -176,6 +182,35 @@ class GamePageViewModelTest {
 
     private val folder = "30_Areas/Games/Tin_Orchard"
     private val build = GuideNote("$folder/Builds/Ember duelist.md", GuideKind.BUILD, "Ember duelist", "Ember duelist", "Fire first", pinned = true)
+
+    @Test
+    fun `a page on Steam shows its hours and achievements, a platform it isn't on never read (15-1)`() = runTest(testDispatcher) {
+        coEvery { games.links() } returns GameLinks().linkConsole(GameConsole.STEAM, "1001", path).linkConsole(GameConsole.STEAM, "1005", path)
+        coEvery { games.steamSnapshot() } returns SteamSnapshot(
+            titles = listOf(
+                SteamTitleState("1001", "Tin Orchard", minutesPlayed = 90), SteamTitleState("1005", "Tin Orchard Demo", minutesPlayed = 30),
+                SteamTitleState("1002", "Another game", minutesPlayed = 600)
+            )
+        )
+        coEvery { games.achievementSet(GameConsole.STEAM, "1001") } returns AchievementSetFile(
+            "1001", "Tin Orchard",
+            achievements = listOf(AchievementRecord("ACH_A", "First Apple"), AchievementRecord("ACH_B", "Last Apple", earnedAt = "2026-11-02T12:00:00Z"))
+        )
+        coEvery { games.achievementSet(GameConsole.STEAM, "1005") } returns null
+        val vm = viewModel()
+        runCurrent()
+
+        val state = vm.state.value
+        assertEquals("Tin Orchard", state.page?.title)
+        assertEquals(2.0, state.hours!!, 1e-9)
+        assertTrue("Steam measured it: the typed hours no longer count", state.measured)
+        assertEquals(listOf("Last Apple", "First Apple"), state.steamAchievements.lines.map { it.record.name })
+        assertEquals(1, state.steamAchievements.earned)
+        assertTrue("nothing of it in Xbox's card", state.achievements.lines.isEmpty())
+        assertEquals("both can be hidden by Not a game", 2, state.consoleTitles)
+        coVerify(exactly = 0) { games.xboxSnapshot() }
+        coVerify(exactly = 0) { games.achievementSet(GameConsole.XBOX, any()) }
+    }
 
     @Test
     fun `the page lists its guides, and the Notes card the other notes only`() = runTest(testDispatcher) {

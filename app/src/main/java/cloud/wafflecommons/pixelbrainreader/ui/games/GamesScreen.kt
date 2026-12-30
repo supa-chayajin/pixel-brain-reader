@@ -136,6 +136,7 @@ fun GamesScreen(
     onOpenGame: (String) -> Unit,
     onOpenPsn: () -> Unit,
     onOpenXbox: () -> Unit = {},
+    onOpenSteam: () -> Unit = {},
     onOpenMap: (String) -> Unit = {},
     onBack: (() -> Unit)? = null,
     onOpenNote: (String) -> Unit = {},
@@ -179,12 +180,13 @@ fun GamesScreen(
         }
     }
 
-    val actions = remember(viewModel, newGameViewModel, onOpenGame, onOpenPsn, onOpenXbox, onOpenMap, onOpenNote) {
+    val actions = remember(viewModel, newGameViewModel, onOpenGame, onOpenPsn, onOpenXbox, onOpenSteam, onOpenMap, onOpenNote) {
         GamesActions(
             onOpenGame = onOpenGame,
             onOpenMap = onOpenMap,
             onOpenPsn = onOpenPsn,
             onOpenXbox = onOpenXbox,
+            onOpenSteam = onOpenSteam,
             onStart = { picking = true },
             onStop = viewModel::stop,
             onKeepPlaying = viewModel::keepPlaying,
@@ -310,6 +312,7 @@ internal class GamesActions(
     val onOpenMap: (String) -> Unit = {},
     val onOpenPsn: () -> Unit = {},
     val onOpenXbox: () -> Unit = {},
+    val onOpenSteam: () -> Unit = {},
     val onStart: () -> Unit = {},
     val onStop: () -> Unit = {},
     val onKeepPlaying: () -> Unit = {},
@@ -427,11 +430,12 @@ internal fun GamesContent(state: GamesUiState, actions: GamesActions, modifier: 
             }
 
             // The console lines and links.json's notice, one block.
-            if (state.psn.configured || state.xbox.configured || state.linksUnreadable) {
+            if (state.psn.configured || state.xbox.configured || state.steam != null || state.linksUnreadable) {
                 item(key = "lines", span = FULL_LINE) {
                     Column(Modifier.padding(bottom = BLOCK_PAD), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (state.psn.configured) PsnLineRow(state.psn, state.today, actions.onOpenPsn)
                         if (state.xbox.configured) XboxLineRow(state.xbox, state.today, actions.onOpenXbox)
+                        state.steam?.let { SteamLineRow(it, state.today, actions.onOpenSteam) }
                         if (state.linksUnreadable) LinksNotice()
                     }
                 }
@@ -910,6 +914,11 @@ private fun PsnLineRow(psn: PsnLine, today: LocalDate, onOpenPsn: () -> Unit) =
 private fun XboxLineRow(xbox: XboxLine, today: LocalDate, onOpenXbox: () -> Unit) =
     ConsoleLineRow(GamesLines.xbox(xbox, today), GamesLines.failed(xbox), onOpenXbox)
 
+/** The Steam line (15.1), in the consoles' style; a tap opens its settings. */
+@Composable
+private fun SteamLineRow(steam: SteamLine, today: LocalDate, onOpenSteam: () -> Unit) =
+    ConsoleLineRow(GamesLines.steam(steam, today), GamesLines.failed(steam), onOpenSteam)
+
 /** A console's line, at least 48 dp tall (13.4: a tap target, the audit's small targets). */
 @Composable
 private fun ConsoleLineRow(text: String, failed: Boolean, onClick: () -> Unit) {
@@ -981,7 +990,7 @@ private fun UnlinkedRow(
 ) {
     Surface(shape = shape, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            TitleLine(title.art, title.name, facts(title.hours, title.lastPlayed, today))
+            TitleLine(title.art, title.name, facts(title, today))
             val lookalike = title.looksLike
             if (lookalike != null) {
                 Text("Looks like ${lookalike.title}?", style = MaterialTheme.typography.bodyMedium)
@@ -994,6 +1003,10 @@ private fun UnlinkedRow(
                         }
                         OutlinedButton(onClick = { actions.onCreatePage(title) }, shapes = ButtonDefaults.shapes()) { Text("Create a page") }
                     } else {
+                        // A game never opened (15.1): no sync makes its page, the owner may.
+                        if (title.neverPlayed) {
+                            OutlinedButton(onClick = { actions.onCreatePage(title) }, shapes = ButtonDefaults.shapes()) { Text("Create a page") }
+                        }
                         OutlinedButton(onClick = { actions.onLink(title) }, shapes = ButtonDefaults.shapes()) { Text("Link to a page") }
                     }
                     TextButton(onClick = { actions.onHide(title) }, shapes = ButtonDefaults.shapes()) { Text("Hide") }
@@ -1015,7 +1028,7 @@ private fun HiddenRow(
 ) {
     Surface(shape = shape, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = modifier.fillMaxWidth()) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { TitleLine(title.art, title.name, facts(title.hours, title.lastPlayed, today)) }
+            Box(Modifier.weight(1f)) { TitleLine(title.art, title.name, facts(title, today)) }
             if (!readOnly) {
                 Spacer(Modifier.width(8.dp))
                 OutlinedButton(onClick = onUnhide, shapes = ButtonDefaults.shapes()) { Text("Unhide") }
@@ -1064,10 +1077,12 @@ private fun TitleLine(art: GameArt, name: String, facts: String?) {
 }
 
 /** "4.5 h · played yesterday": the hours only when the console says (an Xbox title may not report its minutes). */
-private fun facts(played: Double?, lastPlayed: LocalDate?, today: LocalDate): String? =
-    listOfNotNull(played?.let { hours(it) }, lastPlayed?.let { "played ${dayLabel(it, today)}" })
-        .joinToString(" · ")
-        .ifEmpty { null }
+private fun facts(title: UnlinkedTitle, today: LocalDate): String? =
+    if (title.neverPlayed) {
+        "never opened"
+    } else {
+        listOfNotNull(title.hours?.let { hours(it) }, title.lastPlayed?.let { "played ${dayLabel(it, today)}" }).joinToString(" · ").ifEmpty { null }
+    }
 
 /** A grid item across the whole line: everything but the cells. */
 private val FULL_LINE: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }

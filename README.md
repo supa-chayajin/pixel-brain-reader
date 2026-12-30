@@ -16,7 +16,8 @@ Read these before changing anything. This page points to them and repeats none.
 - [The plans](documentation/plans/): the newest is the current checklist.
 - The how-tos: [a signed release](documentation/how-to/release-signed-build.md),
   [the desktop hand-off](documentation/how-to/desktop-handoff.md),
-  [the Xbox sign-in](documentation/how-to/xbox-app-registration.md).
+  [the Xbox sign-in](documentation/how-to/xbox-app-registration.md),
+  [the Steam key](documentation/how-to/steam-key.md).
 - [The changelog](CHANGELOG.md): what each version changed, the newest first.
 
 ## The modules

@@ -24,6 +24,7 @@ import cloud.wafflecommons.pixelbrainreader.ui.components.SectionCard
 /**
  * Before a platform's games leave the library (15.1, PL): Disconnect ([disconnects]), or Remove its games on
  * a platform already disconnected. What goes, what stays and what the owner had added is said first.
+ * [access]: what Disconnect forgets, a console's sign-in or Steam's key.
  */
 @Composable
 internal fun PlatformLeaveDialog(
@@ -31,14 +32,15 @@ internal fun PlatformLeaveDialog(
     games: PlatformGames?,
     disconnects: Boolean,
     onConfirm: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    access: String = PlatformWords.SIGN_IN
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (disconnects) "Disconnect $platform?" else "Remove $platform's games?") },
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                PlatformWords.before(platform, games, disconnects).forEach { Text(it) }
+                PlatformWords.before(platform, games, disconnects, access).forEach { Text(it) }
             }
         },
         confirmButton = {
@@ -68,13 +70,14 @@ internal fun PlatformLeftBehind(platform: String, games: PlatformGames?, enabled
 internal object PlatformWords {
 
     const val REMOVE = "Remove its games"
+    const val SIGN_IN = "sign-in"
 
     /** The names a dialog lists before "and N more". */
     private const val NAMES_SHOWN = 6
 
     /** The dialog's paragraphs; [games] null while they are being counted. */
-    fun before(platform: String, games: PlatformGames?, disconnects: Boolean): List<String> = buildList {
-        if (disconnects) add("The sign-in is forgotten and the nightly sync stops for $platform.")
+    fun before(platform: String, games: PlatformGames?, disconnects: Boolean, access: String = SIGN_IN): List<String> = buildList {
+        if (disconnects) add("The $access is forgotten and the nightly sync stops for $platform.")
         when {
             games == null -> {
                 add("Its games leave your library: a page only $platform has goes, and a page another platform has too stays, without $platform's part.")

@@ -73,6 +73,7 @@ class GameSessionControllerTest {
         coEvery { page(any()) } returns null
         coEvery { pinnedBuild(any()) } returns null
         coEvery { sessionsBetween(any(), any()) } returns emptyList()
+        coEvery { steamSnapshot() } returns null
     }
     private val platform: GamePlatform = mockk(relaxed = true) {
         every { canGuard() } returns true
@@ -229,6 +230,21 @@ class GameSessionControllerTest {
         // A PSN link with the same id isn't an Xbox one.
         coEvery { games.links() } returns GameLinks(links = mapOf("PPSA1" to tin.path, "1915865634" to page.path))
         coEvery { games.xboxSnapshot() } returns XboxSnapshot("y", titles = listOf(XboxTitleState("1915865634", "Ring of Ash", lastPlayed = at(1, 21))))
+        assertEquals(tin, controller.defaultPage(zone))
+    }
+
+    @Test
+    fun `the game played last includes Steam's last played times (15-1)`() = runTest {
+        coEvery { games.pages() } returns listOf(tin, page)
+        coEvery { games.links() } returns GameLinks(links = mapOf("PPSA1" to tin.path)).linkConsole(GameConsole.STEAM, "1001", page.path)
+        every { games.resolver(any(), any()) } returns { _: GameSessionRecord -> null }
+        val today = LocalDate.now(zone)
+        fun at(daysAgo: Long) = today.minusDays(daysAgo).atTime(20, 0).atZone(zone).toInstant().toString()
+        coEvery { games.snapshot() } returns PsnSnapshot("x", listOf(PsnTitleState("PPSA1", "TIN ORCHARD", lastPlayed = at(2))))
+        coEvery { games.xboxSnapshot() } returns null
+        coEvery { games.steamSnapshot() } returns SteamSnapshot(titles = listOf(SteamTitleState("1001", "Ring of Ash", lastPlayed = at(1)), SteamTitleState("1002", "Never opened")))
+        assertEquals(page, controller.defaultPage(zone))
+        coEvery { games.steamSnapshot() } returns SteamSnapshot(titles = listOf(SteamTitleState("1001", "Ring of Ash", lastPlayed = at(3))))
         assertEquals(tin, controller.defaultPage(zone))
     }
 

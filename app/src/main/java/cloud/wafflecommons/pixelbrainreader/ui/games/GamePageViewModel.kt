@@ -12,6 +12,7 @@ import cloud.wafflecommons.pixelbrainreader.data.games.ChecklistItem
 import cloud.wafflecommons.pixelbrainreader.data.games.ChecklistSection
 import cloud.wafflecommons.pixelbrainreader.data.games.CoverEditResult
 import cloud.wafflecommons.pixelbrainreader.data.games.GameArt
+import cloud.wafflecommons.pixelbrainreader.data.games.GameArtRules
 import cloud.wafflecommons.pixelbrainreader.data.games.GameChecklists
 import cloud.wafflecommons.pixelbrainreader.data.games.GameConsole
 import cloud.wafflecommons.pixelbrainreader.data.games.GameCovers
@@ -66,7 +67,7 @@ import javax.inject.Inject
 data class TrophyLine(val set: String, val trophy: TrophyRecord, val earnedOn: LocalDate?)
 
 /**
- * One Xbox achievement as the page lists it (13.3, XB-E): [earnedOn] null while not earned;
+ * One achievement as the page lists it (13.3, XB-E; 15.1: Steam's too): [earnedOn] null while not earned;
  * [setTitle] is its title's name, shown when the page holds more than one title (a 360 version
  * beside the One one).
  */
@@ -74,7 +75,8 @@ data class AchievementLine(val titleId: String, val setTitle: String, val record
 
 /**
  * The page's achievements (pure): the earned ones first, by the day they were earned in [zone],
- * then the others; within each, by numeric id (Microsoft's ids are digits in practice), then id.
+ * then the others; within each, by numeric id (Microsoft's ids are digits in practice), then id (Steam's
+ * are names).
  * An earned date that doesn't read counts as not earned, like a trophy's.
  */
 internal fun achievementLines(files: List<AchievementSetFile>, zone: ZoneId): List<AchievementLine> =
@@ -95,6 +97,16 @@ internal fun achievementLines(files: List<AchievementSetFile>, zone: ZoneId): Li
             { it.record.id }
         )
     )
+
+/** One platform's achievements on the page, [achievementLines] of its titles: Xbox's, or (15.1) Steam's in a card of their own. */
+data class AchievementList(val lines: List<AchievementLine> = emptyList()) {
+    val earned: Int = lines.count { it.earnedOn != null }
+    val gamerscore: Int = lines.sumOf { it.record.gamerscore }
+    val gamerscoreEarned: Int = lines.filter { it.earnedOn != null }.sumOf { it.record.gamerscore }
+
+    /** From more than one title (a 360 version beside the One one): each line then names its own. */
+    val severalTitles: Boolean = lines.distinctBy { it.titleId }.size > 1
+}
 
 /** What a picture's save says when it didn't go through (13.4, P5). */
 internal const val COVER_NOT_SAVED = "The picture couldn't be saved."
@@ -119,13 +131,9 @@ data class GamePageUiState(
     val trophiesTotal: Int = 0,
     val trophies: List<TrophyLine> = emptyList(),
     /** 13.3: the Xbox titles' achievements, earned first (XB2: beside the trophies). */
-    val achievements: List<AchievementLine> = emptyList(),
-    val achievementsEarned: Int = 0,
-    val achievementsTotal: Int = 0,
-    val gamerscoreEarned: Int = 0,
-    val gamerscoreTotal: Int = 0,
-    /** How many Xbox titles' files the achievements come from: more than one names each line's title. */
-    val achievementSets: Int = 0,
+    val achievements: AchievementList = AchievementList(),
+    /** 15.1: the Steam games', the same way. */
+    val steamAchievements: AchievementList = AchievementList(),
     /** A console measured the game (XB3): the typed play time no longer counts. */
     val measured: Boolean = false,
     /** `game_maps` entries the app can't open, kept in the note as typed (13.3, ME1). */
@@ -133,7 +141,7 @@ data class GamePageUiState(
     val checklists: List<ChecklistSection> = emptyList(),
     /** The page's own text, without its checklists and 🏆 section (shown as cards). */
     val prose: String = "",
-    /** The game's picture (13.4, P3): the owner's, else PlayStation's, else Xbox's, else its initials. */
+    /** The game's picture (13.4, P3): the owner's, else PlayStation's, else Xbox's, else Steam's, else its initials. */
     val art: GameArt? = null,
     /** `game_cover` names the app's own file beside the page (13.4, P5): it can be removed here. */
     val hasOwnPicture: Boolean = false,
@@ -270,24 +278,25 @@ class GamePageViewModel @Inject constructor(
             }
             val pages = games.pages()
             val links = games.links()
-            val snapshot = games.snapshot()
-            val titles = links.titlesOf(path).mapNotNull { id -> snapshot?.titles?.firstOrNull { it.titleId == id } }
+            // The platforms' titles linked to this page (13.3: Xbox's, 15.1: Steam's), each platform read when it has one.
+            val xboxIds = links.consoleTitles(GameConsole.XBOX, path)
+            val steamIds = links.consoleTitles(GameConsole.STEAM, path)
+            val titles = GameArtRules.titlesOf(
+                page, links, games.snapshot(),
+                xbox = if (xboxIds.isEmpty()) null else games.xboxSnapshot(),
+                steam = if (steamIds.isEmpty()) null else games.steamSnapshot()
+            )
             // 13.4: every trophy list of each title (a collection carries one per game), not its first.
-            val sets: List<TrophySetFile> = titles.flatMap { it.allTrophySets }.distinct().mapNotNull { games.trophySet(it) }
+            val sets: List<TrophySetFile> = titles.psn.flatMap { it.allTrophySets }.distinct().mapNotNull { games.trophySet(it) }
             val zone = ZoneId.systemDefault()
             val trophies = sets.flatMap { set ->
                 set.trophies.map { t ->
                     TrophyLine(set.set, t, t.earnedAt?.let { runCatching { Instant.parse(it).atZone(zone).toLocalDate() }.getOrNull() })
                 }
             }.sortedWith(compareBy<TrophyLine>({ it.earnedOn == null }, { it.earnedOn }, { it.trophy.id }))
-            // 13.3: the Xbox titles linked to this page, their achievements files (read by the linked
-            // ids, as the sync's 🎖️ section is) and their measured minutes (XB3).
-            val xboxIds = links.consoleTitles(GameConsole.XBOX, path)
-            val xbox = if (xboxIds.isEmpty()) null else games.xboxSnapshot()
-            val xboxTitles = xboxIds.mapNotNull { id -> xbox?.titles?.firstOrNull { it.titleId == id } }
-            val files = xboxIds.mapNotNull { games.achievementSet(GameConsole.XBOX, it) }.filter { it.achievements.isNotEmpty() }
-            val achievements = achievementLines(files, zone)
-            val earnedAchievements = achievements.filter { it.earnedOn != null }
+            // Their achievements, read by the linked ids as the syncs' sections of the note are.
+            val achievements = AchievementList(achievementLines(xboxIds.mapNotNull { games.achievementSet(GameConsole.XBOX, it) }, zone))
+            val steamAchievements = AchievementList(achievementLines(steamIds.mapNotNull { games.achievementSet(GameConsole.STEAM, it) }, zone))
             val resolve = games.resolver(pages, links)
             // 13.4: the typed hours count every month on disk (the last year's alone made them shrink day
             // after day, and an older forgotten session never counted); the list keeps the last year.
@@ -297,8 +306,10 @@ class GamePageViewModel @Inject constructor(
             val days = sessions.map { it.date }.distinct().mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }
                 .flatMap { day -> GameDays.perGame(day, sessions, resolve).map { line -> day to line } }
                 .sortedByDescending { it.first }
-            val psnSeconds = titles.sumOf { it.playSeconds }
-            val xboxMinutes = xboxTitles.sumOf { it.minutesPlayed ?: 0L }
+            // The measured play time (XB3).
+            val psnSeconds = titles.psn.sumOf { it.playSeconds }
+            val xboxMinutes = titles.xbox.sumOf { it.minutesPlayed ?: 0L }
+            val steamMinutes = titles.steam.sumOf { it.minutesPlayed }
             val manualMinutes = GameDays.totals(mine, resolve)[path] ?: 0
             // The picture is decoration: its own read, never an error (the initials then).
             val art = pictures.artFor(page)
@@ -308,23 +319,19 @@ class GamePageViewModel @Inject constructor(
                     loading = false,
                     // 13.5: the last tap over a page read before its save (a tap during the reads below re-runs this update).
                     page = withHeartTap(page, tick),
-                    hours = GameHours.of(psnSeconds, page.playedBefore, manualMinutes, xboxMinutes = xboxMinutes),
+                    hours = GameHours.of(psnSeconds, page.playedBefore, manualMinutes, xboxMinutes = xboxMinutes, steamMinutes = steamMinutes),
                     trophiesEarned = trophies.count { t -> t.earnedOn != null },
                     trophiesTotal = trophies.size,
                     trophies = trophies,
                     achievements = achievements,
-                    achievementsEarned = earnedAchievements.size,
-                    achievementsTotal = achievements.size,
-                    gamerscoreEarned = earnedAchievements.sumOf { a -> a.record.gamerscore },
-                    gamerscoreTotal = files.sumOf { f -> f.totalGamerscore },
-                    achievementSets = files.size,
-                    measured = psnSeconds > 0 || xboxMinutes > 0,
+                    steamAchievements = steamAchievements,
+                    measured = psnSeconds > 0 || xboxMinutes > 0 || steamMinutes > 0,
                     unreadableMaps = GameMapEdits.unreadable(content),
                     checklists = GameChecklists.sections(content),
                     prose = GamePages.prose(content),
                     art = art,
                     hasOwnPicture = page.cover?.let { cover -> GameCovers.namesOwnFile(page, cover) } == true,
-                    consoleTitles = links.titlesOf(path).size + xboxIds.size,
+                    consoleTitles = GameConsole.entries.sumOf { links.consoleTitles(it, path).size },
                     days = days,
                     sessions = sessions.sortedWith(compareByDescending<GameSessionRecord> { s -> s.date }.thenByDescending { s -> s.start ?: "" }),
                     history = history ?: games.history(listOf(page)).also { history = it },

@@ -9,6 +9,8 @@ import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.games.GamePlatform
 import cloud.wafflecommons.pixelbrainreader.data.games.psn.PsnAccount
 import cloud.wafflecommons.pixelbrainreader.data.games.psn.PsnStatus
+import cloud.wafflecommons.pixelbrainreader.data.games.steam.SteamAccount
+import cloud.wafflecommons.pixelbrainreader.data.games.steam.SteamStatus
 import cloud.wafflecommons.pixelbrainreader.data.games.xbox.XboxAccount
 import cloud.wafflecommons.pixelbrainreader.data.games.xbox.XboxStatus
 import cloud.wafflecommons.pixelbrainreader.data.modes.ContextMode
@@ -36,6 +38,8 @@ data class GamesSettingsState(
     val xboxConfigured: Boolean = BuildConfig.XBOX_CLIENT_ID.isNotBlank(),
     val xboxConnected: Boolean = false,
     val xboxStatus: XboxStatus? = null,
+    val steamConnected: Boolean = false,
+    val steamStatus: SteamStatus? = null,
     val dndGranted: Boolean = false,
     val tileUnlock: Boolean = true,
     val personalLabel: String = ModeAppearance().label(ContextMode.PERSONAL),
@@ -44,8 +48,8 @@ data class GamesSettingsState(
 )
 
 /**
- * Settings › Connections › Games (13.4, S8): PlayStation and Xbox (each its status, opening its page;
- * only in a build that carries its client), Game night and its Do Not Disturb access, and whether a
+ * Settings › Connections › Games (13.4, S8): PlayStation, Xbox and Steam (15.1), each its status, opening its
+ * page; the consoles only in a build that carries their client; Game night and its Do Not Disturb access, and whether a
  * start from the Quick Settings tile on a locked phone asks for an unlock first (G2; on by default,
  * this device's own).
  */
@@ -53,6 +57,7 @@ data class GamesSettingsState(
 class GamesSettingsViewModel @Inject constructor(
     private val psn: PsnAccount,
     private val xbox: XboxAccount,
+    private val steam: SteamAccount,
     private val platform: GamePlatform,
     private val preferences: UserPreferencesRepository,
     modes: ModesRepository,
@@ -72,6 +77,7 @@ class GamesSettingsViewModel @Inject constructor(
     init {
         viewModelScope.launch { psn.status.collect { status -> _state.update { it.copy(psnStatus = status) } } }
         viewModelScope.launch { xbox.status.collect { status -> _state.update { it.copy(xboxStatus = status) } } }
+        viewModelScope.launch { steam.status.collect { status -> _state.update { it.copy(steamStatus = status) } } }
         viewModelScope.launch { preferences.gameTileUnlock.collect { required -> _state.update { it.copy(tileUnlock = required) } } }
         viewModelScope.launch { clock.today.collect { day -> _state.update { it.copy(today = day) } } }
         viewModelScope.launch {
@@ -87,10 +93,12 @@ class GamesSettingsViewModel @Inject constructor(
             try {
                 val psnConnected = psn.isConnected()
                 val xboxConnected = xbox.isConnected()
+                val steamConnected = steam.isConnected()
                 _state.update {
                     it.copy(
                         psnConnected = psnConnected,
                         xboxConnected = xboxConnected,
+                        steamConnected = steamConnected,
                         dndGranted = platform.canGuard(),
                         readOnly = VaultWriteGate.readOnly
                     )

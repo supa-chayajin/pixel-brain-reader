@@ -38,6 +38,7 @@ class SettingsPagesTest {
         assertEquals("confidentiality", SettingsRoutes.CONFIDENTIALITY)
         assertEquals("psn_settings", SettingsRoutes.PSN)
         assertEquals("xbox_settings", SettingsRoutes.XBOX)
+        assertEquals("steam_settings", SettingsRoutes.STEAM)
         assertEquals("sync_conflicts", SettingsRoutes.SYNC_CONFLICTS)
         // And the pages on them.
         assertEquals(SettingsRoutes.NAVIGATION, SettingsPage.NAVIGATION.route)
@@ -94,6 +95,7 @@ class SettingsPagesTest {
         assertEquals("Settings", SettingsPage.MODES.subtitle)
         assertEquals("Games", SettingsPage.PSN.subtitle)
         assertEquals("Games", SettingsPage.XBOX.subtitle)
+        assertEquals("Games", SettingsPage.STEAM.subtitle)
     }
 
     @Test

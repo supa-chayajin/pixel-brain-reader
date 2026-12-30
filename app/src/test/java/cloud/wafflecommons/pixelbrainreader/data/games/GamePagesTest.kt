@@ -248,6 +248,9 @@ class GamePagesTest {
             "- ${AchievementSection.ICON} First Steps — 2026-11-02 · 10 G\n\n" +
             "## Builds\n\nKatana.\n"
         assertEquals("My notes.\n\n## Builds\n\nKatana.", GamePages.prose(content))
+        // Steam's too (15.1).
+        val steam = "${SteamSection.HEADING}\n\n*1 of 2 achievements · 50 %*\n\n- ${SteamSection.ICON} First Steps — 2026-11-02\n\n"
+        assertEquals("My notes.\n\n## Builds\n\nKatana.", GamePages.prose(content.replace("## Builds", steam + "## Builds")))
         // Its heading without the variation selector too.
         assertEquals(
             "My notes.",

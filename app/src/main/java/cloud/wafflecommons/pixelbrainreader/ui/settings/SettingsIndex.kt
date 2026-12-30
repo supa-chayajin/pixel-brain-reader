@@ -163,8 +163,8 @@ object SettingsIndex {
             keywords = words("rss news tech watch")
         ),
         homeRow(
-            "games", SettingsPage.GAMES, "PlayStation, Xbox, Game night and the Quick Settings tile",
-            keywords = words("playstation xbox tile")
+            "games", SettingsPage.GAMES, "PlayStation, Xbox, Steam, Game night and the Quick Settings tile",
+            keywords = words("playstation xbox steam tile")
         ),
         // AI & search
         homeRow("nano", SettingsPage.NANO, "The on-device model: download, storage and a self-test", keywords = words("ai model gemini")),
@@ -283,6 +283,7 @@ object SettingsIndex {
     private val GAMES: List<SettingsEntry> = listOf(
         leadsTo(SettingsPage.GAMES, "games.psn", SettingsPage.PSN, "Play time and trophies, synced each night", shown = EntryShown.PSN_BUILD),
         leadsTo(SettingsPage.GAMES, "games.xbox", SettingsPage.XBOX, "Play time and achievements, synced each night", shown = EntryShown.XBOX_BUILD),
+        leadsTo(SettingsPage.GAMES, "games.steam", SettingsPage.STEAM, "Play time and achievements, synced each night"),
         on(
             SettingsPage.GAMES, "games.game_night", "Game night",
             "A {personal} session after work hours turns on Game night, one of Android's Modes",

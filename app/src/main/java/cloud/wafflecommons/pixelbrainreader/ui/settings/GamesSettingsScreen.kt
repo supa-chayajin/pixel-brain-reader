@@ -31,8 +31,8 @@ import cloud.wafflecommons.pixelbrainreader.ui.games.syncedLabel
 import java.time.LocalDate
 
 /**
- * Settings › Connections › Games (13.4, S8), one group: PlayStation and Xbox (each with its status,
- * opening its page; only in a build that carries its client), Game night (listed even in a build
+ * Settings › Connections › Games (13.4, S8), one group: PlayStation, Xbox and Steam (15.1), each with its
+ * status, opening its page; the consoles only in a build that carries their client; Game night (listed even in a build
  * with no console: what it does and its Do Not Disturb access), and "Unlock to start a session" for
  * the Quick Settings tile (G2, on by default). Nothing here writes the vault: the consoles' pages
  * say so themselves.
@@ -66,6 +66,14 @@ fun GamesSettingsScreen(onBack: () -> Unit, onOpen: (String) -> Unit, viewModel:
                         onClick = { onOpen(SettingsPage.XBOX.route) }
                     )
                 }
+            }
+            row {
+                SettingsRow(
+                    title = SettingsPage.STEAM.title,
+                    description = consoleLine(state.steamConnected, state.steamStatus?.let { ConsoleSync(it.ok, it.atMillis, it.message) }, state.today),
+                    icon = SettingsPage.STEAM.icon,
+                    onClick = { onOpen(SettingsPage.STEAM.route) }
+                )
             }
             row {
                 SettingsRow(

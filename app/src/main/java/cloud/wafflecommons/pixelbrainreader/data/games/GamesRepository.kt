@@ -83,7 +83,7 @@ sealed interface NewGameResult {
 
 /**
  * Games' vault side (RFC-009, 12.17): the game pages, the data files of [GameFiles], the day's
- * Timeline lines and a past day's edit (D11); since 13.3 also the Xbox files, a page's maps and the
+ * Timeline lines and a past day's edit (D11); since 13.3 also the Xbox files (Steam's since 15.1), a page's maps and the
  * pages the syncs create for played games; since 13.4 the owner's game pictures (P5); since 13.7
  * the pages New game creates (NG). Every write reads the disk first, moves an unreadable file aside
  * rather than overwrite it (except links.json, which is never rebuilt: the owner fixes it on the
@@ -359,6 +359,12 @@ class GamesRepository @Inject constructor(
                 GameConsole.XBOX -> {
                     // A title hidden on the Xbox profile too: the owner asked for its page.
                     val title = xboxSnapshot()?.titles?.firstOrNull { it.titleId == titleId } ?: return@withLock null
+                    candidate = PageCandidate(title.titleId, title.name, emptyList(), XboxTimes.instant(title.lastPlayed))
+                    started = firstSeen(console, candidate)
+                }
+                GameConsole.STEAM -> {
+                    // One never opened too: only the owner asks for its page, a sync doesn't.
+                    val title = steamSnapshot()?.titles?.firstOrNull { it.titleId == titleId } ?: return@withLock null
                     candidate = PageCandidate(title.titleId, title.name, emptyList(), XboxTimes.instant(title.lastPlayed))
                     started = firstSeen(console, candidate)
                 }
@@ -883,7 +889,12 @@ class GamesRepository @Inject constructor(
 
     suspend fun saveXboxSnapshot(snapshot: XboxSnapshot): Boolean = replace(GameFiles.XBOX_SNAPSHOT, XboxSnapshot.serializer(), snapshot)
 
-    /** What [console] gave of [titleId]'s achievements. */
+    /** The last Steam sync (15.1); null before the first one or when the file doesn't parse. */
+    suspend fun steamSnapshot(): SteamSnapshot? = load(GameFiles.STEAM_SNAPSHOT, SteamSnapshot.serializer()).value
+
+    suspend fun saveSteamSnapshot(snapshot: SteamSnapshot): Boolean = replace(GameFiles.STEAM_SNAPSHOT, SteamSnapshot.serializer(), snapshot)
+
+    /** What [console] (Xbox or Steam) gave of [titleId]'s achievements. */
     suspend fun achievementSet(console: GameConsole, titleId: String): AchievementSetFile? =
         earned(console, titleId, AchievementSetFile.serializer())
 

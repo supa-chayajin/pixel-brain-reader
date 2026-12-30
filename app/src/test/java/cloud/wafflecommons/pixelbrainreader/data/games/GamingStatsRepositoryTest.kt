@@ -15,7 +15,7 @@ import java.io.File
 import java.time.LocalDate
 import java.time.ZoneId
 
-/** Where a period's awards are read (13.6; 15.1: a folder per platform), over a real folder. */
+/** Where a period's awards are read (13.6; 15.1: Steam's folder too), over a real folder. */
 class GamingStatsRepositoryTest {
 
     @get:Rule
@@ -39,6 +39,21 @@ class GamingStatsRepositoryTest {
     }
 
     private fun set(id: String, day: String) = AchievementSetFile(id, achievements = listOf(AchievementRecord("A", earnedAt = "${day}T20:00:00Z"), AchievementRecord("B")))
+
+    @Test
+    fun `a period's achievements are Xbox's and Steam's, each from its own folder`() = runTest {
+        file(GameFiles.achievements(GameConsole.XBOX, "1001"), changed = from.plusDays(1))
+        file(GameFiles.achievements(GameConsole.STEAM, "1001"), changed = from.plusDays(2))
+        file(GameFiles.achievements(GameConsole.STEAM, "1002"), changed = from.minusDays(30))
+        coEvery { games.achievementSet(GameConsole.XBOX, "1001") } returns set("1001", "2026-11-03")
+        coEvery { games.achievementSet(GameConsole.STEAM, "1001") } returns set("1001", "2026-11-04")
+
+        val week = repository.period(from, from.plusDays(6), previousFrom = from, zone = zone)!!
+
+        assertEquals(2, week.achievements)
+        // Not changed since: not even read.
+        coVerify(exactly = 0) { games.achievementSet(GameConsole.STEAM, "1002") }
+    }
 
     @Test
     fun `what still waits where 15-0 kept it counts, once`() = runTest {

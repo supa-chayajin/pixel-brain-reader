@@ -185,14 +185,14 @@ object GameDays {
  */
 object GameHours {
     /**
-     * A game's play time: what the consoles measured — PSN's seconds plus Xbox's minutes — once
-     * either measures the game; else `played_before` plus the sessions since; null when none.
+     * A game's play time: what the platforms measured — PSN's seconds plus Xbox's and Steam's minutes —
+     * once one measures the game; else `played_before` plus the sessions since; null when none.
      */
-    fun of(psnSeconds: Long, playedBefore: Double?, manualMinutes: Int, xboxMinutes: Long = 0L): Double? {
+    fun of(psnSeconds: Long, playedBefore: Double?, manualMinutes: Int, xboxMinutes: Long = 0L, steamMinutes: Long = 0L): Double? {
         val psn = psnSeconds.coerceAtLeast(0L)
-        val xbox = xboxMinutes.coerceAtLeast(0L)
+        val minutes = xboxMinutes.coerceAtLeast(0L) + steamMinutes.coerceAtLeast(0L)
         return when {
-            psn > 0 || xbox > 0 -> psn / 3600.0 + xbox / 60.0
+            psn > 0 || minutes > 0 -> psn / 3600.0 + minutes / 60.0
             playedBefore == null && manualMinutes <= 0 -> null
             else -> (playedBefore ?: 0.0) + manualMinutes.coerceAtLeast(0) / 60.0
         }
@@ -318,10 +318,10 @@ object GameSessionMerge {
             record.date == old.date && record.start != null && record.start == old.start
     }
 
-    /** The previous sync's instant a console id carries (`psn:<title>:<instant>`, `xbox:<title>:<instant>`); null for any other id. */
+    /** The previous sync's instant a platform's id carries (`psn:<title>:<instant>`, `xbox:…`, `steam:…`); null for any other id. */
     fun baselineOf(id: String): Instant? {
         val parts = id.split(':', limit = 3)
-        if (parts.size != 3 || (parts[0] != "psn" && parts[0] != "xbox")) return null
+        if (parts.size != 3 || GameConsole.of(parts[0]) == null) return null
         return runCatching { Instant.parse(parts[2]) }.getOrNull()
     }
 }
@@ -376,7 +376,7 @@ object LastPlayed {
 
     /**
      * The game played last: today's GameSessionController.defaultPage rules over data already loaded
-     * (the latest of [sessions] and both consoles' last-played times, else the first game being
+     * (the latest of [sessions] and the platforms' last-played times, else the first game being
      * played, else the first page). A record without a start (an undated one) counts at midnight of
      * its date. Null without pages.
      */
@@ -387,6 +387,7 @@ object LastPlayed {
         psn: PsnSnapshot?,
         xbox: XboxSnapshot?,
         zone: ZoneId,
+        steam: SteamSnapshot? = null,
         resolve: (GameSessionRecord) -> GamePage?
     ): GamePage? {
         if (pages.isEmpty()) return null
@@ -397,17 +398,15 @@ object LastPlayed {
             val time = record.start?.let { runCatching { LocalTime.parse(it) }.getOrNull() } ?: LocalTime.MIDNIGHT
             page to day.atTime(time)
         }
-        val fromPsn = psn?.titles.orEmpty().mapNotNull { title ->
-            val page = links.pageOf(title.titleId)?.let(byPath::get) ?: return@mapNotNull null
-            val at = title.lastPlayed?.let { runCatching { Instant.parse(it).atZone(zone).toLocalDateTime() }.getOrNull() } ?: return@mapNotNull null
-            page to at
+        fun onPlatform(console: GameConsole, titleId: String, lastPlayed: String?): Pair<GamePage, LocalDateTime>? {
+            val page = links.consolePage(console, titleId)?.let(byPath::get) ?: return null
+            val at = lastPlayed?.let { runCatching { Instant.parse(it).atZone(zone).toLocalDateTime() }.getOrNull() } ?: return null
+            return page to at
         }
-        val fromXbox = xbox?.titles.orEmpty().mapNotNull { title ->
-            val page = links.consolePage(GameConsole.XBOX, title.titleId)?.let(byPath::get) ?: return@mapNotNull null
-            val at = title.lastPlayed?.let { runCatching { Instant.parse(it).atZone(zone).toLocalDateTime() }.getOrNull() } ?: return@mapNotNull null
-            page to at
-        }
-        return (fromSessions + fromPsn + fromXbox).maxByOrNull { it.second }?.first
+        val fromPlatforms = psn?.titles.orEmpty().mapNotNull { onPlatform(GameConsole.PSN, it.titleId, it.lastPlayed) } +
+            xbox?.titles.orEmpty().mapNotNull { onPlatform(GameConsole.XBOX, it.titleId, it.lastPlayed) } +
+            steam?.titles.orEmpty().mapNotNull { onPlatform(GameConsole.STEAM, it.titleId, it.lastPlayed) }
+        return (fromSessions + fromPlatforms).maxByOrNull { it.second }?.first
             ?: pages.firstOrNull { it.state == GameState.PLAYING } ?: pages.first()
     }
 }

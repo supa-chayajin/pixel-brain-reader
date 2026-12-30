@@ -94,6 +94,13 @@ class LedgerDaysTest {
     }
 
     @Test
+    fun `the Steam purpose reads back from its key`() {
+        assertEquals(NetPurpose.STEAM, NetPurpose.of("steam"))
+        assertEquals("steam", NetPurpose.STEAM.key)
+        assertEquals("Steam sync", NetPurpose.STEAM.label)
+    }
+
+    @Test
     fun `the game pictures purpose reads back from its key`() {
         assertEquals(NetPurpose.GAME_PICTURES, NetPurpose.of("game_pictures"))
         assertEquals("game_pictures", NetPurpose.GAME_PICTURES.key)

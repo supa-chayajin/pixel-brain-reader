@@ -12,13 +12,18 @@ class GamePicturesTest {
     private val psn = "https://image.api.playstation.com/vulcan/ap/rnd/202611/0101/tower.png"
     private val store = "https://store-images.s-microsoft.com/image/apps.1234.tower"
     private val eds = "https://images-eds-ssl.xboxlive.com/image?url=abc_DEF.ghi&format=png"
+    private val steam = "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1002/library_600x900.jpg"
 
     @Test
-    fun `only the three hosts over https are allowed`() {
+    fun `only the platforms' hosts over https are allowed`() {
         assertTrue(GamePictures.allowed(psn))
         assertTrue(GamePictures.allowed(store))
         assertTrue(GamePictures.allowed(eds))
-        assertEquals(setOf("image.api.playstation.com", "store-images.s-microsoft.com", "images-eds-ssl.xboxlive.com"), GamePictures.HOSTS)
+        assertTrue(GamePictures.allowed(steam))
+        assertEquals(
+            setOf("image.api.playstation.com", "store-images.s-microsoft.com", "images-eds-ssl.xboxlive.com", "shared.akamai.steamstatic.com"),
+            GamePictures.HOSTS
+        )
         // Case doesn't make another host.
         assertTrue(GamePictures.allowed("https://IMAGE.API.PLAYSTATION.COM/a.png"))
         assertTrue(GamePictures.allowed("HTTPS://image.api.playstation.com/a.png"))
@@ -72,6 +77,9 @@ class GamePicturesTest {
         // A fragment stays last; a query that ends open is filled.
         assertEquals("https://image.api.playstation.com/a.png?w=512#top", GamePictures.sized("https://image.api.playstation.com/a.png#top"))
         assertEquals("https://image.api.playstation.com/a.png?w=512", GamePictures.sized("https://image.api.playstation.com/a.png?"))
+        // Steam has two sizes of a cover, each its own file: the large one, once (15.1).
+        assertEquals(steam.replace(".jpg", "_2x.jpg"), GamePictures.sized(steam))
+        assertEquals(GamePictures.sized(steam), GamePictures.sized(GamePictures.sized(steam), GamePictures.HERO_SIZE_HINT))
         // Any other host as is.
         assertEquals("https://images.example.com/a.png", GamePictures.sized("https://images.example.com/a.png"))
         assertEquals(512, GamePictures.SIZE_HINT)
@@ -94,6 +102,8 @@ class GamePicturesTest {
         // PlayStation's addresses aren't rewritten: an http one is no picture.
         assertNull(GamePictures.consoleUrl("http://image.api.playstation.com/a.png", GameConsole.PSN))
         assertEquals(psn, GamePictures.consoleUrl(" $psn ", GameConsole.PSN))
+        assertEquals(steam, GamePictures.consoleUrl(steam, GameConsole.STEAM))
+        assertNull(GamePictures.consoleUrl(steam.replace("https", "http"), GameConsole.STEAM))
         assertNull(GamePictures.consoleUrl(null, GameConsole.PSN))
         assertNull(GamePictures.consoleUrl("  ", GameConsole.XBOX))
     }
@@ -104,7 +114,7 @@ class GamePicturesTest {
         assertEquals("https://image.api.playstation.com/vulcan/b/tower.png", GamePictures.redirectTarget(from, "/vulcan/b/tower.png"))
         assertEquals("https://image.api.playstation.com/vulcan/a/other.png", GamePictures.redirectTarget(from, "other.png"))
         assertEquals("https://image.api.playstation.com/vulcan/a/tower.png?w=512", GamePictures.redirectTarget(from, "?w=512"))
-        // Another of the three hosts is still one of them.
+        // Another of the hosts is still one of them.
         assertEquals(store, GamePictures.redirectTarget(from, store))
 
         assertNull(GamePictures.redirectTarget(from, "https://images.example.com/tower.png"))

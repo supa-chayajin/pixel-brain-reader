@@ -10,11 +10,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 The int8 encoder waits, without a date.
 
 For 15.1 (`documentation/plans/2026-12-28-15.1-fixes-steam-and-platforms.md`): what an outside review of
-15.0 found, the owner's answers to the four questions it left, and a games platform that leaves with its
-games.
+15.0 found, the owner's answers to the four questions it left, Steam, and a games platform that leaves with
+its games.
 
 ### Added
 
+- **Steam** (15.1's ST, the owner's answer of 2026-12-29): Settings › Games › Steam connects with your own
+  key and your profile's address (`documentation/how-to/steam-key.md`). The games you've played there get a
+  page, or join the one a console's game has; the ones you never opened wait in the Games tab, under *On
+  Steam, not in your library*, where *Create a page* makes one. Their hours add to the consoles', each
+  session goes to the Timeline of its day, the achievements you earned are listed in `## 🏅 Steam
+  achievements` with their dates, and a game without a picture of yours takes Steam's cover when no console
+  has one. It syncs at 23:40 and 06:00 with the consoles. The key stays in the phone's encrypted storage,
+  goes to Steam alone, and is never offered to a password manager; *Disconnect* forgets it, and its games
+  leave as a console's do.
 - **A platform leaves with its games** (15.1's PL, the owner's answers of 2026-12-29): Disconnect, on
   Xbox's or PlayStation's page in Settings › Games, takes its games out of the library. A page only that
   platform has goes, with its own picture; a page another platform has too stays, without this one's

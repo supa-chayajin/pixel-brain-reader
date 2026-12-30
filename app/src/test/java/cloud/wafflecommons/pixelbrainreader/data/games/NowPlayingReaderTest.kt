@@ -42,6 +42,7 @@ class NowPlayingReaderTest {
         coEvery { links() } returns GameLinks(links = mapOf("PPSA1" to ring.path))
         coEvery { snapshot() } returns null
         coEvery { xboxSnapshot() } returns null
+        coEvery { steamSnapshot() } returns null
         coEvery { allSessions() } returns emptyList()
         coEvery { trophySet(any()) } returns null
         coEvery { achievementSet(any(), any()) } returns null
@@ -114,6 +115,11 @@ class NowPlayingReaderTest {
         // Measured: PlayStation's time wins.
         coEvery { games.snapshot() } returns PsnSnapshot("x", listOf(PsnTitleState("PPSA1", "RING OF ASH", playSeconds = 45_000L)))
         assertEquals(12.5, (reader.read(zone, today) as NowPlaying.Last).figures.hours!!, 1e-9)
+        // Steam's added to it (15.1).
+        coEvery { games.links() } returns GameLinks(links = mapOf("PPSA1" to ring.path)).linkConsole(GameConsole.STEAM, "1001", ring.path)
+        coEvery { games.steamSnapshot() } returns SteamSnapshot(titles = listOf(SteamTitleState("1001", "Ring of Ash", minutesPlayed = 90)))
+        assertEquals(14.0, (reader.read(zone, today) as NowPlaying.Last).figures.hours!!, 1e-9)
+        coEvery { games.steamSnapshot() } returns null
         // Nothing at all.
         coEvery { games.snapshot() } returns null
         coEvery { games.allSessions() } returns emptyList()
@@ -171,6 +177,13 @@ class NowPlayingReaderTest {
             achievements = listOf(AchievementRecord("a", earnedAt = "2026-12-01T20:00:00Z"), AchievementRecord("b"))
         )
         assertEquals(AwardProgress(1, 2, AwardProgress.Kind.ACHIEVEMENTS), (reader.read(zone, today) as NowPlaying.Last).figures.awards)
+
+        // Steam's count with them (15.1).
+        coEvery { games.links() } returns GameLinks(xbox = ConsoleLinks(links = mapOf("1234" to ring.path)), steam = ConsoleLinks(links = mapOf("1001" to ring.path)))
+        coEvery { games.achievementSet(GameConsole.STEAM, "1001") } returns AchievementSetFile(
+            "1001", achievements = listOf(AchievementRecord("ACH_A", earnedAt = "2026-12-01T20:00:00Z"), AchievementRecord("ACH_B", earnedAt = "2026-12-02T20:00:00Z"))
+        )
+        assertEquals(AwardProgress(3, 4, AwardProgress.Kind.ACHIEVEMENTS), (reader.read(zone, today) as NowPlaying.Last).figures.awards)
 
         // A file that can't be read leaves the awards out, never the widget.
         coEvery { games.achievementSet(GameConsole.XBOX, "1234") } throws IllegalStateException("unreadable")

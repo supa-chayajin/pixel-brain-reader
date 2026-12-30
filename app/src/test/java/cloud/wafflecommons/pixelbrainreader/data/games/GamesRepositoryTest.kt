@@ -325,6 +325,8 @@ class GamesRepositoryTest {
             listOf(repository.trophySet("NPWR1_00")?.title, repository.achievementSet(GameConsole.XBOX, "1001")?.title, repository.achievementSet(GameConsole.XBOX, "1002")?.title)
         val expected = listOf("Ring of Ash", "Brick Wars", "Glass Tower")
         assertEquals(expected, titles())
+        // Steam came after them: Xbox's old folder is never read for it.
+        assertNull(repository.achievementSet(GameConsole.STEAM, "1001"))
 
         // A device that doesn't write the vault reads them where they are.
         VaultWriteGate.readOnly = true
@@ -389,6 +391,39 @@ class GamesRepositoryTest {
         repository.moveOldAchievements()
         assertFalse(disk.containsKey(old))
         assertEquals("Ring of Ash, read again", repository.trophySet("NPWR1_00")?.title)
+    }
+
+    @Test
+    fun `steam's snapshot and achievement files round-trip, beside Xbox's and never over them (15-1)`() = runTest {
+        val snapshot = SteamSnapshot(
+            "2026-12-30T05:00:00Z",
+            listOf(
+                SteamTitleState(
+                    "1001", "Ring of Ash", minutesPlayed = 1220, lastPlayed = "2026-12-29T21:13:45Z", hasAchievements = true,
+                    achievementsAt = "2026-12-29T21:13:45Z", earned = 1, total = 2
+                ),
+                SteamTitleState("1002", "Glass Tower")
+            )
+        )
+        assertTrue(repository.saveSteamSnapshot(snapshot))
+        assertEquals(snapshot, repository.steamSnapshot())
+        assertTrue(disk.containsKey("10_Journal/data/games/steam.json"))
+
+        // The same number on Xbox is another game: a folder each.
+        fun file(name: String) = AchievementSetFile("1001", name, achievements = listOf(AchievementRecord("ACH_A", "First Flame", earnedAt = "2026-11-02T20:10:00Z")))
+        assertTrue(repository.saveAchievementSet(GameConsole.XBOX, file("Brick Wars")))
+        assertTrue(repository.saveAchievementSet(GameConsole.STEAM, file("Ring of Ash")))
+        assertEquals("Ring of Ash", repository.achievementSet(GameConsole.STEAM, "1001")?.title)
+        assertEquals("Brick Wars", repository.achievementSet(GameConsole.XBOX, "1001")?.title)
+        assertTrue(disk.containsKey("10_Journal/data/games/steam/1001.json"))
+
+        disk[GameFiles.STEAM_SNAPSHOT] = "{not json"
+        assertNull(repository.steamSnapshot())
+        assertTrue(repository.saveSteamSnapshot(snapshot))
+        assertEquals(listOf(GameFiles.STEAM_SNAPSHOT), movedAside)
+        VaultWriteGate.readOnly = true
+        assertFalse(repository.saveSteamSnapshot(SteamSnapshot()))
+        assertEquals(snapshot, repository.steamSnapshot())
     }
 
     @Test
@@ -651,6 +686,25 @@ class GamesRepositoryTest {
         VaultWriteGate.readOnly = true
         assertNull(repository.createPageFor(GameConsole.PSN, "PPSA00003_00", today))
         assertFalse(disk.keys.any { it.contains("LANTERN") })
+    }
+
+    @Test
+    fun `createPageFor makes a page for a Steam game never opened, which no sync does (15-1)`() = runTest {
+        val today = LocalDate.of(2026, 12, 30)
+        repository.saveSteamSnapshot(
+            SteamSnapshot(
+                "2026-12-30T05:00:00Z",
+                listOf(SteamTitleState("1003", "Tin Orchard™"), SteamTitleState("1004", "Lantern Bay", minutesPlayed = 60, lastPlayed = "2026-11-27T20:00:00Z"))
+            )
+        )
+        val orchard = repository.createPageFor(GameConsole.STEAM, "1003", today)!!
+        assertEquals("30_Areas/Games/Tin_Orchard/Tin_Orchard.md", orchard.path)
+        assertNull("nothing says when it started", orchard.started)
+        assertEquals(orchard.path, repository.links().consolePage(GameConsole.STEAM, "1003"))
+        assertNull(repository.links().consolePage(GameConsole.XBOX, "1003"))
+        // A played one without achievements: started the last day it was played.
+        assertEquals(LocalDate.of(2026, 11, 27), repository.createPageFor(GameConsole.STEAM, "1004", today)!!.started)
+        assertNull(repository.createPageFor(GameConsole.STEAM, "9999", today))
     }
 
     @Test

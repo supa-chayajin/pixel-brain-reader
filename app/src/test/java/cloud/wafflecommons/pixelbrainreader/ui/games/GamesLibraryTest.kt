@@ -21,12 +21,18 @@ import cloud.wafflecommons.pixelbrainreader.data.games.PsnTitleState
 import cloud.wafflecommons.pixelbrainreader.data.games.WaitingPage
 import cloud.wafflecommons.pixelbrainreader.data.games.RunningGame
 import cloud.wafflecommons.pixelbrainreader.data.games.SessionCheck
+import cloud.wafflecommons.pixelbrainreader.data.games.SteamSnapshot
+import cloud.wafflecommons.pixelbrainreader.data.games.SteamTitleState
 import cloud.wafflecommons.pixelbrainreader.data.games.XboxSnapshot
 import cloud.wafflecommons.pixelbrainreader.data.games.XboxTitleState
 import cloud.wafflecommons.pixelbrainreader.data.games.psn.PsnAccount
 import cloud.wafflecommons.pixelbrainreader.data.games.psn.PsnException
 import cloud.wafflecommons.pixelbrainreader.data.games.psn.PsnStatus
 import cloud.wafflecommons.pixelbrainreader.data.games.psn.PsnSync
+import cloud.wafflecommons.pixelbrainreader.data.games.steam.SteamAccount
+import cloud.wafflecommons.pixelbrainreader.data.games.steam.SteamException
+import cloud.wafflecommons.pixelbrainreader.data.games.steam.SteamStatus
+import cloud.wafflecommons.pixelbrainreader.data.games.steam.SteamSync
 import cloud.wafflecommons.pixelbrainreader.data.games.xbox.XboxAccount
 import cloud.wafflecommons.pixelbrainreader.data.games.xbox.XboxException
 import cloud.wafflecommons.pixelbrainreader.data.games.xbox.XboxStatus
@@ -69,7 +75,7 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 
 /**
- * The Games tab's library with both consoles (13.3, XB-E): rows, hours, achievements and the folds;
+ * The Games tab's library with both consoles (13.3, XB-E) and Steam (15.1): rows, hours, achievements and the folds;
  * 13.4: the pictures, the "looks like" offer, the Hidden folds, every month's typed hours, the typed
  * sessions of a page that's gone, and the console lines' words (pure).
  */
@@ -121,8 +127,16 @@ class GamesLibraryTest {
         imageUrl = imageUrl
     )
 
-    private fun row(page: GamePage, psn: List<PsnTitleState> = emptyList(), xbox: List<XboxTitleState> = emptyList(), sessionMinutes: Int = 0) =
-        GamesLibrary.row(page, psn, xbox, sessionMinutes, playedDays = emptyList(), zone = zone)
+    private fun steam(id: String, name: String, minutes: Long, lastPlayed: String? = null, earned: Int? = null, total: Int? = null, imageUrl: String? = null) =
+        SteamTitleState(titleId = id, name = name, minutesPlayed = minutes, lastPlayed = lastPlayed, earned = earned, total = total, imageUrl = imageUrl)
+
+    private fun row(
+        page: GamePage,
+        psn: List<PsnTitleState> = emptyList(),
+        xbox: List<XboxTitleState> = emptyList(),
+        sessionMinutes: Int = 0,
+        steam: List<SteamTitleState> = emptyList()
+    ) = GamesLibrary.row(page, psn, xbox, sessionMinutes, playedDays = emptyList(), zone = zone, steam = steam)
 
     private fun manual(id: String, date: String, start: String, minutes: Int, page: String) =
         GameSessionRecord(id = id, date = date, start = start, minutes = minutes, source = GameSessionRecord.SOURCE_MANUAL, page = page)
@@ -169,6 +183,24 @@ class GamesLibraryTest {
 
         // Nothing measured nor typed: no hours.
         assertNull(row(ring, xbox = listOf(xbox("1915865634", "Ring of Ash", null))).hours)
+    }
+
+    @Test
+    fun `Steam's hours, achievements, picture and last day count like the consoles' (15-1)`() {
+        val both = row(
+            ring, xbox = listOf(xbox("1915865634", "Ring of Ash", 90, "2026-11-20T20:00:00Z", earned = 1, total = 10)), sessionMinutes = 45,
+            steam = listOf(steam("1001", "Ring of Ash", 30, "2026-11-22T20:00:00Z", earned = 3, total = 4, imageUrl = STEAM_URL))
+        )
+        assertEquals(2.0, both.hours!!, 1e-9)
+        assertEquals(75, both.achievementPercent)
+        assertEquals(LocalDate.of(2026, 11, 22), both.lastPlayed)
+        assertEquals(LocalDateTime.of(2026, 11, 22, 21, 0), both.lastPlayedAt)
+        assertEquals(STEAM_URL, both.art.consoleUrl)
+        // Never opened there: the typed hours stay, and nothing is earned yet.
+        val typed = row(bricks, sessionMinutes = 60, steam = listOf(steam("1002", "Brick Wars", 0)))
+        assertEquals(4.0, typed.hours!!, 1e-9)
+        assertNull(typed.achievementPercent)
+        assertNull(typed.lastPlayed)
     }
 
     @Test
@@ -389,6 +421,37 @@ class GamesLibraryTest {
     }
 
     @Test
+    fun `Steam lists the games never opened too, last and said so (15-1)`() {
+        val library = SteamSnapshot(
+            titles = listOf(
+                steam("1003", "Tin Orchard", 0),
+                steam("1001", "Ring of Ash", 90, "2026-11-20T20:00:00Z"), // linked: in the library
+                steam("1002", "Glass Tower", 30, "2026-11-21T20:00:00Z"),
+                steam("1004", "Lantern Bay", 0) // hidden
+            )
+        )
+        val links = GameLinks().linkConsole(GameConsole.STEAM, "1001", ring.path).hideConsole(GameConsole.STEAM, "1004")
+            // The same number hidden on Xbox is another game.
+            .hideConsole(GameConsole.XBOX, "1002")
+
+        val titles = GamesLibrary.unlinked(null, null, links, setOf(ring.path), zone, steam = library)
+
+        assertEquals(listOf("1002", "1003"), titles.map { it.titleId })
+        assertTrue(titles.all { it.console == GameConsole.STEAM })
+        assertEquals(0.5, titles[0].hours!!, 1e-9)
+        assertFalse(titles[0].neverPlayed)
+        assertTrue(titles[1].neverPlayed)
+        assertNull(titles[1].hours)
+        val hidden = GamesLibrary.hidden(null, null, links, zone, steam = library).single()
+        assertEquals("1004", hidden.titleId)
+        assertTrue(hidden.neverPlayed)
+        // Disconnected (PL): its list goes with it, hidden ones too.
+        val left = links.copy(steam = links.steam.copy(left = LeftPlatform()))
+        assertTrue(GamesLibrary.unlinked(null, null, left, emptySet(), zone, steam = library).isEmpty())
+        assertTrue(GamesLibrary.hidden(null, null, left, zone, steam = library).isEmpty())
+    }
+
+    @Test
     fun `Xbox titles with unknown minutes have no hours`() {
         val titles = GamesLibrary.unlinked(
             psn = null,
@@ -578,6 +641,10 @@ class GamesLibraryTest {
         val back = GamesLibrary.linkedBack(dangling, GameConsole.PSN, "PPSA00002_00", glass.path, previous = "30_Areas/Games/Gone/Gone.md")
         assertEquals("30_Areas/Games/Gone/Gone.md", back.pageOf("PPSA00002_00"))
 
+        // Steam's the same way, its hide untouched.
+        val onSteam = GameLinks().linkConsole(GameConsole.STEAM, "1001", glass.path)
+        assertEquals(GameLinks(), GamesLibrary.linkedBack(onSteam, GameConsole.STEAM, "1001", glass.path, previous = null))
+
         // Linked elsewhere since: that change stays.
         val moved = linked.linkConsole(GameConsole.XBOX, "402049843", orchard.path)
         assertEquals(moved, GamesLibrary.linkedBack(moved, GameConsole.XBOX, "402049843", glass.path, previous = null))
@@ -739,6 +806,27 @@ class GamesLibraryTest {
     }
 
     @Test
+    fun `Steam's line says what the consoles' do, and what the owner has to fix (15-1)`() {
+        fun line(connected: Boolean = true, kind: SteamException.Kind? = null, message: String = "", syncing: Boolean = false, readOnly: Boolean = false) =
+            SteamLine(connected, kind?.let { SteamStatus(false, 1L, it, message) }, syncing, readOnly)
+        fun said(line: SteamLine) = GamesLines.steam(line, today, zone)
+        assertEquals("Steam syncs on your phone", said(line(connected = false, readOnly = true)))
+        assertEquals("Connect Steam to bring play time and achievements", said(line(connected = false)))
+        assertEquals("Steam connected · first sync tonight at 23:40", said(line()))
+        assertEquals("Steam ✓ today 06:00", said(SteamLine(true, SteamStatus(true, millis(2026, 11, 27, 6, 0)))))
+        assertEquals("Steam paused: paste a new key", said(line(kind = SteamException.Kind.KEY_REFUSED)))
+        assertEquals("Steam paused: your profile hides its games", said(line(kind = SteamException.Kind.PROFILE_HIDDEN)))
+        assertEquals("Steam: links.json can't be read: fix it on the desktop", said(line(kind = SteamException.Kind.LINKS_UNREADABLE)))
+        assertEquals("Steam: last sync failed (Server error)", said(line(kind = SteamException.Kind.API, message = "Server error")))
+        assertTrue(GamesLines.failed(line(kind = SteamException.Kind.API)))
+        // Not while one runs, nor once it isn't connected.
+        assertEquals("Steam: syncing…", said(line(kind = SteamException.Kind.API, syncing = true)))
+        assertFalse(GamesLines.failed(line(kind = SteamException.Kind.API, syncing = true)))
+        assertFalse(GamesLines.failed(line(connected = false, kind = SteamException.Kind.API)))
+        assertFalse(GamesLines.failed(line(kind = SteamException.Kind.API, readOnly = true)))
+    }
+
+    @Test
     fun `a running sync says so, and a sync says its day`() {
         val threeDaysAgo = millis(2026, 11, 24, 23, 40)
         assertEquals(
@@ -779,6 +867,7 @@ class GamesLibraryTest {
     private companion object {
         const val PSN_URL = "https://image.api.playstation.com/cdn/UP0001/PPSA00001_00/cover.png"
         const val XBOX_URL = "https://images-eds-ssl.xboxlive.com/image?url=cover"
+        const val STEAM_URL = "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1001/library_600x900.jpg"
     }
 }
 
@@ -796,8 +885,10 @@ class GamesTabViewModelTest {
     private val checks = MutableStateFlow<SessionCheck?>(null)
     private val psnStatus = MutableStateFlow<PsnStatus?>(null)
     private val xboxStatus = MutableStateFlow<XboxStatus?>(null)
+    private val steamStatus = MutableStateFlow<SteamStatus?>(null)
     private val psnSyncing = MutableStateFlow(false)
     private val xboxSyncing = MutableStateFlow(false)
+    private val steamSyncing = MutableStateFlow(false)
     private val days = MutableStateFlow(LocalDate.of(2026, 11, 27))
 
     private val glass = GamePage(
@@ -811,9 +902,11 @@ class GamesTabViewModelTest {
     private val controller: GameSessionController = mockk()
     private val account: PsnAccount = mockk()
     private val xboxAccount: XboxAccount = mockk()
+    private val steamAccount: SteamAccount = mockk()
     private val clock: AppClock = mockk()
     private val psnSync: PsnSync = mockk()
     private val xboxSync: XboxSync = mockk()
+    private val steamSync: SteamSync = mockk()
     private val modes: ModesRepository = mockk()
     private var viewModel: GamesViewModel? = null
 
@@ -825,6 +918,7 @@ class GamesTabViewModelTest {
         coEvery { games.pages() } returns listOf(glass)
         coEvery { games.snapshot() } returns null
         coEvery { games.xboxSnapshot() } returns null
+        coEvery { games.steamSnapshot() } returns null
         coEvery { games.linksRead() } returns LinksRead(GameLinks(), readable = true)
         coEvery { games.allSessions() } returns emptyList()
         coEvery { games.coverFiles(any()) } returns emptyMap()
@@ -838,9 +932,12 @@ class GamesTabViewModelTest {
         every { xboxAccount.configured } returns true
         every { xboxAccount.status } returns xboxStatus
         coEvery { xboxAccount.isConnected() } returns false
+        every { steamAccount.status } returns steamStatus
+        coEvery { steamAccount.isConnected() } returns true
         every { clock.today } returns days
         every { psnSync.syncing } returns psnSyncing
         every { xboxSync.syncing } returns xboxSyncing
+        every { steamSync.syncing } returns steamSyncing
         every { modes.visibility } returns MutableStateFlow(Visibility())
     }
 
@@ -851,7 +948,8 @@ class GamesTabViewModelTest {
         VaultWriteGate.readOnly = false
     }
 
-    private fun viewModel() = GamesViewModel(games, controller, account, xboxAccount, clock, psnSync, xboxSync, modes).also { viewModel = it }
+    private fun viewModel() =
+        GamesViewModel(games, controller, account, xboxAccount, steamAccount, clock, psnSync, xboxSync, steamSync, modes).also { viewModel = it }
 
     /** Waits on a real thread: the rows are built on Dispatchers.Default. */
     private suspend fun GamesViewModel.awaitState(predicate: (GamesUiState) -> Boolean): GamesUiState =
@@ -902,6 +1000,23 @@ class GamesTabViewModelTest {
         // Disconnect writes no status: the line forgets the failure instead of keeping it.
         psnStatus.value = null
         assertNull(vm.awaitState { !it.loading && it.psn.status == null }.psn.status)
+    }
+
+    @Test
+    fun `Steam's line and list follow its account (15-1)`() = runTest(testDispatcher) {
+        coEvery { games.steamSnapshot() } returns SteamSnapshot(titles = listOf(SteamTitleState("1003", "Tin Orchard")))
+        val vm = viewModel()
+        assertNull("no line before the first load", vm.state.value.steam)
+        backgroundScope.launch { vm.watch() }
+        val loaded = vm.awaitState { !it.loading }
+        assertEquals(SteamLine(connected = true, status = null), loaded.steam)
+        assertEquals(listOf("1003"), loaded.unlinked.map { it.titleId })
+
+        steamSyncing.value = true
+        assertTrue(vm.awaitState { it.steam?.syncing == true }.steam!!.connected)
+        steamStatus.value = SteamStatus(true, 7L)
+        steamSyncing.value = false
+        assertEquals(SteamStatus(true, 7L), vm.awaitState { it.steam?.syncing == false && it.steam.status != null }.steam?.status)
     }
 
     @Test

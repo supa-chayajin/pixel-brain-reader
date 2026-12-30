@@ -79,6 +79,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cloud.wafflecommons.pixelbrainreader.data.games.AchievementSection
+import cloud.wafflecommons.pixelbrainreader.data.games.EarnedSection
 import cloud.wafflecommons.pixelbrainreader.data.games.GameArtRules
 import cloud.wafflecommons.pixelbrainreader.data.games.GameConsole
 import cloud.wafflecommons.pixelbrainreader.data.games.GameMap
@@ -90,6 +91,7 @@ import cloud.wafflecommons.pixelbrainreader.data.games.GameTimeline
 import cloud.wafflecommons.pixelbrainreader.data.games.GamesRepository
 import cloud.wafflecommons.pixelbrainreader.data.games.GuideKind
 import cloud.wafflecommons.pixelbrainreader.data.games.ManualSessions
+import cloud.wafflecommons.pixelbrainreader.data.games.SteamSection
 import cloud.wafflecommons.pixelbrainreader.data.games.TrophySection
 import cloud.wafflecommons.pixelbrainreader.ui.components.CardGrid
 import cloud.wafflecommons.pixelbrainreader.ui.components.EmptyHint
@@ -111,8 +113,8 @@ import java.time.ZoneId
 /**
  * A game's page (RFC-009 §4.2): its state, hours and trophies, the checklists of its note (a trophy's
  * line stays ??? until reached or revealed), its sessions, the notes of its folder, and Ask Claude.
- * 13.3: its maps, changed here (ME1), and Xbox's achievements beside the trophies (XB2: side by side
- * on a wide window, stacked on the phone). 13.4: the game's picture beside its facts (P3), the
+ * 13.3: its maps, changed here (ME1), and Xbox's achievements beside the trophies (XB2; 15.1: Steam's too; side
+ * by side on a wide window, stacked on the phone). 13.4: the game's picture beside its facts (P3), the
  * owner's own one chosen or removed here (P5), and every day label counted from the state's day.
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -529,12 +531,8 @@ private fun trophyKey(line: TrophyLine): String = "t:${line.set}#${line.trophy.i
 
 private fun achievementKey(line: AchievementLine): String = "a:${line.titleId}#${line.record.id}"
 
-/** Which console measured a session (13.3): none for a manual one. */
-private fun consoleOf(record: GameSessionRecord): String? = when (record.source) {
-    GameSessionRecord.SOURCE_MANUAL -> null
-    GameSessionRecord.SOURCE_XBOX -> GameConsole.XBOX.label
-    else -> GameConsole.PSN.label
-}
+/** Which platform measured a session (13.3): none for a manual one. */
+private fun consoleOf(record: GameSessionRecord): String? = GameConsole.of(record.source)?.label
 
 /**
  * A session's line on the page: "today · 21:00 · 2 h 35 · PlayStation". 13.4 (G1): play measured
@@ -569,11 +567,10 @@ private fun GameHeaderCard(
     val facts = listOfNotNull(
         state.hours?.let { "${hours(it)} played" },
         if (state.trophiesTotal > 0) "${state.trophiesEarned} of ${state.trophiesTotal} trophies" else null,
-        if (state.achievementsTotal > 0) {
-            "${state.achievementsEarned} of ${state.achievementsTotal} achievements · ${state.gamerscoreEarned} of ${state.gamerscoreTotal} G"
-        } else {
-            null
+        state.achievements.takeIf { it.lines.isNotEmpty() }?.let {
+            "${it.earned} of ${it.lines.size} achievements · ${it.gamerscoreEarned} of ${it.gamerscore} G"
         },
+        state.steamAchievements.takeIf { it.lines.isNotEmpty() }?.let { "${it.earned} of ${it.lines.size} Steam achievements" },
         page.started?.let { "started ${dayLabel(it, state.today)}" },
         page.finished?.let { "finished ${dayLabel(it, state.today)}" }
     )
@@ -758,11 +755,12 @@ private fun MapRow(
 }
 
 /** The console awards' cards (13.3, XB2). */
-private enum class AwardCard { TROPHIES, ACHIEVEMENTS }
+private enum class AwardCard { TROPHIES, ACHIEVEMENTS, STEAM }
 
 /**
- * The Trophies and Achievements cards: side by side on a wide window and stacked on the phone
- * ([CardGrid]) when the page has both, the one alone full width otherwise. One Reveal for both.
+ * The Trophies and Achievements cards (15.1: Steam's achievements in their own): side by side on a wide window
+ * and stacked on the phone ([CardGrid]) when the page has several, the one alone full width otherwise. One
+ * Reveal for them all.
  */
 @Composable
 private fun AwardCards(
@@ -775,12 +773,16 @@ private fun AwardCards(
 ) {
     val cards = listOfNotNull(
         AwardCard.TROPHIES.takeIf { state.trophies.isNotEmpty() },
-        AwardCard.ACHIEVEMENTS.takeIf { state.achievements.isNotEmpty() }
+        AwardCard.ACHIEVEMENTS.takeIf { state.achievements.lines.isNotEmpty() },
+        AwardCard.STEAM.takeIf { state.steamAchievements.lines.isNotEmpty() }
     )
     val card: @Composable (AwardCard, Modifier) -> Unit = { which, modifier ->
         when (which) {
             AwardCard.TROPHIES -> TrophiesCard(state, reveal, onReveal, onHide, shown, onShow, modifier)
-            AwardCard.ACHIEVEMENTS -> AchievementsCard(state, reveal, onReveal, onHide, shown, onShow, modifier)
+            AwardCard.ACHIEVEMENTS ->
+                AchievementsCard("Achievements", AchievementSection, state.achievements, state.today, reveal, onReveal, onHide, shown, onShow, modifier)
+            AwardCard.STEAM ->
+                AchievementsCard("Steam achievements", SteamSection, state.steamAchievements, state.today, reveal, onReveal, onHide, shown, onShow, modifier)
         }
     }
     if (cards.size > 1) CardGrid(cards, card) else cards.forEach { card(it, Modifier) }
@@ -841,10 +843,16 @@ private fun TrophiesCard(
     }
 }
 
-/** Xbox's achievements (13.3, XB2): earned first, the others ??? until tapped or revealed. */
+/**
+ * A platform's achievements (13.3, XB2; 15.1: Steam's, which have no gamerscore): earned first, the others ???
+ * until tapped or revealed. [section]: their section of the note, for its icon and whether they score.
+ */
 @Composable
 private fun AchievementsCard(
-    state: GamePageUiState,
+    title: String,
+    section: EarnedSection,
+    list: AchievementList,
+    today: LocalDate,
     reveal: Boolean,
     onReveal: () -> Unit,
     onHide: () -> Unit,
@@ -852,22 +860,22 @@ private fun AchievementsCard(
     onShow: (String) -> Unit,
     modifier: Modifier
 ) {
-    val showingHidden = reveal || state.achievements.any { it.earnedOn == null && shown(achievementKey(it)) }
+    val showingHidden = reveal || list.lines.any { it.earnedOn == null && shown(achievementKey(it)) }
     SectionCard(
-        title = "Achievements",
+        title = title,
         modifier = modifier,
         icon = Icons.Rounded.MilitaryTech,
-        subtitle = "${state.achievementsEarned} of ${state.achievementsTotal} · ${state.gamerscoreEarned} of ${state.gamerscoreTotal} G" +
+        subtitle = "${list.earned} of ${list.lines.size}" + (if (section.scored) " · ${list.gamerscoreEarned} of ${list.gamerscore} G" else "") +
             " · the others stay hidden until you reveal them",
         trailing = { RevealButton(showingHidden, onReveal, onHide) }
     ) {
         Column {
-            state.achievements.forEach { line ->
+            list.lines.forEach { line ->
                 val earned = line.earnedOn
                 val key = achievementKey(line)
                 val hidden = earned == null && !shown(key)
                 val name = if (hidden) "???" else line.record.name.ifBlank { "Achievement ${line.record.id}" }
-                val set = if (state.achievementSets > 1 && line.setTitle.isNotBlank()) "  ·  ${line.setTitle}" else ""
+                val set = if (list.severalTitles && line.setTitle.isNotBlank()) "  ·  ${line.setTitle}" else ""
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
@@ -876,8 +884,8 @@ private fun AchievementsCard(
                         .clickable(enabled = hidden, onClickLabel = "Reveal") { onShow(key) }
                 ) {
                     Text(
-                        "${AchievementSection.ICON}  $name  ·  ${line.record.gamerscore} G" +
-                            (earned?.let { "  ·  ${dayLabel(it, state.today)}" } ?: "") + set,
+                        "${section.icon}  $name" + (if (section.scored) "  ·  ${line.record.gamerscore} G" else "") +
+                            (earned?.let { "  ·  ${dayLabel(it, today)}" } ?: "") + set,
                         style = MaterialTheme.typography.bodyMedium,
                         color = if (earned != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -988,7 +996,7 @@ private fun PlayedBeforeDialog(initial: Double?, onSave: (String) -> Unit, onDis
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     "The hours your console shows for this game before you used the app. Your sessions add up on top; " +
-                        "once PlayStation Network or Xbox measures the game, the measured total replaces both.",
+                        "once PlayStation Network, Xbox or Steam measures the game, the measured total replaces both.",
                     style = MaterialTheme.typography.bodyMedium
                 )
                 OutlinedTextField(

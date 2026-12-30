@@ -97,6 +97,34 @@ class GameLinksTest {
     }
 
     @Test
+    fun `Steam keeps its links, its hides and its key apart (15-1)`() {
+        // The same number on Xbox and on Steam: two games.
+        var links = GameLinks().linkConsole(GameConsole.XBOX, "1002", bricks).linkConsole(GameConsole.STEAM, "1002", ring)
+        assertEquals(bricks, links.consolePage(GameConsole.XBOX, "1002"))
+        assertEquals(ring, links.consolePage(GameConsole.STEAM, "1002"))
+        assertEquals(listOf("1002"), links.consoleTitles(GameConsole.STEAM, ring))
+        assertTrue(links.consoleTitles(GameConsole.XBOX, ring).isEmpty())
+
+        links = links.hideConsole(GameConsole.STEAM, "1002")
+        assertTrue(links.isHidden(GameConsole.STEAM, "1002"))
+        assertFalse(links.isHidden(GameConsole.XBOX, "1002"))
+        // A hide keeps the link; a link put back leaves the hide as it was.
+        assertEquals(ring, links.consolePage(GameConsole.STEAM, "1002"))
+        assertEquals(bricks, links.withLink(GameConsole.STEAM, "1002", bricks).consolePage(GameConsole.STEAM, "1002"))
+        assertTrue(links.withLink(GameConsole.STEAM, "1002", null).isHidden(GameConsole.STEAM, "1002"))
+        assertNull(links.withLink(GameConsole.STEAM, "1002", null).consolePage(GameConsole.STEAM, "1002"))
+
+        assertEquals("steam", GameConsole.STEAM.source)
+        assertEquals("Steam", GameConsole.STEAM.label)
+        assertEquals(GameConsole.STEAM, GameConsole.of("steam"))
+        assertEquals(GameConsole.PSN, GameConsole.of(GameSessionRecord.SOURCE_PSN))
+        assertNull(GameConsole.of(GameSessionRecord.SOURCE_MANUAL))
+        val played = GameSessionRecord("s", "2026-11-27", "20:00", 30, GameSessionRecord.SOURCE_STEAM, titleId = "1002")
+        assertTrue(played.measured)
+        assertEquals(ring, links.pageFor(played))
+    }
+
+    @Test
     fun `pageFor follows the session's source`() {
         // The same id on both consoles: each session finds its own console's page.
         val links = GameLinks().link("1915865634", bricks).linkConsole(GameConsole.XBOX, "1915865634", ring)

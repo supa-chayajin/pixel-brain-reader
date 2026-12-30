@@ -607,8 +607,8 @@ class GameSessionController @Inject constructor(
 
     /**
      * The game played last (RFC-009 §4.3: the session picker's default and the tile's game): the
-     * latest of the sessions kept here and the consoles' last-played times (PSN's, and Xbox's since
-     * 13.3), else the first game being played; the choice is [LastPlayed]'s (13.4).
+     * latest of the sessions kept here and the platforms' last-played times (PSN's, Xbox's since 13.3,
+     * Steam's since 15.1), else the first game being played; the choice is [LastPlayed]'s (13.4).
      */
     suspend fun defaultPage(zone: ZoneId = ZoneId.systemDefault()): GamePage? {
         val pages = games.pages()
@@ -622,6 +622,7 @@ class GameSessionController @Inject constructor(
             psn = games.snapshot(),
             xbox = games.xboxSnapshot(),
             zone = zone,
+            steam = games.steamSnapshot(),
             resolve = games.resolver(pages, links)
         )
     }

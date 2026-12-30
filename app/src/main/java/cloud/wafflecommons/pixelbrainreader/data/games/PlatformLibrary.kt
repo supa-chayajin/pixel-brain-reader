@@ -102,6 +102,7 @@ class PlatformLibrary @Inject constructor(
             listed = when (console) {
                 GameConsole.PSN -> games.snapshot()?.titles?.count { it.playSeconds > 0 }
                 GameConsole.XBOX -> games.xboxSnapshot()?.titles?.size
+                GameConsole.STEAM -> games.steamSnapshot()?.titles?.size
             } ?: 0
         )
     }
@@ -233,6 +234,7 @@ class PlatformLibrary @Inject constructor(
 internal fun GameConsole.without(content: String): String = when (this) {
     GameConsole.PSN -> TrophySection.apply(content, emptyList())
     GameConsole.XBOX -> AchievementSection.apply(content, emptyList())
+    GameConsole.STEAM -> SteamSection.apply(content, emptyList())
 }
 
 /**

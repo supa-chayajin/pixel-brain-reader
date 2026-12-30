@@ -10,6 +10,7 @@ import androidx.compose.material.icons.rounded.Cable
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EmojiEvents
@@ -73,6 +74,7 @@ object SettingsRoutes {
     const val CONFIDENTIALITY = V11Routes.CONFIDENTIALITY
     const val PSN = GamesRoutes.PSN
     const val XBOX = GamesRoutes.XBOX
+    const val STEAM = GamesRoutes.STEAM
     const val SYNC_CONFLICTS = V11Routes.SYNC_CONFLICTS
     const val MODES_NAMES = "settings_modes_names"
     const val MODES_WORK = "settings_modes_work"
@@ -145,6 +147,7 @@ enum class SettingsPage(
     GAMES(SettingsRoutes.GAMES, "Games", Icons.Rounded.SportsEsports, SettingsTopic.CONNECTIONS),
     PSN(SettingsRoutes.PSN, "PlayStation", Icons.Rounded.VideogameAsset, SettingsTopic.CONNECTIONS, parent = "Games"),
     XBOX(SettingsRoutes.XBOX, "Xbox", Icons.Rounded.Gamepad, SettingsTopic.CONNECTIONS, parent = "Games"),
+    STEAM(SettingsRoutes.STEAM, "Steam", Icons.Rounded.Computer, SettingsTopic.CONNECTIONS, parent = "Games"),
     NANO(SettingsRoutes.NANO, "Gemini Nano", Icons.Rounded.Psychology, SettingsTopic.AI_SEARCH),
     KNOWLEDGE(SettingsRoutes.KNOWLEDGE, "Knowledge vault", Icons.Rounded.Hub, SettingsTopic.AI_SEARCH),
     PRIVACY_LEDGER(SettingsRoutes.PRIVACY_LEDGER, "Privacy ledger", Icons.Rounded.Policy, SettingsTopic.PRIVACY),

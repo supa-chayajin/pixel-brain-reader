@@ -223,7 +223,7 @@ class PixelBrainApplication : Application(), Configuration.Provider {
         }
     }
 
-    /** The Games sync's two daily slots (12.17; 13.3: PlayStation and Xbox), kept while either console is connected. */
+    /** The Games sync's two daily slots (12.17), kept while PlayStation, Xbox (13.3) or Steam (15.1) is connected. */
     private fun scheduleGamesSync() {
         appScope.launch { safely("Games sync scheduling") { gamesSyncScheduler.get().update() } }
     }

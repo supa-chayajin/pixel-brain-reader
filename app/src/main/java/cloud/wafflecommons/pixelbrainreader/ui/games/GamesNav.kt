@@ -17,6 +17,9 @@ object GamesRoutes {
     /** Settings › Integrations › Xbox (13.3, XB-E): shown only in a build with the Xbox app. */
     const val XBOX = "xbox_settings"
 
+    /** Settings › Games › Steam (15.1), in every build: the key is the owner's own. */
+    const val STEAM = "steam_settings"
+
     /** A game's map (13.2); without a page, the running session's game (its notification's action). */
     const val MAP = "game_map?page={page}&index={index}"
 
@@ -29,7 +32,7 @@ object GamesRoutes {
 }
 
 /**
- * The Games tab, a game's page, its map, and the PlayStation and Xbox settings; [openNote] opens a
+ * The Games tab, a game's page, its map, and the PlayStation, Xbox and Steam settings; [openNote] opens a
  * vault note in the Repo pane.
  */
 fun NavGraphBuilder.gamesDestinations(navController: NavHostController, openNote: (String) -> Unit) {
@@ -38,6 +41,7 @@ fun NavGraphBuilder.gamesDestinations(navController: NavHostController, openNote
             onOpenGame = { navController.navigate(GamesRoutes.game(it)) },
             onOpenPsn = { navController.navigate(GamesRoutes.PSN) },
             onOpenXbox = { navController.navigate(GamesRoutes.XBOX) },
+            onOpenSteam = { navController.navigate(GamesRoutes.STEAM) },
             onOpenMap = { navController.navigate(GamesRoutes.map(it)) },
             onOpenNote = openNote
         )
@@ -70,5 +74,8 @@ fun NavGraphBuilder.gamesDestinations(navController: NavHostController, openNote
     }
     composable(GamesRoutes.XBOX) {
         XboxSettingsScreen(onBack = { navController.popBackStack() })
+    }
+    composable(GamesRoutes.STEAM) {
+        SteamSettingsScreen(onBack = { navController.popBackStack() })
     }
 }

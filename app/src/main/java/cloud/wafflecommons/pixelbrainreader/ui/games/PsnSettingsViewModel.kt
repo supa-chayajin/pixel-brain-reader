@@ -55,7 +55,7 @@ data class PsnSettingsUiState(
 
 /**
  * Settings › Connections › Games › PlayStation (RFC-009 §7). The nightly slots are the Games sync's (13.3): kept
- * while PlayStation or Xbox is connected, so a PSN disconnect leaves Xbox's in place.
+ * while a platform is connected, so a PSN disconnect leaves the others' in place.
  * 13.4 (the audit's settings-sync-cancelled-by-back): the first sync and Sync now run in the app's
  * scope, so Back only stops this page waiting for them; the sync itself (and the schedule set
  * before it) runs to its end, and the page shows it while it runs ([PsnSync.syncing]). Game night
@@ -194,7 +194,7 @@ class PsnSettingsViewModel @Inject constructor(
             val said = try {
                 if (disconnects) {
                     account.disconnect()
-                    // The slots stay while Xbox is connected; they go once neither console is.
+                    // The slots stay while another platform is connected; they go once none is.
                     scheduler.update()
                     _state.update { it.copy(connected = false, message = "Disconnected. Its games are leaving your library…") }
                 }

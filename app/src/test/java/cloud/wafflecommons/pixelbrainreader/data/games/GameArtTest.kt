@@ -29,12 +29,14 @@ class GameArtTest {
     private val psnUrl = "https://image.api.playstation.com/vulcan/ap/rnd/202611/0101/tower.png"
     private val xboxHttp = "http://store-images.s-microsoft.com/image/apps.1234.tower"
     private val xboxHttps = "https://store-images.s-microsoft.com/image/apps.1234.tower"
+    private val steamUrl = "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1002/library_600x900.jpg"
 
     private fun psn(id: String, url: String?) = PsnTitleState(titleId = id, name = "Glass Tower", imageUrl = url)
     private fun xbox(id: String, url: String?) = XboxTitleState(titleId = id, name = "Glass Tower", imageUrl = url)
+    private fun steam(id: String, url: String?) = SteamTitleState(titleId = id, name = "Glass Tower", imageUrl = url)
 
     @Test
-    fun `the owner's picture wins, then PlayStation's, then Xbox's, then none`() {
+    fun `the owner's picture wins, then PlayStation's, then Xbox's, then Steam's, then none`() {
         val own = File("/vault/30_Areas/Games/Glass_Tower (cover).jpg")
 
         val owner = GameArtRules.of(tower, own, listOf(psn("PPSA00001_00", psnUrl)), listOf(xbox("1001", xboxHttp)))
@@ -51,6 +53,12 @@ class GameArtTest {
         val xboxOnly = GameArtRules.of(tower, null, emptyList(), listOf(xbox("1001", xboxHttp)))
         assertEquals(ArtSource.XBOX, xboxOnly.source)
         assertEquals(xboxHttps, xboxOnly.consoleUrl)
+
+        // Steam's covers stand upright: the consoles' square pictures come first.
+        assertEquals(xboxHttps, GameArtRules.of(tower, null, emptyList(), listOf(xbox("1001", xboxHttp)), listOf(steam("1002", steamUrl))).consoleUrl)
+        val steamOnly = GameArtRules.of(tower, null, emptyList(), listOf(xbox("1001", null)), listOf(steam("1002", steamUrl)))
+        assertEquals(ArtSource.STEAM, steamOnly.source)
+        assertEquals(steamUrl, steamOnly.consoleUrl)
 
         val none = GameArtRules.of(tower, null, emptyList(), emptyList())
         assertEquals(GameArt(key = "Glass Tower", title = "Glass Tower", initials = "GT"), none)
@@ -156,24 +164,29 @@ class GameArtTest {
     }
 
     @Test
-    fun `a page's linked titles come from its own links, both consoles apart`() {
+    fun `a page's linked titles come from its own links, each platform apart`() {
         val links = GameLinks(
             links = mapOf("PPSA00002_00" to tower.path, "PPSA00001_00" to tower.path, "PPSA00003_00" to orchard.path),
-            xbox = ConsoleLinks(links = mapOf("1001" to tower.path, "1002" to bay.path))
+            xbox = ConsoleLinks(links = mapOf("1001" to tower.path, "1002" to bay.path)),
+            // The same number on Steam is another game.
+            steam = ConsoleLinks(links = mapOf("1002" to tower.path))
         )
         val psnSnapshot = PsnSnapshot(titles = listOf(psn("PPSA00001_00", psnUrl), psn("PPSA00002_00", null), psn("PPSA00003_00", null)))
         val xboxSnapshot = XboxSnapshot(titles = listOf(xbox("1001", xboxHttp), xbox("1002", null)))
 
-        val (psnTitles, xboxTitles) = GameArtRules.titlesOf(tower, links, psnSnapshot, xboxSnapshot)
+        val steamSnapshot = SteamSnapshot(titles = listOf(steam("1001", null), steam("1002", steamUrl)))
+
+        val titles = GameArtRules.titlesOf(tower, links, psnSnapshot, xboxSnapshot, steamSnapshot)
 
         // In the links' order (their ids sorted), titles the snapshot no longer lists left out.
-        assertEquals(listOf("PPSA00001_00", "PPSA00002_00"), psnTitles.map { it.titleId })
-        assertEquals(listOf("1001"), xboxTitles.map { it.titleId })
-        assertEquals(emptyList<PsnTitleState>() to emptyList<XboxTitleState>(), GameArtRules.titlesOf(bay, links, null, null))
+        assertEquals(listOf("PPSA00001_00", "PPSA00002_00"), titles.psn.map { it.titleId })
+        assertEquals(listOf("1001"), titles.xbox.map { it.titleId })
+        assertEquals(listOf("1002"), titles.steam.map { it.titleId })
+        assertEquals(LinkedTitles(emptyList(), emptyList(), emptyList()), GameArtRules.titlesOf(bay, links, null, null, null))
     }
 
     @Test
-    fun `each page's picture reads the links, both snapshots and the covers once`() = runBlocking {
+    fun `each page's picture reads the links, the snapshots and the covers once`() = runBlocking {
         val own = File("/vault/30_Areas/Games/Lantern_Bay (cover).jpg")
         val games = mockk<GamesRepository> {
             coEvery { links() } returns GameLinks(
@@ -182,6 +195,7 @@ class GameArtTest {
             )
             coEvery { snapshot() } returns PsnSnapshot(titles = listOf(psn("PPSA00001_00", psnUrl)))
             coEvery { xboxSnapshot() } returns XboxSnapshot(titles = listOf(xbox("1001", xboxHttp)))
+            coEvery { steamSnapshot() } returns SteamSnapshot(titles = listOf(steam("1001", steamUrl)))
             coEvery { coverFiles(any()) } returns mapOf(bay.path to own)
         }
 
@@ -193,6 +207,7 @@ class GameArtTest {
         coVerify(exactly = 1) { games.links() }
         coVerify(exactly = 1) { games.snapshot() }
         coVerify(exactly = 1) { games.xboxSnapshot() }
+        coVerify(exactly = 1) { games.steamSnapshot() }
         coVerify(exactly = 1) { games.coverFiles(listOf(tower, orchard, bay)) }
     }
 
@@ -203,6 +218,7 @@ class GameArtTest {
             coEvery { links() } returns GameLinks()
             coEvery { snapshot() } returns null
             coEvery { xboxSnapshot() } returns null
+            coEvery { steamSnapshot() } returns null
             coEvery { coverFiles(any()) } returns mapOf(bay.path to own)
         }
         val source = GamePictureSource(games)
@@ -224,6 +240,7 @@ class GameArtTest {
             coEvery { links() } returns GameLinks()
             coEvery { snapshot() } throws IllegalStateException("the snapshot broke")
             coEvery { xboxSnapshot() } returns null
+            coEvery { steamSnapshot() } returns null
             coEvery { coverFiles(any()) } returns emptyMap()
         }
         val source = GamePictureSource(games)

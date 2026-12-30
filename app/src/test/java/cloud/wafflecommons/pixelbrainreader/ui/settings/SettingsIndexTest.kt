@@ -180,6 +180,8 @@ class SettingsIndexTest {
         assertFalse(SettingsIndex.shown(entry("games.xbox"), plain))
         assertTrue(SettingsIndex.shown(entry("games.psn"), SettingsContext(psn = true)))
         assertTrue(SettingsIndex.shown(entry("games.xbox"), SettingsContext(xbox = true)))
+        // Steam is in every build: the key is the owner's own (15.1).
+        assertTrue(SettingsIndex.shown(entry("games.steam"), plain))
         // Game night is listed without a console (S8).
         assertTrue(SettingsIndex.shown(entry("games.game_night"), plain))
 

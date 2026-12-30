@@ -1,5 +1,6 @@
 package cloud.wafflecommons.pixelbrainreader.data.games
 
+import cloud.wafflecommons.pixelbrainreader.data.games.steam.SteamImages
 import cloud.wafflecommons.pixelbrainreader.data.games.xbox.XboxImages
 import cloud.wafflecommons.pixelbrainreader.data.utils.ImportUrlValidator
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -13,7 +14,8 @@ import java.net.URI
 object GamePictures {
 
     /** The consoles' image hosts, exact (a sub-domain or a look-alike is another host). */
-    val HOSTS: Set<String> = setOf("image.api.playstation.com", "store-images.s-microsoft.com", "images-eds-ssl.xboxlive.com")
+    val HOSTS: Set<String> =
+        setOf("image.api.playstation.com", "store-images.s-microsoft.com", "images-eds-ssl.xboxlive.com", SteamImages.HOST)
 
     /** The pixels asked for where a host takes a size: a game's page shows its cover at about 176 dp. */
     const val SIZE_HINT = 512
@@ -51,7 +53,7 @@ object GamePictures {
      */
     fun consoleUrl(raw: String?, console: GameConsole): String? {
         val url = when (console) {
-            GameConsole.PSN -> raw?.trim()?.takeIf { it.isNotEmpty() }
+            GameConsole.PSN, GameConsole.STEAM -> raw?.trim()?.takeIf { it.isNotEmpty() }
             GameConsole.XBOX -> XboxImages.https(raw)
         } ?: return null
         return url.takeIf { allowed(it) }
@@ -59,8 +61,9 @@ object GamePictures {
 
     /**
      * [url] asking about [px] pixels: PlayStation `w=`, Microsoft's two hosts `w=` and `h=`, added to
-     * the query unless a `w=` is already there; any other host as is. An `h=` already there isn't
-     * added twice. The rest of the address is kept as written.
+     * the query unless a `w=` is already there; Steam's cover at its double size, the largest it has
+     * (15.1); any other host as is. An `h=` already there isn't added twice. The rest of the address is
+     * kept as written.
      */
     fun sized(url: String, px: Int = SIZE_HINT): String {
         val host = try {
@@ -68,6 +71,7 @@ object GamePictures {
         } catch (e: Exception) {
             null
         } ?: return url
+        if (host == SteamImages.HOST) return SteamImages.large(url)
         val microsoft = host in MICROSOFT
         if (host != PLAYSTATION && !microsoft) return url
         val fragmentAt = url.indexOf('#')

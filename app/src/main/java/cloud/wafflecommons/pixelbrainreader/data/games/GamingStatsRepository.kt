@@ -78,7 +78,9 @@ class GamingStatsRepository @Inject constructor(
     private suspend fun awardsSince(from: LocalDate, zone: ZoneId): List<EarnedAward> {
         val cutoff = from.minusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
         val trophies = changedSince(GameConsole.PSN, cutoff).mapNotNull { games.trophySet(it) }
-        val achievements = changedSince(GameConsole.XBOX, cutoff).mapNotNull { games.achievementSet(GameConsole.XBOX, it) }
+        val achievements = listOf(GameConsole.XBOX, GameConsole.STEAM).flatMap { console ->
+            changedSince(console, cutoff).mapNotNull { games.achievementSet(console, it) }
+        }
         return GamingStats.awards(trophies, achievements, zone)
     }
 

@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.work.WorkManager
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.games.psn.PsnAccount
+import cloud.wafflecommons.pixelbrainreader.data.games.steam.SteamAccount
 import cloud.wafflecommons.pixelbrainreader.data.games.xbox.XboxAccount
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -22,9 +23,9 @@ import org.junit.Before
 import org.junit.Test
 
 /**
- * The Games sync's two slots (13.3, XB6): one worker runs both consoles, so the slots stay while
- * either is connected (a PlayStation disconnect leaves Xbox's nightly sync in place) and go once
- * neither is; a read-only device never touches them.
+ * The Games sync's two slots (13.3, XB6): one worker runs every platform (15.1: Steam too), so the slots
+ * stay while one is connected (a PlayStation disconnect leaves Xbox's nightly sync in place) and go once
+ * none is; a read-only device never touches them.
  */
 class GamesSyncSchedulerTest {
 
@@ -38,7 +39,8 @@ class GamesSyncSchedulerTest {
         every { configured } returns true
         coEvery { isConnected() } returns false
     }
-    private val scheduler = GamesSyncScheduler(context, psn, xbox)
+    private val steam: SteamAccount = mockk { coEvery { isConnected() } returns false }
+    private val scheduler = GamesSyncScheduler(context, psn, xbox, steam)
 
     @Before
     fun setUp() {
@@ -70,6 +72,16 @@ class GamesSyncSchedulerTest {
     @Test
     fun `Xbox connected alone keeps both slots, so a PlayStation disconnect leaves them`() = runTest {
         coEvery { xbox.isConnected() } returns true
+
+        scheduler.update()
+
+        coVerify(exactly = 1) { GamesSyncWorker.ensureScheduled(workManager) }
+        verify(exactly = 0) { GamesSyncWorker.cancel(any()) }
+    }
+
+    @Test
+    fun `Steam connected alone keeps both slots`() = runTest {
+        coEvery { steam.isConnected() } returns true
 
         scheduler.update()
 

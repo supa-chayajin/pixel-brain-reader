@@ -187,7 +187,11 @@ class GameSessionsTest {
     }
 
     @Test
-    fun `hours add both consoles once either measures`() {
+    fun `hours add every platform once one measures`() {
+        // Steam's (15.1), beside the consoles' or alone.
+        assertEquals(12.0 + 20.0 + 1.5, GameHours.of(12 * 3600L, playedBefore = 228.0, manualMinutes = 90, xboxMinutes = 1200, steamMinutes = 90)!!, 1e-9)
+        assertEquals(1.5, GameHours.of(0, playedBefore = 228.0, manualMinutes = 90, steamMinutes = 90)!!, 1e-9)
+        assertEquals(229.5, GameHours.of(0, playedBefore = 228.0, manualMinutes = 90, steamMinutes = 0)!!, 1e-9)
         assertEquals(12.0 + 20.0, GameHours.of(12 * 3600L, playedBefore = 228.0, manualMinutes = 90, xboxMinutes = 1200)!!, 1e-9)
         assertEquals(20.0, GameHours.of(0, playedBefore = 228.0, manualMinutes = 90, xboxMinutes = 1200)!!, 1e-9)
         assertEquals(12.0, GameHours.of(12 * 3600L, playedBefore = null, manualMinutes = 0, xboxMinutes = 0)!!, 1e-9)
@@ -399,18 +403,22 @@ class GameSessionsTest {
         val psn = PsnSnapshot("x", listOf(PsnTitleState("PPSA1", "B", lastPlayed = at(27, 20, 0))))
         val xbox = XboxSnapshot("x", titles = listOf(XboxTitleState("1915865634", "C", lastPlayed = at(27, 22, 0))))
         val resolve: (GameSessionRecord) -> GamePage? = { r -> pages.firstOrNull { it.path == r.page } }
-        assertEquals(c, LastPlayed.page(pages, links, sessions, psn, xbox, zone, resolve))
-        assertEquals(b, LastPlayed.page(pages, links, sessions, psn, null, zone, resolve))
+        assertEquals(c, LastPlayed.page(pages, links, sessions, psn, xbox, zone, resolve = resolve))
+        assertEquals(b, LastPlayed.page(pages, links, sessions, psn, null, zone, resolve = resolve))
+        // Steam's too (15.1).
+        val onSteam = links.linkConsole(GameConsole.STEAM, "1001", "A.md")
+        val steam = SteamSnapshot(titles = listOf(SteamTitleState("1001", "A", lastPlayed = at(27, 23, 0))))
+        assertEquals(a, LastPlayed.page(pages, onSteam, sessions, psn, xbox, zone, steam, resolve))
         // A later typed session wins.
         val later = sessions + GameSessionRecord("m2", "2026-11-28", "09:00", 30, GameSessionRecord.SOURCE_MANUAL, page = "A.md")
-        assertEquals(a, LastPlayed.page(pages, links, later, psn, xbox, zone, resolve))
+        assertEquals(a, LastPlayed.page(pages, links, later, psn, xbox, zone, resolve = resolve))
         // An undated record counts at midnight of its day: before PlayStation's evening here.
         val undated = sessions + GameSessionRecord("psn:Q:t", "2026-11-27", null, 300, GameSessionRecord.SOURCE_PSN, titleId = "Q", since = "x")
         val resolveQ: (GameSessionRecord) -> GamePage? = { r -> if (r.titleId == "Q") a else resolve(r) }
-        assertEquals(b, LastPlayed.page(pages, links, undated, psn, null, zone, resolveQ))
+        assertEquals(b, LastPlayed.page(pages, links, undated, psn, null, zone, resolve = resolveQ))
         // Nothing played: the game being played, else the first page; none without pages.
         assertEquals(b, LastPlayed.page(pages, GameLinks(), emptyList(), null, null, zone) { null })
         assertEquals(a, LastPlayed.page(listOf(a, c), GameLinks(), emptyList(), null, null, zone) { null })
-        assertNull(LastPlayed.page(emptyList(), links, sessions, psn, xbox, zone, resolve))
+        assertNull(LastPlayed.page(emptyList(), links, sessions, psn, xbox, zone, resolve = resolve))
     }
 }
