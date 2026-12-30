@@ -46,6 +46,7 @@ import cloud.wafflecommons.pixelbrainreader.data.health.RecoveryStatus
 import cloud.wafflecommons.pixelbrainreader.data.local.entity.DailyTaskEntity
 import cloud.wafflecommons.pixelbrainreader.data.local.entity.TimelineEntryEntity
 import cloud.wafflecommons.pixelbrainreader.data.meetings.MeetingPrep
+import cloud.wafflecommons.pixelbrainreader.data.meetings.MeetingTitles
 import cloud.wafflecommons.pixelbrainreader.data.model.DailySection
 import cloud.wafflecommons.pixelbrainreader.data.model.HabitConfig
 import cloud.wafflecommons.pixelbrainreader.data.model.HabitLogEntry
@@ -196,9 +197,8 @@ data class WatchStateInputs(
  * RFC-010 §4's privacy rules as the owner amended them on 2026-12-26. Never the private journal,
  * People, a check-in's note or the child's name; of the notes' content only what Daily shows (15.0:
  * the day's timeline, gratitude and mantra, the lines due), nothing of a block the mode hides; the
- * Work glances in Work mode only (never under screen-share safe); the vitals and today's check-ins
- * never under screen-share safe. Each list capped ([WatchLimits]), each
- * text on one line.
+ * Work glances in Work mode only (never under screen-share safe); the vitals, today's check-ins and a
+ * meeting's title never under screen-share safe. Each list capped ([WatchLimits]), each text on one line.
  */
 object WatchStateBuilder {
 
@@ -423,7 +423,7 @@ object WatchStateBuilder {
     /** The rest of Daily (15.0), only the blocks the mode shows. */
     private fun daily(inputs: WatchDailyInputs, visibility: Visibility, day: LocalDate): WatchDaily {
         val blocks = blocks(inputs.order, visibility)
-        val timeline = if (WatchBlockKeys.TIMELINE in blocks) timeline(inputs.timeline, inputs.games) else emptyList()
+        val timeline = if (WatchBlockKeys.TIMELINE in blocks) timeline(inputs.timeline, inputs.games, visibility.screenShareSafe) else emptyList()
         return WatchDaily(
             blocks = blocks,
             weather = inputs.weather?.takeIf { WatchBlockKeys.WEATHER in blocks }?.let {
@@ -447,11 +447,17 @@ object WatchStateBuilder {
             .filter { it in WatchBlockKeys.DEFAULT && it !in visibility.hiddenBlocks }
             .filterNot { it == WatchBlockKeys.VITALS && visibility.hideHealth }
 
-    /** The board's entries and the day's game sessions by time, as Daily shows them; a calendar entry under its meeting's name. */
-    private fun timeline(entries: List<TimelineEntryEntity>, games: List<GameDayLine>): List<WatchMoment> =
-        (entries.map { it.time to if (it.googleEventId != null) MeetingPrep.topic(it.content) else it.content } + games.map { it.start to GameTimeline.shown(it) })
+    /**
+     * The board's entries and the day's game sessions by time, as Daily shows them; a calendar entry under
+     * its meeting's name, or without it while the screen is [shared] (15.1's MT).
+     */
+    private fun timeline(entries: List<TimelineEntryEntity>, games: List<GameDayLine>, shared: Boolean): List<WatchMoment> =
+        (entries.map { it.time to lineOf(it, shared) } + games.map { it.start to GameTimeline.shown(it) })
             .sortedBy { (time, _) -> time }
             .mapNotNull { (time, text) -> sentence(text)?.let { WatchMoment(CLOCK.format(time), it) } }
+
+    private fun lineOf(entry: TimelineEntryEntity, shared: Boolean): String =
+        if (entry.googleEventId != null && !shared) MeetingPrep.topic(entry.content) else MeetingTitles.shown(entry, shared)
 
     /** The notes' lines, the oldest first as the block lists them, then the chores as one line. */
     private fun due(items: List<DueItem>, day: LocalDate): WatchDue {

@@ -512,6 +512,24 @@ class WatchStateBuilderTest {
     }
 
     @Test
+    fun `a meeting keeps its time and loses its title while the phone's screen is shared (MT)`() {
+        val entries = daily.timeline + TimelineEntryEntity(date = day, time = LocalTime.of(15, 0), content = "📝 Compte rendu → [[2026-12-12 Planning]]")
+        val sent = sent(daily.copy(timeline = entries), personal.copy(screenShareSafe = true))
+
+        assertEquals(
+            listOf(
+                WatchMoment("09:10", "Walk with a friend"),
+                WatchMoment("14:00", "Meeting"),
+                WatchMoment("15:00", "📝 Compte rendu"),
+                WatchMoment("18:30", "Cinema")
+            ),
+            sent.timeline
+        )
+        // Outside Work mode alone, the day reads as before: the owner's answer leaves the modes as they are.
+        assertTrue(sent(daily.copy(timeline = entries), personal).timeline.any { it.text == "Planning" })
+    }
+
+    @Test
     fun `a long timeline keeps its latest entries and counts the others`() {
         val entries = List(30) { TimelineEntryEntity(date = day, time = LocalTime.of(8, 0).plusMinutes(it * 20L), content = "Entry $it") }
         val sent = sent(daily.copy(timeline = entries))

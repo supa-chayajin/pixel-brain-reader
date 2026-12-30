@@ -8,6 +8,7 @@ import androidx.work.WorkerParameters
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.local.dao.DailyDashboardDao
 import cloud.wafflecommons.pixelbrainreader.data.meetings.MeetingPrep
+import cloud.wafflecommons.pixelbrainreader.data.meetings.MeetingTitles
 import cloud.wafflecommons.pixelbrainreader.data.meetings.OneOnOneReminders
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
 import cloud.wafflecommons.pixelbrainreader.data.notifications.NotificationHelper
@@ -45,12 +46,15 @@ class OneOnOneReminderWorker @AssistedInject constructor(
             // The import replaces today's rows at each sync: the event id is what lasts.
             val entry = dashboardDao.getTimelineEntryByEvent(eventId) ?: return Result.success()
             val reason = OneOnOneReminders.reasonFor(entry, PersonLinks.decode(userPrefs.personLinks.first())) ?: return Result.success()
-            if (!OneOnOneReminders.posts(reason, modesRepository.currentVisibility().muteWorkNotifications)) return Result.success()
+            val visibility = modesRepository.currentVisibility()
+            if (!OneOnOneReminders.posts(reason, visibility.muteWorkNotifications)) return Result.success()
             val topic = MeetingPrep.topic(entry.content).ifEmpty { entry.content }
             val linked = reason != OneOnOneReminders.Reason.TITLE
             // 14.1 (WO7, Q57): on the watch under its Work glance's rule; the calendar's title only.
             val copy = watchCopies.offer(ReminderPrompts.oneOnOne(entry.id, topic, linked, System.currentTimeMillis(), ZoneId.systemDefault()))
-            NotificationHelper.postOneOnOne(applicationContext, entryId = entry.id, topic = topic, linked = linked, copy = copy)
+            // Never the meeting's name on a shared screen (15.1's MT).
+            val shown = if (visibility.screenShareSafe) MeetingTitles.HIDDEN else topic
+            NotificationHelper.postOneOnOne(applicationContext, entryId = entry.id, topic = shown, linked = linked, copy = copy)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

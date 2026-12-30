@@ -49,6 +49,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cloud.wafflecommons.pixelbrainreader.data.local.entity.DailyTaskEntity
 import cloud.wafflecommons.pixelbrainreader.data.local.entity.TimelineEntryEntity
+import cloud.wafflecommons.pixelbrainreader.data.meetings.MeetingTitles
 import cloud.wafflecommons.pixelbrainreader.ui.components.CortexIconButton
 import cloud.wafflecommons.pixelbrainreader.ui.components.CortexTopAppBar
 import cloud.wafflecommons.pixelbrainreader.ui.components.MarkdownVisualTransformation
@@ -218,10 +219,15 @@ fun DailyNoteScreen(
     val gameArts = remember(todaysGameRows) { todaysGameRows.associate { it.entry.id to it.art } }
     val gameArtOf: (TimelineEntryEntity) -> cloud.wafflecommons.pixelbrainreader.data.games.GameArt? = { entry -> gameArts[entry.id] }
     val timelineEvents = state.timelineEvents + todaysGameRows.map { it.entry }
+    // 15.1 (MT): what a line says; a meeting's title stays off a shared screen. Only the drawing changes: the
+    // entry a tap opens is the board's own.
+    val timelineText: (TimelineEntryEntity) -> String = { MeetingTitles.shown(it, visibility.screenShareSafe) }
     val onTimelineTap: (TimelineEntryEntity) -> Unit = { entry ->
         when {
             DailyGamesViewModel.isGameRow(entry) -> onOpenGame(DailyGamesViewModel.pageOf(entry))
             entry.googleEventId != null -> onOpenMeetingPrep(entry.id)
+            // Its editor would show the title.
+            MeetingTitles.hides(entry, visibility.screenShareSafe) -> Unit
             // A read-only device edits no entry (12.15, S2).
             !VaultWriteGate.readOnly -> editTimelineEntry = entry
         }
@@ -647,7 +653,7 @@ fun DailyNoteScreen(
                                     Column {
                                         TimelineHeader()
                                         Spacer(Modifier.height(8.dp))
-                                        TimelineList(events = timelineEvents, onEdit = onTimelineTap, artOf = gameArtOf)
+                                        TimelineList(events = timelineEvents, onEdit = onTimelineTap, artOf = gameArtOf, textOf = timelineText)
                                     }
                                 }
                             }
@@ -771,7 +777,7 @@ fun DailyNoteScreen(
                                             Column(modifier = Modifier.weight(0.4f)) {
                                                 TimelineHeader()
                                                 Spacer(Modifier.height(8.dp))
-                                                TimelineList(events = timelineEvents, onEdit = onTimelineTap, artOf = gameArtOf)
+                                                TimelineList(events = timelineEvents, onEdit = onTimelineTap, artOf = gameArtOf, textOf = timelineText)
                                             }
                                             Column(modifier = Modifier.weight(0.6f)) {
                                                 JournalHeader()
@@ -884,8 +890,8 @@ fun DailyNoteScreen(
         )
     }
 
-    if (editTimelineEntry != null) {
-        val entryToEdit = editTimelineEntry!!
+    // Open when the screen starts being shared, a meeting's line leaves it too (15.1's MT).
+    editTimelineEntry?.takeUnless { MeetingTitles.hides(it, visibility.screenShareSafe) }?.let { entryToEdit ->
         EditTimelineDialog(
             initialContent = entryToEdit.content,
             initialTime = entryToEdit.time,
@@ -1032,12 +1038,16 @@ private fun JournalHeader(modifier: Modifier = Modifier) {
     }
 }
 
-/** The day's timeline; [artOf] gives a game line its game's picture (13.4, P1), null for any other entry. */
+/**
+ * The day's timeline; [artOf] gives a game line its game's picture (13.4, P1), null for any other entry;
+ * [textOf] is what a line says (15.1's MT: never a meeting's title on a shared screen).
+ */
 @Composable
 private fun TimelineList(
     events: List<TimelineEntryEntity>,
     onEdit: (TimelineEntryEntity) -> Unit,
-    artOf: (TimelineEntryEntity) -> cloud.wafflecommons.pixelbrainreader.data.games.GameArt? = { null }
+    artOf: (TimelineEntryEntity) -> cloud.wafflecommons.pixelbrainreader.data.games.GameArt?,
+    textOf: (TimelineEntryEntity) -> String
 ) {
     if (events.isEmpty()) {
         Text(
@@ -1052,6 +1062,7 @@ private fun TimelineList(
             sortedEvents.forEachIndexed { index, event ->
                 TimelineItem(
                     event = event,
+                    text = textOf(event),
                     isLast = index == sortedEvents.lastIndex,
                     onClick = { onEdit(event) },
                     art = artOf(event)
@@ -1064,6 +1075,7 @@ private fun TimelineList(
 @Composable
 private fun TimelineItem(
     event: TimelineEntryEntity,
+    text: String,
     isLast: Boolean,
     onClick: () -> Unit,
     art: cloud.wafflecommons.pixelbrainreader.data.games.GameArt? = null
@@ -1114,14 +1126,14 @@ private fun TimelineItem(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = event.content,
+                    text = text,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
             }
         } else {
             Text(
-                text = event.content,
+                text = text,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.padding(bottom = 24.dp) // Spacing for next item

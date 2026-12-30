@@ -69,7 +69,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -122,6 +125,10 @@ class MeetingPrepViewModel @Inject constructor(
     private val _problem = MutableStateFlow<String?>(null)
     val problem: StateFlow<String?> = _problem.asStateFlow()
 
+    /** The screen is shared (screen-share safe): the meeting's title stays off it, as on Daily (15.1's MT). */
+    val shared: StateFlow<Boolean> = modesRepository.visibility.map { it.screenShareSafe }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), modesRepository.visibility.value.screenShareSafe)
+
     val person: StateFlow<PersonState> = combine(
         _state, session.unlocked, people.people, preferences.personLinks, modesRepository.visibility
     ) { prep, unlocked, list, links, visibility ->
@@ -145,14 +152,9 @@ class MeetingPrepViewModel @Inject constructor(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PersonState.None)
 
     init {
+        // What the prep holds follows the mode and screen-share safe: a change while it's open reads it again.
         viewModelScope.launch {
-            _state.value = try {
-                repository.prep(entryId)?.let { PrepState.Ready(it) } ?: PrepState.Gone
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                PrepState.Gone
-            }
+            modesRepository.visibility.map { it.workContextHidden }.distinctUntilChanged().collectLatest { read() }
         }
         // Reads the People notes once the journal is open (here or elsewhere).
         viewModelScope.launch {
@@ -167,6 +169,21 @@ class MeetingPrepViewModel @Inject constructor(
                     }
                 }
             }
+        }
+    }
+
+    private suspend fun read() {
+        val prep = try {
+            repository.prep(entryId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+        when {
+            prep != null -> _state.value = PrepState.Ready(prep)
+            // A sync replaces the day's calendar rows: an open page keeps the meeting it read.
+            _state.value !is PrepState.Ready -> _state.value = PrepState.Gone
         }
     }
 
@@ -243,6 +260,7 @@ fun MeetingPrepScreen(onBack: () -> Unit, onOpenNote: (String) -> Unit, viewMode
     val state by viewModel.state.collectAsStateWithLifecycle()
     val problem by viewModel.problem.collectAsStateWithLifecycle()
     val person by viewModel.person.collectAsStateWithLifecycle()
+    val shared by viewModel.shared.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val activity = context as? FragmentActivity
     val scope = rememberCoroutineScope()
@@ -314,8 +332,12 @@ fun MeetingPrepScreen(onBack: () -> Unit, onOpenNote: (String) -> Unit, viewMode
             MeetingPrepViewModel.PrepState.Loading -> EmptyHint("Reading your notes…")
             MeetingPrepViewModel.PrepState.Gone -> EmptyHint("This meeting is no longer on the timeline.")
             is MeetingPrepViewModel.PrepState.Ready -> {
-                val prep = current.prep
-                Text(prep.topic.ifEmpty { prep.entry.content }, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                val prep = current.prep.onScreen(shared)
+                Text(
+                    prep.topic.ifEmpty { prep.entry.content },
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold
+                )
                 Text(
                     "${prep.entry.date.format(DateTimeFormatter.ofPattern("EEEE d MMMM"))} · ${prep.entry.time.format(DateTimeFormatter.ofPattern("HH:mm"))}",
                     style = MaterialTheme.typography.bodyMedium,
@@ -323,7 +345,8 @@ fun MeetingPrepScreen(onBack: () -> Unit, onOpenNote: (String) -> Unit, viewMode
                 )
                 if (prep.workHidden) {
                     Text(
-                        "Work notes and the mission log stay hidden outside ${prep.workLabel} mode.",
+                        if (shared) "Its title, your notes about it and the mission log stay hidden while your screen is shared."
+                        else "Work notes and the mission log stay hidden outside ${prep.workLabel} mode.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -339,20 +362,22 @@ fun MeetingPrepScreen(onBack: () -> Unit, onOpenNote: (String) -> Unit, viewMode
                     onWrite = { id -> context.startActivity(PrivateJournalActivity.peopleIntent(context, id, prep.entry.date)) }
                 )
 
-                SectionCard(title = "Notes about it · ${prep.notes.size}", icon = Icons.Rounded.Description) {
-                    if (prep.notes.isEmpty()) EmptyHint("Nothing in your notes about it yet.")
-                    prep.notes.forEach { note ->
-                        Column(modifier = Modifier.fillMaxWidth().clickable { onOpenNote(note.path) }.padding(vertical = 6.dp)) {
-                            Text(note.path.substringAfterLast('/').removeSuffix(".md"), style = MaterialTheme.typography.bodyLarge)
-                            val excerpt = note.excerpt.lines().filterNot { it.startsWith("[Note:") }.joinToString(" ").trim()
-                            if (excerpt.isNotBlank()) {
-                                Text(
-                                    excerpt,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                if (!shared) {
+                    SectionCard(title = "Notes about it · ${prep.notes.size}", icon = Icons.Rounded.Description) {
+                        if (prep.notes.isEmpty()) EmptyHint("Nothing in your notes about it yet.")
+                        prep.notes.forEach { note ->
+                            Column(modifier = Modifier.fillMaxWidth().clickable { onOpenNote(note.path) }.padding(vertical = 6.dp)) {
+                                Text(note.path.substringAfterLast('/').removeSuffix(".md"), style = MaterialTheme.typography.bodyLarge)
+                                val excerpt = note.excerpt.lines().filterNot { it.startsWith("[Note:") }.joinToString(" ").trim()
+                                if (excerpt.isNotBlank()) {
+                                    Text(
+                                        excerpt,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     }

@@ -35,7 +35,14 @@ data class MeetingPrepResult(
     /** The owner's name for Work mode, for "hidden outside … mode". */
     val workLabel: String,
     val projectRoot: String?
-)
+) {
+    /**
+     * What the prep's page shows of it: everything, or the meeting's time alone while the screen is [shared]
+     * (15.1's MT). The notes are found by the title's own words and quote them: they go with it.
+     */
+    fun onScreen(shared: Boolean): MeetingPrepResult =
+        if (shared) copy(topic = MeetingTitles.HIDDEN, notes = emptyList(), decisions = emptyList(), workHidden = true) else this
+}
 
 /**
  * D4: a calendar entry's prep, from the vault only. The notes are found the way "Explain this
@@ -124,7 +131,7 @@ class MeetingPrepRepository @Inject constructor(
         // On the meeting's own day, never before the meeting itself.
         val now = LocalDateTime.now()
         val at = now.toLocalTime().withSecond(0).withNano(0).let { if (date == now.toLocalDate() && it.isAfter(prep.entry.time)) it else prep.entry.time }
-        if (!VaultWriteGate.readOnly) dashboardRepository.addTimelineEntry(date, "📝 Compte rendu → [[$noteTitle]]", at)
+        if (!VaultWriteGate.readOnly) dashboardRepository.addTimelineEntry(date, "${MeetingPrep.NOTE_LINE} → [[$noteTitle]]", at)
         path
     }
 

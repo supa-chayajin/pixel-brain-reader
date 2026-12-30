@@ -15,6 +15,9 @@ object MeetingPrep {
     /** How far back the mission log is read for decisions. */
     const val DECISION_DAYS = 180L
 
+    /** How the day's line about a meeting's note starts; the note's link follows (never renamed: the days hold it). */
+    const val NOTE_LINE = "📝 Compte rendu"
+
     /**
      * The meeting's subject from its timeline line: the Google import writes "[Calendar] Title";
      * the calendar tag, the bracketed asides ("(Teams)", "[visio]") and edge dashes go.

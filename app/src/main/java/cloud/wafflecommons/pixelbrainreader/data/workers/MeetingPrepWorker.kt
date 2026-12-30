@@ -8,6 +8,7 @@ import androidx.work.WorkerParameters
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.local.dao.DailyDashboardDao
 import cloud.wafflecommons.pixelbrainreader.data.meetings.MeetingPrepRepository
+import cloud.wafflecommons.pixelbrainreader.data.meetings.MeetingTitles
 import cloud.wafflecommons.pixelbrainreader.data.modes.ModesRepository
 import cloud.wafflecommons.pixelbrainreader.data.notifications.NotificationHelper
 import cloud.wafflecommons.pixelbrainreader.data.notifications.ReminderPrompts
@@ -39,7 +40,8 @@ class MeetingPrepWorker @AssistedInject constructor(
         if (VaultWriteGate.readOnly) return Result.success() // no notification on a read-only device
         try {
             if (!userPrefs.meetingPrepReminders.first()) return Result.success()
-            if (modesRepository.currentVisibility().muteWorkNotifications) return Result.success()
+            val visibility = modesRepository.currentVisibility()
+            if (visibility.muteWorkNotifications) return Result.success()
             val eventId = inputData.getString(KEY_EVENT) ?: return Result.success()
             // The import replaces today's rows at each sync: the event id is what lasts.
             val entry = dashboardDao.getTimelineEntryByEvent(eventId) ?: return Result.success()
@@ -52,7 +54,8 @@ class MeetingPrepWorker @AssistedInject constructor(
             NotificationHelper.postMeetingPrep(
                 applicationContext,
                 entryId = entry.id,
-                topic = topic,
+                // A reminder pops up over whatever is being shared: it never names the meeting then (15.1's MT).
+                topic = if (visibility.screenShareSafe) MeetingTitles.HIDDEN else topic,
                 notes = prep.notes.size,
                 decisions = prep.decisions.size,
                 copy = copy

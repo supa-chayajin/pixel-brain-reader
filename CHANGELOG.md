@@ -26,6 +26,9 @@ games.
 - **The phone's code replaces** (15.1's GL, the owner's answer of 2026-12-29): photographed again on a second
   device, it takes the place of what the phone gave before, so a name removed on the phone leaves that device
   too. It only added until now. The device's own names stay, those a 15.0 read brought included.
+- **Meetings on a shared screen** (15.1's MT): while screen-share safe is on, Daily and the watch's day say
+  "Meeting" at its time instead of its title; so do the page it opens, which hides the notes about it too
+  (they quote the title), and the reminder before it. Nothing changes in the note, nor in Personal and Off.
 - **The README** (15.1's RM) describes the app as it is, on the device alone and synced by hand, where it
   still told of a cloud AI and an automatic sync.
 
