@@ -83,6 +83,7 @@ fun HubListDetail(
     val closePage: () -> Unit = { scope.launch { navigator.navigateBack(BackNavigationBehavior.PopUntilContentChange) } }
     BackHandler(enabled = navigator.canNavigateBack(BackNavigationBehavior.PopUntilContentChange)) { closePage() }
     if (tab != null) OnTabReturn(tab) { if (open != null) closePage() }
+    ShowNavBarOn(open)
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val listWidth = navigator.scaffoldDirective.defaultPanePreferredWidth

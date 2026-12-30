@@ -95,9 +95,11 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import cloud.wafflecommons.pixelbrainreader.ui.components.CortexIconButton
 import cloud.wafflecommons.pixelbrainreader.ui.components.LocalOpenTabEmblem
+import cloud.wafflecommons.pixelbrainreader.ui.components.LocalShowNavBar
 import cloud.wafflecommons.pixelbrainreader.ui.components.LocalTabReturn
 import cloud.wafflecommons.pixelbrainreader.ui.components.OnTabReturn
 import cloud.wafflecommons.pixelbrainreader.ui.components.OpenTabEmblem
+import cloud.wafflecommons.pixelbrainreader.ui.components.ShowNavBarOn
 import cloud.wafflecommons.pixelbrainreader.ui.components.TabReturn
 import cloud.wafflecommons.pixelbrainreader.ui.components.TabShapeDraws
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
@@ -341,10 +343,12 @@ fun MainScreen(
     val useRail = isWideLayout()
     val railVisible = useRail && currentRoute != Screen.Import && !GamesRoutes.isMap(currentRoute)
     // 13.2 (the owner's extra): the phone's floating bar slides away while a page scrolls down and
-    // comes back as it scrolls up, or on a new page. The rail stays.
+    // comes back as it scrolls up, or on a new page, one a tab opens or closes inside itself included
+    // (ShowNavBarOn, 15.1). The rail stays, and the bar is there when it takes the rail's place (a fold).
     val navDensity = LocalDensity.current
     val barHide = remember(navDensity) { NavBarHideOnScroll(thresholdPx = with(navDensity) { 24.dp.toPx() }) }
-    LaunchedEffect(currentRoute) { barHide.show() }
+    val showBar: () -> Unit = remember(barHide) { barHide::show }
+    LaunchedEffect(currentRoute, useRail) { showBar() }
     val barHiddenOffset = with(navDensity) { (ExpressiveNavBarHeight + 40.dp).toPx() } +
         WindowInsets.navigationBars.getBottom(navDensity)
     val barOffset by animateFloatAsState(
@@ -520,6 +524,7 @@ fun MainScreen(
         LocalNavRail provides railVisible,
         LocalOpenTabEmblem provides openEmblem,
         LocalTabReturn provides tabReturn,
+        LocalShowNavBar provides showBar,
         cloud.wafflecommons.pixelbrainreader.ui.mood.LocalOpenMoodTab provides openMoodTab
     ) {
     Box(modifier = Modifier.fillMaxSize()) {
@@ -596,6 +601,8 @@ fun MainScreen(
                 LaunchedEffect(uiState.currentPath, mapShown) {
                     if (mapShown && uiState.currentPath != mapFolder) showMap = false
                 }
+                // Another folder, another note, the map, or the list again: Back leaves the note selected, so the pane too.
+                ShowNavBarOn(navigator.currentDestination?.pane, uiState.selectedFilePath, uiState.currentPath, mapShown)
 
                 if (uiState.showCreateFileDialog) {
                     cloud.wafflecommons.pixelbrainreader.ui.components.NewFileBottomSheet(

@@ -711,7 +711,8 @@ private fun DailyNavButton(
 /**
  * Hides the phone's floating bar while a page scrolls down and shows it again as it scrolls up
  * (13.2, the owner's extra), once the content has moved [thresholdPx] one way; a change of
- * direction starts the count again. [show] brings it back (a new page).
+ * direction starts the count again. [show] brings it back (a new page). A pull down where nothing can
+ * scroll counts as a scroll up (15.1): a page too short to scroll never keeps the bar away.
  */
 internal class NavBarHideOnScroll(private val thresholdPx: Float) : NestedScrollConnection {
     var hidden by mutableStateOf(false)
@@ -732,7 +733,7 @@ internal class NavBarHideOnScroll(private val thresholdPx: Float) : NestedScroll
     }
 
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-        onMoved(consumed.y)
+        onMoved(consumed.y + available.y.coerceAtLeast(0f))
         return Offset.Zero
     }
 }

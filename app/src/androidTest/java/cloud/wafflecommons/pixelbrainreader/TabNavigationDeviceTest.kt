@@ -1,22 +1,33 @@
 package cloud.wafflecommons.pixelbrainreader
 
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -24,15 +35,19 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import cloud.wafflecommons.pixelbrainreader.ui.components.HubListDetail
+import cloud.wafflecommons.pixelbrainreader.ui.components.LocalShowNavBar
 import cloud.wafflecommons.pixelbrainreader.ui.components.LocalTabReturn
 import cloud.wafflecommons.pixelbrainreader.ui.components.TabReturn
 import cloud.wafflecommons.pixelbrainreader.ui.main.ExpressiveNavBar
+import cloud.wafflecommons.pixelbrainreader.ui.main.NavBarHideOnScroll
 import cloud.wafflecommons.pixelbrainreader.ui.main.Screen
 import cloud.wafflecommons.pixelbrainreader.ui.main.V11Routes
 import cloud.wafflecommons.pixelbrainreader.ui.main.isOpenTab
 import cloud.wafflecommons.pixelbrainreader.ui.main.openPage
 import cloud.wafflecommons.pixelbrainreader.ui.main.openRepo
 import cloud.wafflecommons.pixelbrainreader.ui.main.tapTab
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.Rule
 import org.junit.runner.RunWith
@@ -41,7 +56,8 @@ import org.junit.runner.RunWith
  * A tab always answers (15.0): Settings over Daily, or a project over Projects, made the tab's tap do
  * nothing. Each tap goes through the real bar (the review of 2026-12-26: it kept the open tab's tap to
  * itself, so a test on the back stack alone passed), on a graph of made-up pages and the real hub of a list
- * and its page: no vault, no app state is touched.
+ * and its page: no vault, no app state is touched. The bar hides as a page scrolls down, as in the app, and
+ * a page closed inside its tab brings it back (15.1).
  */
 @RunWith(AndroidJUnit4::class)
 class TabNavigationDeviceTest {
@@ -51,6 +67,12 @@ class TabNavigationDeviceTest {
 
     private lateinit var nav: NavHostController
 
+    /** The phone's Back. */
+    private lateinit var back: OnBackPressedDispatcher
+
+    /** What hides the bar as a page scrolls down, wired as the main screen's. */
+    private val barHide = NavBarHideOnScroll(thresholdPx = 60f)
+
     /** The app's bar over the made-up pages, wired as the main screen's; [narrow] makes any window a phone's. */
     private fun app(narrow: Boolean = true) {
         // Daily's sun turns for as long as Daily is open: the test moves the clock, or it would wait for its end.
@@ -59,12 +81,13 @@ class TabNavigationDeviceTest {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides if (narrow) Density(density.density * NARROWER) else density) {
                 nav = rememberNavController()
+                back = checkNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
                 val tabReturn = remember { TabReturn() }
                 val entry by nav.currentBackStackEntryAsState()
                 val route = entry?.destination?.route
-                CompositionLocalProvider(LocalTabReturn provides tabReturn) {
+                CompositionLocalProvider(LocalTabReturn provides tabReturn, LocalShowNavBar provides barHide::show) {
                     Column(Modifier.fillMaxSize()) {
-                        Box(Modifier.weight(1f)) {
+                        Box(Modifier.weight(1f).nestedScroll(barHide)) {
                             NavHost(nav, startDestination = Screen.DailyNote) {
                                 listOf(Screen.DailyNote, Screen.Home, HABITS, SETTINGS, SETTINGS_PAGE).forEach { page ->
                                     composable(page) { Text("Page $page") }
@@ -72,7 +95,12 @@ class TabNavigationDeviceTest {
                                 composable(V11Routes.PROJECTS) {
                                     HubListDetail(
                                         list = { _, onOpen -> Column { Text(THE_LIST); Button(onClick = { onOpen("a") }) { Text("Open a") } } },
-                                        detail = { root, _ -> Text("Project $root") },
+                                        detail = { root, _ ->
+                                            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                                                Text("Project $root")
+                                                Spacer(Modifier.height(4_000.dp))
+                                            }
+                                        },
                                         emptyDetail = { Text("None open") },
                                         tab = V11Routes.PROJECTS
                                     )
@@ -246,6 +274,27 @@ class TabNavigationDeviceTest {
         ask { openRepo() }
 
         shows("Page ${Screen.Home}")
+    }
+
+    @Test
+    fun aScrolledProjectClosedBringsTheBarBack() {
+        app()
+        tap("Projects")
+        openProjectInTheHub()
+        scrollTheProjectDown()
+        assertTrue("hidden as the page scrolls down", barHide.hidden)
+
+        compose.runOnUiThread { back.onBackPressed() }
+        settle()
+
+        shows(THE_LIST)
+        assertFalse(barHide.hidden)
+    }
+
+    /** The finger goes up the page, from its bottom to its top. */
+    private fun scrollTheProjectDown() {
+        compose.onNode(hasScrollAction()).performTouchInput { swipeUp() }
+        settle()
     }
 
     private fun openProjectInTheHub() {

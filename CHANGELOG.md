@@ -29,6 +29,8 @@ games.
   second device looked for it in one default folder, the phone in another.
 - **The Move list scrolls** (15.1's MD): every folder can be reached, and a line under the list says that
   there are more.
+- **The bottom bar comes back** (15.1's BB) when a scrolled note, a project's page or the brain map
+  closes.
 - **A pulled move is tried again** (15.1's PM): after a passing error, the links to a note another device
   moved are updated at the next pull or the next start, three tries in all; they never were.
 - **A result is said wherever you are** (15.1's SR): Repair, a sync conflict, a hand-off that failed and
