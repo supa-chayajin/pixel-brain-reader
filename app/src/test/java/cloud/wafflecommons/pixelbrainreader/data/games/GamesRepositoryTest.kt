@@ -291,7 +291,7 @@ class GamesRepositoryTest {
         )
         assertTrue(repository.saveAchievementSet(GameConsole.XBOX, file))
         assertEquals(file, repository.achievementSet(GameConsole.XBOX, "1915865634"))
-        assertTrue(disk.containsKey("10_Journal/data/games/achievements/1915865634.json"))
+        assertTrue(disk.containsKey("10_Journal/data/games/xbox/1915865634.json"))
         assertNull(repository.achievementSet(GameConsole.XBOX, "999"))
         assertEquals(1, file.earnedCount)
         assertEquals(10, file.earnedGamerscore)
@@ -303,6 +303,92 @@ class GamesRepositoryTest {
         assertTrue(repository.saveXboxSnapshot(snapshot))
         assertEquals(listOf(GameFiles.XBOX_SNAPSHOT), movedAside)
         assertEquals(snapshot, repository.xboxSnapshot())
+    }
+
+    @Test
+    fun `what 15-0 kept in its two folders is read there, then moves to each platform's own (15-1)`() = runTest {
+        coEvery { files.filesUnder(any()) } answers { disk.keys.filter { it.startsWith(firstArg<String>() + "/") }.sorted() }
+        coEvery { files.moveOnDisk(any(), any()) } answers {
+            disk[secondArg()] = disk.remove(firstArg<String>())!!
+            Result.success(Unit)
+        }
+        coEvery { assets.deleteAt(any()) } answers { disk.remove(firstArg<String>()) != null }
+        coEvery { assets.deleteFolderIfEmpty(any()) } returns true
+        coEvery { discovery.reindexAll(any()) } returns emptyList()
+        val folder = "10_Journal/data/games"
+        disk["$folder/trophies/NPWR1_00.json"] = """{"set":"NPWR1_00","service":"trophy2","title":"Ring of Ash"}"""
+        disk["$folder/achievements/1001.json"] = """{"titleId":"1001","title":"Brick Wars"}"""
+        // One a sync has already written in the new place: the newer one.
+        disk["$folder/achievements/1002.json"] = """{"titleId":"1002","title":"Glass Tower, before"}"""
+        disk["$folder/xbox/1002.json"] = """{"titleId":"1002","title":"Glass Tower"}"""
+        suspend fun titles() =
+            listOf(repository.trophySet("NPWR1_00")?.title, repository.achievementSet(GameConsole.XBOX, "1001")?.title, repository.achievementSet(GameConsole.XBOX, "1002")?.title)
+        val expected = listOf("Ring of Ash", "Brick Wars", "Glass Tower")
+        assertEquals(expected, titles())
+
+        // A device that doesn't write the vault reads them where they are.
+        VaultWriteGate.readOnly = true
+        repository.moveOldAchievements()
+        assertTrue(disk.containsKey("$folder/trophies/NPWR1_00.json"))
+        VaultWriteGate.readOnly = false
+
+        val before = repository.changes.value
+        repository.moveOldAchievements()
+
+        assertEquals(
+            listOf("$folder/playstation/NPWR1_00.json", "$folder/xbox/1001.json", "$folder/xbox/1002.json"),
+            disk.keys.filter { it.startsWith("$folder/") }.sorted()
+        )
+        assertEquals(expected, titles())
+        coVerify { assets.deleteFolderIfEmpty("$folder/trophies") }
+        coVerify { assets.deleteFolderIfEmpty("$folder/achievements") }
+        verify(exactly = 1) { push.requestPush() }
+        assertEquals(before + 1, repository.changes.value)
+
+        // Nothing left to move: the next syncs do nothing.
+        repository.moveOldAchievements()
+        coVerify(exactly = 1) { discovery.reindexAll(any()) }
+        assertEquals(before + 1, repository.changes.value)
+    }
+
+    @Test
+    fun `an old file that can't move is still read, and the sync goes on (15-1)`() = runTest {
+        val old = "10_Journal/data/games/achievements/1001.json"
+        disk[old] = """{"titleId":"1001","title":"Brick Wars"}"""
+        coEvery { files.filesUnder(any()) } answers { disk.keys.filter { it.startsWith(firstArg<String>() + "/") }.sorted() }
+        coEvery { files.moveOnDisk(any(), any()) } returns Result.failure(IOException("no"))
+        coEvery { assets.deleteFolderIfEmpty(any()) } returns false
+        repository.moveOldAchievements()
+        assertEquals("Brick Wars", repository.achievementSet(GameConsole.XBOX, "1001")?.title)
+        // Nothing moved: nothing to push.
+        verify(exactly = 0) { push.requestPush() }
+        coEvery { files.filesUnder(any()) } throws IOException("the folder can't be read")
+        repository.moveOldAchievements()
+        assertTrue(disk.containsKey(old))
+    }
+
+    @Test
+    fun `an old file stays, and is read, until the one in its new place reads (15-1)`() = runTest {
+        coEvery { files.filesUnder(any()) } answers { disk.keys.filter { it.startsWith(firstArg<String>() + "/") }.sorted() }
+        coEvery { assets.deleteAt(any()) } answers { disk.remove(firstArg<String>()) != null }
+        coEvery { assets.deleteFolderIfEmpty(any()) } returns false
+        coEvery { discovery.reindexAll(any()) } returns emptyList()
+        val old = "10_Journal/data/games/trophies/NPWR1_00.json"
+        val new = "10_Journal/data/games/playstation/NPWR1_00.json"
+        disk[old] = """{"set":"NPWR1_00","service":"trophy2","title":"Ring of Ash"}"""
+        // Left blank, or broken by a merge on the desktop.
+        listOf("", "<<<<<<< HEAD\n{").forEach { broken ->
+            disk[new] = broken
+            repository.moveOldAchievements()
+            assertEquals("Ring of Ash", repository.trophySet("NPWR1_00")?.title)
+            assertTrue(disk.containsKey(old))
+        }
+        verify(exactly = 0) { push.requestPush() }
+
+        assertTrue(repository.saveTrophySet(TrophySetFile("NPWR1_00", "trophy2", title = "Ring of Ash, read again")))
+        repository.moveOldAchievements()
+        assertFalse(disk.containsKey(old))
+        assertEquals("Ring of Ash, read again", repository.trophySet("NPWR1_00")?.title)
     }
 
     @Test

@@ -77,13 +77,16 @@ class GamingStatsRepository @Inject constructor(
     /** The awards in the trophy and achievement files changed since the day before [from]. */
     private suspend fun awardsSince(from: LocalDate, zone: ZoneId): List<EarnedAward> {
         val cutoff = from.minusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-        val trophies = changedSince("trophies", cutoff).mapNotNull { games.trophySet(it) }
-        val achievements = changedSince(GameFiles.achievementsFolder(GameConsole.XBOX), cutoff).mapNotNull { games.achievementSet(GameConsole.XBOX, it) }
+        val trophies = changedSince(GameConsole.PSN, cutoff).mapNotNull { games.trophySet(it) }
+        val achievements = changedSince(GameConsole.XBOX, cutoff).mapNotNull { games.achievementSet(GameConsole.XBOX, it) }
         return GamingStats.awards(trophies, achievements, zone)
     }
 
-    /** The names (without `.json`) of the folder's files changed at or after [cutoff]; read only. */
-    private fun changedSince(folder: String, cutoff: Long): List<String> = try {
+    /** The names (without `.json`) of [console]'s files changed at or after [cutoff], in its folder or where 15.0 kept them; read only. */
+    private fun changedSince(console: GameConsole, cutoff: Long): List<String> =
+        listOfNotNull(GameFiles.achievementsFolder(console), GameFiles.oldAchievementsFolder(console)).flatMap { changedIn(it, cutoff) }.distinct()
+
+    private fun changedIn(folder: String, cutoff: Long): List<String> = try {
         fileRepository.getLocalFile("${GameFiles.FOLDER}/$folder").listFiles()
             ?.filter { it.isFile && it.name.endsWith(".json") && it.lastModified() >= cutoff }
             ?.map { it.name.removeSuffix(".json") }

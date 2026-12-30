@@ -336,6 +336,11 @@ class XboxSyncTest {
         // Started: its first unlock, before the last time it was played.
         assertTrue(made.content.contains("\nstarted: '2026-11-02'\n"))
         assertTrue(made.content.contains("\ngame_match: exact\n"))
+        // What 15.0 kept in its old folders moves before anything is saved (15.1).
+        coVerifyOrder {
+            games.moveOldAchievements()
+            games.saveAchievementSet(GameConsole.XBOX, any())
+        }
         // Its achievements were read in this sync, the unearned one's name kept in the file only.
         coVerify {
             games.saveAchievementSet(GameConsole.XBOX, match {

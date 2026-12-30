@@ -26,6 +26,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import java.io.File
 import java.io.IOException
 import java.time.Instant
@@ -873,7 +874,7 @@ class GamesRepository @Inject constructor(
     /** The owner's settings for Games; the app never writes them. */
     suspend fun config(): GamesConfig = load(GameFiles.CONFIG, GamesConfig.serializer()).value ?: GamesConfig()
 
-    suspend fun trophySet(set: String): TrophySetFile? = load(GameFiles.trophies(set), TrophySetFile.serializer()).value
+    suspend fun trophySet(set: String): TrophySetFile? = earned(GameConsole.PSN, set, TrophySetFile.serializer())
 
     suspend fun saveTrophySet(file: TrophySetFile): Boolean = replace(GameFiles.trophies(file.set), TrophySetFile.serializer(), file)
 
@@ -884,10 +885,52 @@ class GamesRepository @Inject constructor(
 
     /** What [console] gave of [titleId]'s achievements. */
     suspend fun achievementSet(console: GameConsole, titleId: String): AchievementSetFile? =
-        load(GameFiles.achievements(console, titleId), AchievementSetFile.serializer()).value
+        earned(console, titleId, AchievementSetFile.serializer())
 
     suspend fun saveAchievementSet(console: GameConsole, file: AchievementSetFile): Boolean =
         replace(GameFiles.achievements(console, file.titleId), AchievementSetFile.serializer(), file)
+
+    /** [console]'s file of [id], in its platform's folder, else where 15.0 kept it: not moved yet, or the move not pulled yet. */
+    private suspend fun <T> earned(console: GameConsole, id: String, serializer: KSerializer<T>): T? =
+        load(GameFiles.achievements(console, id), serializer).value ?: GameFiles.oldAchievements(console, id)?.let { load(it, serializer).value }
+
+    /**
+     * What 12.17 to 15.0 kept in `trophies` and `achievements` goes to its platform's folder (15.1, the owner's
+     * call), once; the caller holds the git lock. A file already there is the newer one, once it reads: a platform
+     * that isn't connected can't be asked again. One that can't move is read where it is ([earned]), and the next
+     * sync tries again. A move of whole files: the confidentiality guard sees nothing new in them.
+     */
+    suspend fun moveOldAchievements() = withContext(Dispatchers.IO) {
+        if (VaultWriteGate.readOnly) return@withContext
+        try {
+            var moved = false
+            for (console in GameConsole.entries) {
+                val from = "${GameFiles.FOLDER}/" + (GameFiles.oldAchievementsFolder(console) ?: continue)
+                val to = "${GameFiles.FOLDER}/" + GameFiles.achievementsFolder(console)
+                val files = fileRepository.filesUnder(from)
+                files.forEach { old ->
+                    val new = to + old.removePrefix(from)
+                    val done = when {
+                        !fileRepository.fileExists(new) -> fileRepository.moveOnDisk(old, new).isSuccess
+                        load(new, JsonObject.serializer()).value != null -> assets.deleteAt(old)
+                        else -> false
+                    }
+                    moved = moved || done
+                }
+                if (files.isNotEmpty()) assets.deleteFolderIfEmpty(from)
+            }
+            if (moved) {
+                vaultDiscovery.reindexAll()
+                pushScheduler.requestPush()
+                _changes.value++
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Tidying up never costs a sync its play.
+            Log.w(TAG, "The old achievements folders couldn't be moved: " + AppScopeErrors.describe(e))
+        }
+    }
 
     suspend fun sessions(month: YearMonth): List<GameSessionRecord> =
         load(GameFiles.sessions(month.toString()), GameSessionsMonth.serializer()).value?.sessions.orEmpty()

@@ -77,6 +77,7 @@ internal class LibraryWriter(
         sections: suspend (List<GamePage>, GameLinks) -> Int,
         saveSnapshot: suspend () -> Unit
     ): Written? = git.mutex.withLock {
+        games.moveOldAchievements()
         // The day the writes happen on: a sync that waited past the 23:50 burn, or past midnight.
         val writeDay = Instant.ofEpochMilli(writeClock()).atZone(zone).toLocalDate()
         var touched = 0

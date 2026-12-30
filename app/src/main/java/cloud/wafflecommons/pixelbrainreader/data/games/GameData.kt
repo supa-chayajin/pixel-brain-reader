@@ -20,17 +20,30 @@ object GameFiles {
     const val CONFIG = "$FOLDER/config.json"
 
     fun sessions(month: String): String = "$FOLDER/sessions/$month.json"
-    fun trophies(set: String): String = "$FOLDER/trophies/${set.filter { it.isLetterOrDigit() || it == '_' || it == '-' }}.json"
 
-    /** The folder of what [console]'s players earned: PlayStation's lists ([trophies]), Xbox's achievements (13.3). */
+    /** One PlayStation trophy list; unearned names stay there. */
+    fun trophies(set: String): String = achievements(GameConsole.PSN, set)
+
+    /** The folder of what was earned on [console], under the platform's own name (15.1, the owner's call). */
     fun achievementsFolder(console: GameConsole): String = when (console) {
+        GameConsole.PSN -> "playstation"
+        GameConsole.XBOX -> "xbox"
+    }
+
+    /** The folder 12.17 to 15.0 kept it in: read until a sync has moved it (`GamesRepository.moveOldAchievements`). */
+    fun oldAchievementsFolder(console: GameConsole): String? = when (console) {
         GameConsole.PSN -> "trophies"
         GameConsole.XBOX -> "achievements"
     }
 
-    /** One title's achievements, in its console's folder; unearned names stay there. */
-    fun achievements(console: GameConsole, titleId: String): String =
-        "$FOLDER/${achievementsFolder(console)}/${titleId.filter { it.isLetterOrDigit() || it == '_' || it == '-' }}.json"
+    /** One title's achievements (or trophy list), in its platform's folder; unearned names stay there. */
+    fun achievements(console: GameConsole, titleId: String): String = achievementsIn(achievementsFolder(console), titleId)
+
+    /** Where 15.0 kept that file; null for a platform it didn't have. */
+    fun oldAchievements(console: GameConsole, titleId: String): String? = oldAchievementsFolder(console)?.let { achievementsIn(it, titleId) }
+
+    private fun achievementsIn(folder: String, id: String): String =
+        "$FOLDER/$folder/${id.filter { it.isLetterOrDigit() || it == '_' || it == '-' }}.json"
 
     /**
      * What the pages that left with a console hold until they come back (15.1, PL): each one's text, as a text

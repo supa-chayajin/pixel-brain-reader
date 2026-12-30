@@ -46,6 +46,10 @@ games.
 - **Chat keeps to the month you name** (15.1's CM): "What did I do in Lyon in March?" reads March's days
   there and no other, or a year's when you name a year, and says so when there is none. For a month before
   the notes kept places, it searches them as before.
+- **Each platform's lists in a folder of its name** (the owner's call of 2026-12-30): what you earned is kept
+  in `10_Journal/data/games/playstation/`, `xbox/` and `steam/`, instead of `trophies/` and `achievements/`.
+  The files already there move with the next games sync, and are read where they are until then. A tablet
+  still on 15.0 doesn't find them once they have moved: update both the same day.
 - **The README** (15.1's RM) describes the app as it is, on the device alone and synced by hand, where it
   still told of a cloud AI and an automatic sync.
 

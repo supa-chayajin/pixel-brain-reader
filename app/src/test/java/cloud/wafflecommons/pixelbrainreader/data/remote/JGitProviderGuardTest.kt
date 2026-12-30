@@ -120,6 +120,25 @@ class JGitProviderGuardTest {
     }
 
     @Test
+    fun `files moved to another folder bring nothing to read, what changes in them still does (15-1)`() = runBlocking {
+        // The games' lists, moved to their platform's folder: a name protected since may already be in one.
+        fun list(n: Int) = (listOf("{", "  \"id\": \"$n\",", "  \"met\": \"Acme $n\",") + (1..12).map { "  \"flame_$it\": \"lit in $n\"," } + "  \"end\": $n" + "}")
+            .joinToString("\n")
+        seedRemote((1..120).associate { "data/old/$it.json" to list(it) })
+        cloneWithHistory()
+
+        vaultFile("data/new").mkdirs()
+        (1..120).forEach { assertTrue(vaultFile("data/old/$it.json").renameTo(vaultFile("data/new/$it.json"))) }
+        // What was earned since goes into one of them in the same commit.
+        vaultFile("data/new/7.json").writeText(list(7).replace("\"flame_3\": \"lit in 7\"", "\"flame_3\": \"lit tonight\""))
+        assertTrue(provider.commit("Games sync").isSuccess)
+
+        vaultFile("data/new/8.json").writeText(list(8).replace("\"flame_3\": \"lit in 8\"", "\"flame_3\": \"lit by Acme\""))
+        val held = provider.commit("Games sync").exceptionOrNull() as CommitHeldException
+        assertEquals(listOf("data/new/8.json" to 6), held.findings.map { it.path to it.line })
+    }
+
+    @Test
     fun `checking pending changes reports what would be held without committing`() = runBlocking {
         seedRemote(mapOf(NOTE to "Kickoff\n"))
         cloneWithHistory()
