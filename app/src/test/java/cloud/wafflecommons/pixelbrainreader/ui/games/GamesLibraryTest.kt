@@ -14,9 +14,11 @@ import cloud.wafflecommons.pixelbrainreader.data.games.GameTemplate
 import cloud.wafflecommons.pixelbrainreader.data.games.GamesRepository
 import cloud.wafflecommons.pixelbrainreader.data.games.GuideKind
 import cloud.wafflecommons.pixelbrainreader.data.games.GuideNote
+import cloud.wafflecommons.pixelbrainreader.data.games.LeftPlatform
 import cloud.wafflecommons.pixelbrainreader.data.games.LinksRead
 import cloud.wafflecommons.pixelbrainreader.data.games.PsnSnapshot
 import cloud.wafflecommons.pixelbrainreader.data.games.PsnTitleState
+import cloud.wafflecommons.pixelbrainreader.data.games.WaitingPage
 import cloud.wafflecommons.pixelbrainreader.data.games.RunningGame
 import cloud.wafflecommons.pixelbrainreader.data.games.SessionCheck
 import cloud.wafflecommons.pixelbrainreader.data.games.XboxSnapshot
@@ -504,6 +506,33 @@ class GamesLibraryTest {
         // Through a load, both lists come together.
         val view = build(pages = listOf(orchard), psn = psnSnapshot, xbox = xboxSnapshot, links = LinksRead(links, readable = true))
         assertEquals(hidden.map { it.foldKey }, view.hidden.map { it.foldKey })
+    }
+
+    @Test
+    fun `a console that left shows nothing of its list, and its pages' typed sessions wait for it`() {
+        val gone = "30_Areas/Games/Bricks/Bricks.md"
+        val psn = PsnSnapshot("2026-11-27T22:40:00Z", listOf(PsnTitleState("PPSA7", "Paper Boats", playSeconds = 3600)))
+        val xbox = XboxSnapshot("2026-11-27T22:40:00Z", titles = listOf(XboxTitleState("22", "Bricks"), XboxTitleState("77", "Glass Tower"), XboxTitleState("88", "Hidden One")))
+        val typed = listOf(GameSessionRecord("m1", "2026-11-20", "20:00", 30, GameSessionRecord.SOURCE_MANUAL, page = gone))
+        fun built(links: GameLinks) = GamesLibrary.build(
+            pages = listOf(GamePage("30_Areas/Games/Ring/Ring.md", "Ring of Ash", emptyList(), GameTemplate.OTHER, GameState.BACKLOG, null, null)),
+            psn = psn, xbox = xbox, links = LinksRead(links, readable = true), sessions = typed, resolve = { null },
+            today = LocalDate.of(2026, 11, 28), zone = ZoneId.of("Europe/Paris")
+        )
+        val hidden = ConsoleLinks(hidden = listOf("88"))
+        // Connected: Xbox's titles are in its folds.
+        val before = built(GameLinks(xbox = hidden))
+        assertEquals(setOf("22", "77", "PPSA7"), before.unlinked.map { it.titleId }.toSet())
+        assertEquals(listOf("88"), before.hidden.map { it.titleId })
+        assertEquals(listOf(gone), before.orphans.map { it.oldPath })
+
+        val after = built(GameLinks(xbox = hidden.copy(left = LeftPlatform(mapOf("22" to gone), mapOf(gone to WaitingPage("Bricks", "Bricks-0.txt"))))))
+        assertEquals("PlayStation's fold is as it was", listOf("PPSA7"), after.unlinked.map { it.titleId })
+        assertTrue(after.hidden.isEmpty())
+        // Its page isn't lost: it comes back with Xbox, so nothing asks where these hours go.
+        assertTrue(after.orphans.isEmpty())
+        // One the owner deleted meanwhile is lost: its hours ask for a page again.
+        assertEquals(listOf(gone), built(GameLinks(xbox = hidden.copy(left = LeftPlatform(mapOf("22" to gone))))).orphans.map { it.oldPath })
     }
 
     @Test

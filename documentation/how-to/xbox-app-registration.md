@@ -100,7 +100,9 @@ whoever asked for it.
 
 ## Stop it
 
-- **On the phone:** the Xbox page's **Disconnect** forgets the tokens.
+- **On the phone:** the Xbox page's **Disconnect** forgets the tokens and, since 15.1, takes Xbox's games
+  out of the library: a game PlayStation has too keeps its page, the others wait in the vault. Connect
+  again and their pages come back as they were.
 - **For the account:** <https://account.microsoft.com> › Privacy › the apps that can access your
   data › Pixel Brain Reader › remove its permissions.
 - **For good:** delete the registration in **App registrations**. A build with an empty

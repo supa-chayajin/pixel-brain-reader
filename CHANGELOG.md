@@ -15,6 +15,18 @@ games.
 
 ### Added
 
+- **A platform leaves with its games** (15.1's PL, the owner's answers of 2026-12-29): Disconnect, on
+  Xbox's or PlayStation's page in Settings › Games, takes its games out of the library. A page only that
+  platform has goes, with its own picture; a page another platform has too stays, without this one's
+  part. The dialog says how many first, and names the pages that hold something you added. A platform
+  disconnected before offers *Remove its games*. Your notes beside a page stay, and the hours already
+  played still count in the Timeline, Life Stats, the monthly report, Wrapped and Days like this.
+  A page that goes waits in the vault with its text and its picture (`10_Journal/data/games/waiting`),
+  and comes back as it was when the platform is connected again, when another one has its game, or with
+  *New game*; if something took its place meanwhile, it comes back beside it, as "Bricks (2)", with the
+  sessions you typed for it. An expired sign-in, a failed sync or a log-out removes nothing; while one of
+  these games is being played, the links can't be read, or GitHub has a newer version of one of these pages
+  or can't be reached, the games stay and the app says why.
 - **What you type waits for you** (15.1's KT): a mission log entry not saved yet comes back with its type
   and the time it was started, after another tab, a change of theme or a swipe on its sheet; Cancel
   forgets it. It comes back only where work shows as when you typed it, and a sheet left open hides it while

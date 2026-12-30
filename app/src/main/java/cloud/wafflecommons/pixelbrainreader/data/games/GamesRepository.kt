@@ -27,6 +27,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.io.IOException
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -40,6 +41,26 @@ import javax.inject.Singleton
  * couldn't be read, and [links] is then empty. Nothing is linked, hidden or created from such a read.
  */
 data class LinksRead(val links: GameLinks, val readable: Boolean)
+
+/**
+ * Whose play a session is, a game that left with its console included (15.1, PL): [GamesRepository.past].
+ * [titles]: page path → its name, those included; [gone]: the paths whose page isn't there any more, to
+ * name and never to link.
+ */
+class PastPlay(val pageOf: (GameSessionRecord) -> GamePage?, val titles: Map<String, String>, val gone: Set<String>) {
+    companion object {
+        /** What names a game whose page is gone: its path and its name, nothing else known. */
+        internal fun standIn(path: String, title: String): GamePage = GamePage(
+            path = path,
+            title = title.ifBlank { OrphanedSessions.keyOfPath(path).replace('_', ' ') },
+            aliases = emptyList(),
+            template = GameTemplate.OTHER,
+            state = GameState.BACKLOG,
+            started = null,
+            finished = null
+        )
+    }
+}
 
 /** What New game did (13.7, NG): [GamesRepository.createGame]. */
 sealed interface NewGameResult {
@@ -289,22 +310,16 @@ class GamesRepository @Inject constructor(
     /**
      * Writes [pages], never over a file (each path is checked again under the lock), nor beside a
      * folder or file of its path that differs only by case (13.4: the desktops' clones can't hold
-     * both); the pages written. Nothing on a read-only device.
+     * both), nor where a page waits for its game (15.1, PL); the pages written. Nothing on a read-only device.
      */
     suspend fun createPages(pages: List<NewGamePage>): List<GamePage> {
         if (pages.isEmpty() || VaultWriteGate.refuses()) return emptyList()
         return withContext(Dispatchers.IO) {
+            val waiting = links().waiting.filterValues { assets.safeFile(it.text) != null }
             mutex.withLock {
                 val written = pages.mapNotNull { page ->
                     val path = page.plan.path
-                    val taken = try {
-                        fileRepository.fileExists(path) || caseClash(path)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        true
-                    }
-                    if (taken || !save(path, page.content)) null else GamePages.parse(path, page.content)
+                    if (path in waiting || !isFree(path) || !save(path, page.content)) null else GamePages.parse(path, page.content)
                 }
                 Log.i(TAG, "Game pages created: ${written.size} of ${pages.size}")
                 written
@@ -316,7 +331,8 @@ class GamesRepository @Inject constructor(
      * The page for one console title (13.4: the fold's "Create a page", a held-back lookalike
      * included), linked with it; the page it is already linked to when that page is there. A link to
      * a page deleted since claims nothing (the Games tab's fold lists such a title as unclaimed):
-     * the new page takes it over. Null when refused: a read-only device, links.json
+     * the new page takes it over. A game that left with another console (15.1, PL) gets the page it
+     * had, not a blank one. Null when refused: a read-only device, links.json
      * unreadable, the title unknown, no layout, a page answering it, its path taken. Under the git
      * lock: never call it while holding that lock.
      */
@@ -324,7 +340,8 @@ class GamesRepository @Inject constructor(
         if (VaultWriteGate.refuses()) return null
         return gitSyncCoordinator.mutex.withLock {
             val read = linksRead()
-            if (!read.readable) return@withLock null
+            // A console that left (15.1, PL) lists no title to make a page for: this one's list was an old one.
+            if (!read.readable || read.links.leftOf(console) != null) return@withLock null
             val pages = pages()
             val present = pages.mapTo(HashSet()) { it.path }
             read.links.consolePage(console, titleId)?.takeIf { it in present }?.let { linked ->
@@ -347,21 +364,26 @@ class GamesRepository @Inject constructor(
                     started = listOfNotNull(firstUnlock, lastPlayed).minOrNull()
                 }
             }
+            suspend fun claim(titleIds: List<String>, path: String) = updateLinks { links ->
+                titleIds.fold(links) { acc, id ->
+                    // Unlinked, or linked to a page that's gone: the new page's; a hidden id stays as it is.
+                    val claimed = acc.consolePage(console, id)?.let { it in present } ?: false
+                    if (!claimed && !acc.isHidden(console, id)) acc.linkConsole(console, id, path) else acc
+                }
+            }
+            // 13.4 review: once the lock is held, the page and its link are written together, whatever
+            // cancels the caller (a Back that clears the tab): a page left without its link stays unlinked.
+            waitingFor(listOf(candidate.name), read.links, pages)[candidate.name]?.let { waits ->
+                // One that couldn't come back goes on waiting: no blank one beside it.
+                return@withLock withContext(NonCancellable) {
+                    bringBack(console, setOf(waits)).places[waits]?.let { place -> page(place)?.also { claim(listOf(titleId), place) } }
+                }
+            }
             val layout = GamePageCreation.layout(pages) ?: return@withLock null
             val plan = GamePageCreation.planOne(candidate, pages, notePathsUnder(layout.root), console) ?: return@withLock null
             val page = GamePageCreation.render(plan, otherTemplate(), started?.let { dayOf(it) }, today)
-            // 13.4 review: once the lock is held, the page and its link are written together, whatever
-            // cancels the caller (a Back that clears the tab): a page left without its link stays unlinked.
             withContext(NonCancellable) {
-                val created = createPages(listOf(page)).firstOrNull() ?: return@withContext null
-                updateLinks { links ->
-                    plan.titleIds.fold(links) { acc, id ->
-                        // Unlinked, or linked to a page that's gone: the new page's; a hidden id stays as it is.
-                        val claimed = acc.consolePage(console, id)?.let { it in present } ?: false
-                        if (!claimed && !acc.isHidden(console, id)) acc.linkConsole(console, id, plan.path) else acc
-                    }
-                }
-                created
+                createPages(listOf(page)).firstOrNull()?.also { claim(plan.titleIds, plan.path) }
             }
         }
     }
@@ -382,7 +404,8 @@ class GamesRepository @Inject constructor(
      * New game on the Games tab (13.7, NG): a page for the [title] the owner typed, of [kind] and in
      * [state], written where and as the console syncs write theirs ([GamePageCreation.checkNew],
      * [createPages]: never over a note, nor beside one whose path differs only by case), from
-     * [gameTemplate]; `started` is [today] for Playing only. Refused when a page answers to the
+     * [gameTemplate]; `started` is [today] for Playing only. A game that left with its console (15.1, PL)
+     * gets the page it had, in [state] when the owner chose one. Refused when a page answers to the
      * title or its place is taken (what is there is offered instead), and on a read-only device.
      * Under the git lock, as [createPageFor]: never call it while holding that lock.
      */
@@ -396,6 +419,11 @@ class GamesRepository @Inject constructor(
         if (VaultWriteGate.refuses()) return NewGameResult.ReadOnly
         return gitSyncCoordinator.mutex.withLock {
             val pages = pages()
+            waitingFor(listOf(title), links(), pages)[title]?.let { waits ->
+                val place = bringBack(null, setOf(waits)).places[waits]
+                if (place != null && state != GameState.BACKLOG) setState(place, state, today)
+                return@withLock place?.let { page(it) }?.let { NewGameResult.Created(it) } ?: NewGameResult.Failed
+            }
             val taken = notePathsUnder(GamePageCreation.newGameLayout(pages).root)
             val plan = when (val check = GamePageCreation.checkNew(title, pages, taken)) {
                 is NewGameCheck.Ready -> check.plan
@@ -509,8 +537,9 @@ class GamesRepository @Inject constructor(
      * console titles are hidden from the fold first (links.json read from disk; when it can't be read,
      * nothing is deleted), then the page is deleted, with the app's own picture beside it and its own
      * folder once empty. Its sessions and their Timeline lines stay; a sync never makes the page again
-     * (a link to a gone page counts as claimed, and the titles are hidden). Under the git lock, as the
-     * syncs' writes are: never call it while holding that lock. Refused on a read-only device.
+     * (a link to a gone page counts as claimed, and the titles are hidden, those of a console that left
+     * too: [GameLinks.notAGame]). Under the git lock, as the syncs' writes are: never call it while
+     * holding that lock. Refused on a read-only device.
      */
     suspend fun notAGame(path: String): NotAGameResult {
         if (VaultWriteGate.refuses()) return NotAGameResult.READ_ONLY
@@ -518,24 +547,300 @@ class GamesRepository @Inject constructor(
             gitSyncCoordinator.mutex.withLock {
                 val content = read(path) ?: return@withLock NotAGameResult.GONE
                 val page = GamePages.parse(path, content) ?: return@withLock NotAGameResult.GONE
-                updateLinks { links ->
-                    GameConsole.entries.fold(links) { acc, console ->
-                        acc.consoleTitles(console, path).fold(acc) { next, id -> next.hideConsole(console, id) }
-                    }
-                } ?: return@withLock NotAGameResult.LINKS_UNREADABLE
-                if (!assets.deleteAt(path)) return@withLock NotAGameResult.FAILED
-                val cover = page.cover
-                if (cover != null && GameCovers.namesOwnFile(page, cover)) assets.deleteAt(GameCovers.ownPath(page))
-                // Its own folder (Games/<Key>/<Key>.md) goes once nothing else is in it.
-                val folder = path.substringBeforeLast('/', missingDelimiterValue = "")
-                if (folder.isNotEmpty() && folder.substringAfterLast('/') == path.substringAfterLast('/').removeSuffix(".md")) {
-                    assets.deleteFolderIfEmpty(folder)
-                }
-                pushScheduler.requestPush()
-                _changes.value++
-                NotAGameResult.DONE
+                // A page that waits for this place, another one stood there meanwhile (15.1, PL): that one waits on.
+                val links = links()
+                val another = links.waitingAt(path)?.let { !it.page.moving && read(it.page.text) != content } ?: false
+                val now = updateLinks { it.notAGame(path, another) } ?: return@withLock NotAGameResult.LINKS_UNREADABLE
+                dropFiles(links.kept - now.kept)
+                if (removePages(listOf(page)).isEmpty()) NotAGameResult.DONE else NotAGameResult.FAILED
             }
         }
+    }
+
+    /**
+     * Deletes [pages], each with the app's own picture beside it (one the owner named by hand stays) and its
+     * own folder (Games/<Key>/<Key>.md) once nothing else is in it; the paths that couldn't be deleted. The
+     * sessions stay. Only under the git lock, the links settled by the caller: Not a game, and a platform
+     * that leaves with its games (15.1, PL). A page whose text isn't its own in [asRead] any more, looked at
+     * right before it goes, was written in meanwhile: it stays.
+     */
+    suspend fun removePages(pages: List<GamePage>, asRead: Map<String, String> = emptyMap()): Set<String> {
+        if (pages.isEmpty()) return emptySet()
+        if (VaultWriteGate.refuses()) return pages.mapTo(HashSet()) { it.path }
+        return withContext(NonCancellable + Dispatchers.IO) {
+            val kept = pages.filterNot { page -> asRead[page.path].let { it == null || it == read(page.path) } && removePage(page) }
+                .mapTo(HashSet()) { it.path }
+            if (kept.size < pages.size) {
+                pushScheduler.requestPush()
+                _changes.value++
+            }
+            kept
+        }
+    }
+
+    private suspend fun removePage(page: GamePage): Boolean {
+        if (!assets.deleteAt(page.path)) return false
+        val cover = page.cover
+        if (cover != null && GameCovers.namesOwnFile(page, cover)) assets.deleteAt(GameCovers.ownPath(page))
+        removeOwnFolder(page)
+        return true
+    }
+
+    /** [page]'s own folder (Games/<Key>/<Key>.md), once nothing is in it. */
+    private suspend fun removeOwnFolder(page: GamePage) {
+        if (page.folder.isNotEmpty() && page.folder.substringAfterLast('/') == page.key) assets.deleteFolderIfEmpty(page.folder)
+    }
+
+    // --- Pages that wait for their game (15.1, PL) --------------------------------------------------
+
+    /**
+     * [console] leaves with [pages] (each with its text as read) and the titles of all those [there]: what they
+     * hold is kept first, in files of its own, then links.json says it. Nothing is taken out here. False when
+     * something couldn't be written: nothing is changed then.
+     */
+    suspend fun setAside(console: GameConsole, there: Set<String>, pages: List<Pair<GamePage, String>>): Boolean = withContext(NonCancellable + Dispatchers.IO) {
+        val written = mutableListOf<String>()
+        val kept = LinkedHashMap<String, WaitingPage>()
+        for ((page, content) in pages) kept[page.path] = kept(page, content, written) ?: break
+        val before = links()
+        val now = if (kept.size == pages.size) updateLinks { it.leaving(console, there, kept) } else null
+        if (now != null) {
+            // Asked again half-way back: a page that is there needs what it was kept in before no more.
+            val again = before.leftOf(console)?.pages.orEmpty().filterKeys { it in there }.map { (path, page) -> Waiting(console, path, page) }
+            if (again.isNotEmpty()) dropKept(again, away(console, before), still = now.kept)
+            return@withContext true
+        }
+        // Written a moment ago for pages that stay: deleted again, unless links.json names it all the same.
+        linksRead().takeIf { it.readable }?.let { read -> dropFiles(written - read.links.kept) }
+        false
+    }
+
+    /**
+     * [page] as it waits: [content] in a file of its own, and its own picture in another (one the owner named by
+     * hand stays where it is). Null when one of them couldn't be written; [written] gets the new files.
+     */
+    private suspend fun kept(page: GamePage, content: String, written: MutableList<String>): WaitingPage? {
+        suspend fun keep(bytes: ByteArray, extension: String): String? {
+            val file = GameFiles.waiting(page.path, bytes, extension)
+            if (holds(file, bytes)) return file
+            return file.takeIf { assets.writeAt(it, bytes) }?.also { written += it }
+        }
+        val text = keep(content.toByteArray(), "txt") ?: return null
+        val own = page.cover?.takeIf { GameCovers.namesOwnFile(page, it) }?.let { assets.safeFile(GameCovers.ownPath(page)) }
+            ?: return WaitingPage(page.title, text)
+        return WaitingPage(page.title, text, picture = bytesOf(own)?.let { keep(it, "jpg") } ?: return null)
+    }
+
+    /**
+     * What a removal stopped half-way (the app killed) left of [console]'s pages that are gone: their own picture,
+     * when it is the one kept, and their own folder once empty. Only under the git lock.
+     */
+    suspend fun clearBehind(console: GameConsole) = withContext(NonCancellable + Dispatchers.IO) {
+        for ((path, page) in links().leftOf(console)?.pages.orEmpty()) {
+            if (isThere(path)) continue
+            if (holdsAll(ownPicture(path), page.picture)) assets.deleteAt(ownPicture(path))
+            removeOwnFolder(PastPlay.standIn(path, page.title))
+        }
+    }
+
+    /** The pages that wait for the games called [titles] ([GameNames.waitingFor]): title → the path it had. */
+    suspend fun waitingFor(titles: List<String>, links: GameLinks, there: List<GamePage>): Map<String, String> = withContext(Dispatchers.IO) {
+        if (titles.isEmpty()) return@withContext emptyMap()
+        val waiting = links.waiting.mapNotNull { (path, page) -> read(page.text)?.let { GamePages.parse(path, it) } }
+        titles.mapNotNull { title -> GameNames.waitingFor(title, waiting, there)?.let { title to it.path } }.toMap()
+    }
+
+    /**
+     * What came back of the pages asked for (15.1, PL). [places]: each one in the library again, from the path
+     * it was asked by to the one it has; [written]: how many of them weren't there; [whole]: false when one
+     * couldn't be brought back.
+     */
+    class BroughtBack(val places: Map<String, String> = emptyMap(), val written: Int = 0, val whole: Boolean = true)
+
+    /**
+     * The pages waiting for [paths] written back for [console] (or for New game, null), each as it was but for
+     * the sections of the consoles that are still away. One whose place was taken comes back beside what is
+     * there, as "<name> (2)", with the sessions typed for it. Where each goes is said in links.json before any is
+     * written, so one stopped half-way (the app killed) is found there; what was kept of a page is deleted only
+     * once the library has all of it. Only under the git lock.
+     */
+    suspend fun bringBack(console: GameConsole?, paths: Set<String>): BroughtBack = withContext(NonCancellable + Dispatchers.IO) {
+        val links = linksRead().takeIf { it.readable }?.links ?: return@withContext BroughtBack(whole = paths.isEmpty())
+        val asked = paths.mapNotNull { links.waitingAt(it, console) }
+        if (asked.isEmpty()) return@withContext BroughtBack()
+        val away = away(console, links)
+        val places = LinkedHashMap<Waiting, String>()
+        val chosen = HashSet<String>()
+        for (waits in asked) {
+            val place = placeFor(waits, links, away, chosen)
+            places[waits] = place
+            chosen += listOf(place, ownPicture(place))
+        }
+        // First of all: stopped after it, the next time finds the same place free, and the sessions there.
+        if (!typedPlayFollows(places, links)) return@withContext BroughtBack(whole = false)
+        val settled = updateLinks { it.returning(console, places) } ?: return@withContext BroughtBack(whole = false)
+
+        val back = LinkedHashMap<String, Waiting>()
+        val out = mutableListOf<Waiting>()
+        var written = 0
+        for ((waits, place) in places) {
+            val there = settled.waitingAt(place, waits.console) ?: continue
+            val new = !isThere(place)
+            if (!writeBack(waits.page, place, away)) {
+                out += there
+                continue
+            }
+            back[waits.path] = there
+            if (new && isThere(place)) written++
+        }
+        dropKept(back.values, away, still = settled.brought(back.values).kept)
+        val saved = updateLinks { it.brought(back.values, out) } != null
+        renameInDays(back.filter { (path, waits) -> OrphanedSessions.keyOfPath(path) != OrphanedSessions.keyOfPath(waits.path) }.keys)
+        BroughtBack(back.mapValues { it.value.path }, written, whole = saved && back.size == asked.size)
+    }
+
+    /**
+     * The past week's lines of the pages that were at [paths] and came back by another name take it, as a renamed
+     * page's do (15.0's MV): left as they were, a day looked at again would show the same play twice.
+     */
+    private suspend fun renameInDays(paths: Set<String>) {
+        if (paths.isEmpty()) return
+        val today = LocalDate.now()
+        try {
+            sessionsBetween(today.minusDays(PAST_DAYS), today.minusDays(1)).mapNotNull { dateOf(it.date) }.distinct().sorted()
+                .forEach { applyPastDay(it, today, replacingKeys = paths.mapTo(HashSet(), OrphanedSessions::keyOfPath)) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The type and frames only: a message can hold a note's path.
+            Log.w(TAG, "The past week's game lines didn't follow: " + AppScopeErrors.describe(e))
+        }
+    }
+
+    /** The consoles whose games are still away while [console]'s come back or go. */
+    private fun away(console: GameConsole?, links: GameLinks): List<GameConsole> = GameConsole.entries.filter { it != console && links.leftOf(it) != null }
+
+    /**
+     * Where the page that waits as [waits] goes: its own place when that is free, for its picture too, or when
+     * the page there is itself; else beside it. Never a place another page waits for, nor one of [chosen] (the
+     * pages' and the pictures').
+     */
+    private suspend fun placeFor(waits: Waiting, links: GameLinks, away: List<GameConsole>, chosen: Set<String>): String {
+        val own = waits.path
+        val text = read(waits.page.text) ?: return own
+        if (isThere(own) && (waits.page.moving || hasAll(own, asItComesBack(waits.page, text, own, away)))) return own
+        val folder = folderAsItIs(own.substringBeforeLast('/', ""))
+        val name = own.substringAfterLast('/').removeSuffix(".md")
+        val waiting = links.waiting.keys - own
+        fun pictureFits(path: String) = waits.page.picture == null ||
+            path !in chosen && (nothingIsCalled(path) || holdsAll(path, waits.page.picture))
+        return (sequenceOf(name) + generateSequence(2) { it + 1 }.map { "$name ($it)" })
+            .map { if (folder.isEmpty()) "$it.md" else "$folder/$it.md" }
+            .first { it !in waiting && it !in chosen && nothingIsCalled(it) && pictureFits(ownPicture(it)) }
+    }
+
+    /** The app's picture file of a page at [path]. */
+    private fun ownPicture(path: String): String = GameCovers.ownPath(PastPlay.standIn(path, title = ""))
+
+    /**
+     * The sessions typed for the pages of [places] that come back elsewhere than where they were, named there, an
+     * older path of theirs too; false when a month couldn't be saved. A game's page made in such a place
+     * meanwhile keeps them: it is the same game's.
+     */
+    private suspend fun typedPlayFollows(places: Map<Waiting, String>, links: GameLinks): Boolean {
+        val elsewhere = places.filter { (waits, place) -> place != waits.path && !isGamePage(waits.path) }.entries.associate { it.key.path to it.value }
+        if (elsewhere.isEmpty()) return true
+        val past = past(pages(), links)
+        val typed = allSessions().filter { it.source == GameSessionRecord.SOURCE_MANUAL && it.page != null }
+            .mapNotNullTo(HashSet()) { record -> elsewhere[past.pageOf(record)?.path]?.let { record.page.orEmpty() to it } }
+        return typed.all { (page, place) -> relinkManualSessions(page, place) != null }
+    }
+
+    /** True when a game's page is at [path], read from the disk. */
+    private suspend fun isGamePage(path: String): Boolean = read(path)?.let { GamePages.parse(path, it) } != null
+
+    /**
+     * What waits as [page] put at [place], its picture before it, unless the page is there already (one stopped
+     * half-way, as it is now); false when it couldn't be.
+     */
+    private suspend fun writeBack(page: WaitingPage, place: String, away: List<GameConsole>): Boolean {
+        // Deleted by hand where it waited: there is nothing to bring back.
+        val text = read(page.text) ?: return assets.safeFile(page.text) == null
+        val content = asItComesBack(page, text, place, away)
+        val picture = page.picture?.let { kept -> assets.safeFile(kept)?.let { bytesOf(it) ?: return false } }
+        val at = ownPicture(place)
+        return mutex.withLock {
+            if (isThere(place)) return@withLock true
+            val pictured = picture == null || holds(at, picture) || (!isThere(at) && assets.writeAt(at, picture))
+            pictured && save(place, content)
+        }
+    }
+
+    /**
+     * Deletes what was kept of [pages], each in the library at its path now: a file only when the library has all
+     * it holds, and never one that [still] waits. The pictures first: stopped there, a page whose text still
+     * waits is looked at again.
+     */
+    private suspend fun dropKept(pages: Collection<Waiting>, away: List<GameConsole>, still: Set<String>) {
+        val spare = pages.flatMap { (_, place, page) ->
+            val content = read(page.text)?.let { asItComesBack(page, it, place, away) } ?: return@flatMap emptyList()
+            listOfNotNull(page.text.takeIf { hasAll(place, content) }, page.picture.takeIf { holdsAll(ownPicture(place), it) })
+        }
+        dropFiles((spare - still).sortedBy { it.endsWith(".txt") })
+    }
+
+    /** Deletes [files], where pages wait, in their order; the folder too once it is empty. */
+    private suspend fun dropFiles(files: Collection<String>) {
+        if (files.isEmpty()) return
+        files.forEach { assets.deleteAt(it) }
+        assets.deleteFolderIfEmpty(GameFiles.WAITING)
+    }
+
+    /** [text] as it comes back at [place]: without the sections of the consoles still [away], and naming its own picture there. */
+    private fun asItComesBack(page: WaitingPage, text: String, place: String, away: List<GameConsole>): String {
+        val content = away.fold(text) { kept, console -> console.without(kept) }
+        val there = GamePages.parse(place, content)?.takeIf { page.picture != null } ?: return content
+        return if (there.cover?.let { GameCovers.namesOwnFile(there, it) } == true) content else GameCovers.namedFor(content, there.key)
+    }
+
+    /** True when the page at [path] reads [content], but for what the syncs write in it. */
+    private suspend fun hasAll(path: String, content: String): Boolean {
+        fun written(text: String) = GameConsole.entries.fold(text) { kept, console -> console.without(kept) }
+        return read(path)?.let { it == content || written(it) == written(content) } ?: false
+    }
+
+    /** [folder] as the vault spells it now: where only one of another case is there, that one. Blocking: call from IO. */
+    private fun folderAsItIs(folder: String): String = folder.split('/').filter { it.isNotEmpty() }.fold("") { dir, part ->
+        val names = fileRepository.getLocalFile(dir).list().orEmpty()
+        val there = if (part in names) part else names.firstOrNull { it.equals(part, ignoreCase = true) } ?: part
+        if (dir.isEmpty()) there else "$dir/$there"
+    }
+
+    /** True when nothing in [path]'s folder has its name, whatever the case. Blocking: call from IO. */
+    private fun nothingIsCalled(path: String): Boolean =
+        fileRepository.getLocalFile(path.substringBeforeLast('/', "")).list().orEmpty().none { it.equals(path.substringAfterLast('/'), ignoreCase = true) }
+
+    private fun isThere(path: String): Boolean = fileRepository.getLocalFile(path).exists()
+
+    private fun holds(path: String, bytes: ByteArray): Boolean = assets.safeFile(path)?.let { bytesOf(it)?.contentEquals(bytes) } ?: false
+
+    /** True when the picture at [path] is the one [kept] holds. */
+    private fun holdsAll(path: String, kept: String?): Boolean = kept?.let { assets.safeFile(it) }?.let { bytesOf(it) }?.let { holds(path, it) } ?: false
+
+    private fun bytesOf(file: File): ByteArray? = try {
+        file.readBytes()
+    } catch (e: IOException) {
+        Log.w(TAG, "A picture couldn't be read: ${e.javaClass.simpleName}")
+        null
+    }
+
+    /** True when nothing is at [path], nor on its way under another case. */
+    private suspend fun isFree(path: String): Boolean = try {
+        !fileRepository.fileExists(path) && !caseClash(path)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        false
     }
 
     // --- Data files ------------------------------------------------------------------------
@@ -698,26 +1003,21 @@ class GamesRepository @Inject constructor(
     /**
      * A note or folder moved from [from] to [to] (15.0's MV, R36): the consoles' links and the typed
      * sessions that name a page by its old path follow it, each file written only when it changes (an
-     * unreadable links.json is left as it is); false when a write was refused.
+     * unreadable links.json is left as it is); false when a write was refused. A page that waits (15.1, PL)
+     * follows its folder too, and the sessions typed for it: it comes back beside the notes that stayed. A note
+     * moved from its place takes none of them, unless it is a game's page too.
      */
     suspend fun followMove(from: String, to: String): Boolean {
         if (VaultWriteGate.readOnly) return false
-        fun follow(page: String) = MovedPaths.follow(page, from, to)
         var done = true
         val read = linksRead()
-        val named = read.readable &&
-            (read.links.links.values.any { follow(it) != it } || read.links.xbox.links.values.any { follow(it) != it })
-        if (named) {
-            done = updateLinks { links ->
-                links.copy(
-                    links = links.links.mapValues { follow(it.value) },
-                    xbox = links.xbox.copy(links = links.xbox.links.mapValues { follow(it.value) })
-                )
-            } != null
+        if (read.readable && read.links.followed(from, to) != read.links) {
+            done = updateLinks { links -> links.followed(from, to) } != null
         }
         val pages = allSessions().filter { it.source == GameSessionRecord.SOURCE_MANUAL }.mapNotNullTo(HashSet()) { it.page }
         for (page in pages.sorted()) {
-            val moved = follow(page)
+            val waits = read.links.waitingAfter(page, from, to)?.takeUnless { page == from && isGamePage(to) }
+            val moved = waits ?: MovedPaths.follow(page, from, to)
             if (moved != page && relinkManualSessions(page, moved) == null) done = false
         }
         return done
@@ -756,10 +1056,30 @@ class GamesRepository @Inject constructor(
         }
     }
 
+    /**
+     * Past play (15.1, PL, the owner's answer: the hours already played go on counting): [resolver], and for
+     * a game whose console left, the page it had, or that page's name when it's gone. For the days, the
+     * figures and the reports; the library itself, which shows nothing of a console that left, keeps to
+     * [resolver].
+     */
+    fun past(pages: List<GamePage>, links: GameLinks): PastPlay {
+        val present = pages.associateBy { it.path }
+        val names = pages.associate { it.path to it.title }
+        if (GameConsole.entries.all { links.leftOf(it) == null }) return PastPlay(resolver(pages, links), names, emptySet())
+        val gone = links.waiting.filterKeys { it !in present }.mapValues { (path, page) -> PastPlay.standIn(path, page.title) }
+        // As if no page had left: a typed session finds its own, by an old path too.
+        val resolve = resolver(pages + gone.values, links)
+        return PastPlay(
+            pageOf = { record -> resolve(record) ?: links.leftPageFor(record)?.let { present[it] ?: gone[it] } },
+            titles = names + gone.mapValues { it.value.title },
+            gone = gone.keys
+        )
+    }
+
     suspend fun dayLines(date: LocalDate): List<GameDayLine> {
         val sessions = sessions(YearMonth.from(date)).filter { it.date == date.toString() }
         if (sessions.isEmpty()) return emptyList()
-        return GameDays.lines(date, sessions, resolver(pages(), links()))
+        return GameDays.lines(date, sessions, past(pages(), links()).pageOf)
     }
 
     override suspend fun linesFor(date: LocalDate): List<TimelineLine> = GameTimeline.timelineLines(dayLines(date))
@@ -772,7 +1092,7 @@ class GamesRepository @Inject constructor(
      * sessions and none of them finds its page: re-deriving the lines then would strip them. A line
      * whose page is gone stays, as the day's history, unless its key is in [replacingKeys] (13.4
      * review): a gone page whose sessions were just linked to another one, so its old line would
-     * double the new page's.
+     * double the new page's. A game that left with its console ([past]) keeps its line.
      */
     suspend fun applyPastDay(date: LocalDate, today: LocalDate = LocalDate.now(), replacingKeys: Set<String> = emptySet()): Boolean {
         if (!date.isBefore(today) || date.isBefore(today.minusDays(PAST_DAYS))) return false
@@ -787,13 +1107,13 @@ class GamesRepository @Inject constructor(
             return false
         }
         val sessions = sessions(YearMonth.from(date)).filter { it.date == date.toString() }
-        val resolve = resolver(pages, read.links)
-        if (sessions.isNotEmpty() && sessions.none { resolve(it) != null }) {
+        val past = past(pages, read.links)
+        if (sessions.isNotEmpty() && sessions.none { past.pageOf(it) != null }) {
             Log.i(TAG, "Past day left as it is: none of its ${sessions.size} sessions finds its page")
             return false
         }
-        val lines = GameTimeline.timelineLines(GameDays.lines(date, sessions, resolve))
-        val known = pages.mapTo(HashSet()) { it.key } + replacingKeys
+        val lines = GameTimeline.timelineLines(GameDays.lines(date, sessions, past.pageOf))
+        val known = pages.mapTo(HashSet()) { it.key } + past.gone.map(OrphanedSessions::keyOfPath) + replacingKeys
         return editPage(journalPath(date)) { GameTimeline.applyToNote(it, lines, knownKeys = known) }
     }
 
@@ -935,6 +1255,7 @@ class GamesRepository @Inject constructor(
         private const val TAG = "Games"
         private const val JOURNAL = "10_Journal"
         private val MONTH_FILE = Regex("^([0-9]{4}-[0-9]{2})\\.json$")
+
         const val PAST_DAYS = 7L
 
         /** The status line while links.json can't be read (13.4): the syncs keep the play and link nothing. */

@@ -1,7 +1,9 @@
 package cloud.wafflecommons.pixelbrainreader.data.games
 
+import cloud.wafflecommons.pixelbrainreader.data.vault.MovedPaths
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import java.security.MessageDigest
 
 /**
  * The files Games keeps in the vault (RFC-009 §6), all under [GameFiles.FOLDER] and written by the
@@ -22,6 +24,21 @@ object GameFiles {
     /** One Xbox title's achievements (13.3), in the achievements folder; unearned names stay there. */
     fun achievements(titleId: String): String =
         "$FOLDER/achievements/${titleId.filter { it.isLetterOrDigit() || it == '_' || it == '-' }}.json"
+
+    /**
+     * What the pages that left with a console hold until they come back (15.1, PL): each one's text, as a text
+     * file (no note: no search, no library) that the confidentiality guard reads as it is, and its own picture.
+     */
+    const val WAITING = "$FOLDER/waiting"
+
+    /** Where [content] of the page at [path] waits: a name of its own by path and content, so nothing that waits is written over. */
+    fun waiting(path: String, content: ByteArray, extension: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").apply { update("$path\n".toByteArray()) }.digest(content)
+        val name = path.substringAfterLast('/').removeSuffix(".md").filter { it.isLetterOrDigit() || it == '_' || it == '-' }.take(MAX_NAME)
+        return "$WAITING/$name-" + digest.take(8).joinToString("") { "%02x".format(it) } + ".$extension"
+    }
+
+    private const val MAX_NAME = 60
 }
 
 /** The consoles a sync reads (13.3). [source] is the sessions' persisted `source` value. */
@@ -30,9 +47,39 @@ enum class GameConsole(val source: String, val label: String) {
     XBOX(GameSessionRecord.SOURCE_XBOX, "Xbox")
 }
 
-/** One console's links (13.3, Xbox): title id → page path, and the titles the owner hid from the fold. */
+/** One console's links (13.3, Xbox): title id → page path, the titles the owner hid from the fold, and those that left with it. */
 @Serializable
-data class ConsoleLinks(val links: Map<String, String> = emptyMap(), val hidden: List<String> = emptyList())
+data class ConsoleLinks(
+    val links: Map<String, String> = emptyMap(),
+    val hidden: List<String> = emptyList(),
+    val left: LeftPlatform? = null
+)
+
+/**
+ * A console whose games left the library (15.1, PL): there from the moment they leave until it is
+ * connected again, even with no game in it. [links]: its titles then, and their pages; [pages]: those that
+ * went with it, by the path they had. [unfinished]: not all of it is out yet, or back; stopped half-way (the
+ * app killed, a page that couldn't be written) it is finished by Remove its games, or by the next sync once it
+ * is connected. Persisted: never rename a field.
+ */
+@Serializable
+data class LeftPlatform(
+    val links: Map<String, String> = emptyMap(),
+    val pages: Map<String, WaitingPage> = emptyMap(),
+    val unfinished: Boolean = false
+)
+
+/**
+ * A page that left with its console (15.1, PL), until a console brings its game back. [title]: its name, which
+ * its past play keeps; [text] and [picture]: the files that hold all of its text and its own picture, when it
+ * had one ([GameFiles.waiting]). [moving]: it is on its way, out or back, so a page standing at its path is
+ * itself; once out, what stands there is another one. Persisted: never rename a field.
+ */
+@Serializable
+data class WaitingPage(val title: String, val text: String, val picture: String? = null, val moving: Boolean = false)
+
+/** One page that waits (15.1, PL): the console it left with, the path it had, and what is kept of it. */
+data class Waiting(val console: GameConsole, val path: String, val page: WaitingPage)
 
 /** The last PSN sync: one entry per played title. */
 @Serializable
@@ -77,14 +124,18 @@ data class PsnTitleState(
  * PSN title → page path. [hidden] titles stay out of the "not in your library" fold; hiding a title
  * keeps its link (13.4), so a hide made while the notes' mirror was empty can't delete a real one,
  * and Unhide gives it back as it was. The Xbox titles (13.3) sit apart in [xbox], so PSN's keys read
- * and write exactly as 12.17 wrote them; the file leaves [xbox] out while it is empty.
+ * and write exactly as 12.17 wrote them; the file leaves [xbox] out while it is empty. A console that
+ * left the library (15.1, PL) has its titles in its `left` instead of its links, so nothing that reads
+ * the links shows it any more; the pages it took along wait there too ([waiting]).
  */
 @Serializable
 data class GameLinks(
     val links: Map<String, String> = emptyMap(),
     val hidden: List<String> = emptyList(),
     /** 13.3: the Xbox titles, apart from PSN's keys. */
-    val xbox: ConsoleLinks = ConsoleLinks()
+    val xbox: ConsoleLinks = ConsoleLinks(),
+    /** 15.1: what left with PlayStation; Xbox's is in [xbox]. */
+    val left: LeftPlatform? = null
 ) {
     fun pageOf(titleId: String): String? = links[titleId]
     fun titlesOf(page: String): List<String> = links.filterValues { it == page }.keys.sorted()
@@ -136,6 +187,134 @@ data class GameLinks(
         record.page ?: record.titleId?.let { id ->
             if (record.source == GameSessionRecord.SOURCE_XBOX) xbox.links[id] else links[id]
         }
+
+    // --- A console that left with its games (15.1, PL) ------------------------------------------
+
+    /** [console]'s titles and their pages. */
+    fun linksOf(console: GameConsole): Map<String, String> = when (console) {
+        GameConsole.PSN -> links
+        GameConsole.XBOX -> xbox.links
+    }
+
+    /** What left with [console]; null while it is in the library. */
+    fun leftOf(console: GameConsole): LeftPlatform? = when (console) {
+        GameConsole.PSN -> left
+        GameConsole.XBOX -> xbox.left
+    }
+
+    /** The pages that wait for their game, by the path they had, whichever console they left with. */
+    val waiting: Map<String, WaitingPage>
+        get() = GameConsole.entries.fold(emptyMap()) { all, console -> leftOf(console)?.pages.orEmpty() + all }
+
+    /** The page that waits for [path]: the one [console] took along when two do. */
+    fun waitingAt(path: String, console: GameConsole? = null): Waiting? = (listOfNotNull(console) + GameConsole.entries)
+        .firstNotNullOfOrNull { each -> leftOf(each)?.pages?.get(path)?.let { Waiting(each, path, it) } }
+
+    /** Every file a page that waits is kept in. */
+    val kept: Set<String>
+        get() = GameConsole.entries.flatMap { leftOf(it)?.pages?.values.orEmpty() }.flatMapTo(HashSet()) { listOfNotNull(it.text, it.picture) }
+
+    /**
+     * [console] leaving with the titles of the pages in [there], its pages still on their way out ([gone] ends
+     * it). [taken]: those that go with it, which wait from here on. A title linked to a page that isn't there
+     * keeps its link: the owner deleted that page, and a link to a deleted page is what stops a sync from
+     * making it again. Asked again half-way, what is there now counts, not what was kept of it then; one that
+     * isn't there any more is out.
+     */
+    fun leaving(console: GameConsole, there: Set<String>, taken: Map<String, WaitingPage>): GameLinks {
+        val moved = linksOf(console).filterValues { it in there }
+        val left = leftOf(console) ?: LeftPlatform()
+        val pages = (left.pages - there).mapValues { it.value.copy(moving = false) } + taken.mapValues { it.value.copy(moving = true) }
+        return withConsole(console, linksOf(console) - moved.keys, LeftPlatform(left.links + moved, pages, unfinished = true))
+    }
+
+    /** [console]'s pages are out, but those of [stayed]; [whole]: nothing of it is left to take out. */
+    fun gone(console: GameConsole, stayed: Set<String> = emptySet(), whole: Boolean = stayed.isEmpty()): GameLinks {
+        val left = leftOf(console) ?: return this
+        return withConsole(console, linksOf(console), left.copy(pages = left.pages.mapValues { (path, page) -> page.copy(moving = path in stayed) }, unfinished = !whole))
+    }
+
+    /**
+     * The pages of [places] on their way back, each to its place there, and the titles that left with them:
+     * said before any is written, so that one stopped half-way is found where it went. [console]'s own can still
+     * be taken out by Remove its games.
+     */
+    fun returning(console: GameConsole?, places: Map<Waiting, String>): GameLinks = GameConsole.entries.fold(this) { acc, each ->
+        val left = leftOf(each) ?: return@fold acc
+        acc.withConsole(
+            each,
+            linksOf(each),
+            LeftPlatform(
+                links = left.links.mapValues { (_, path) -> waitingAt(path, each)?.let(places::get) ?: path },
+                pages = left.pages.entries.associate { (path, page) ->
+                    places[Waiting(each, path, page)]?.let { it to page.copy(moving = true) } ?: (path to page)
+                },
+                unfinished = left.unfinished || each == console
+            )
+        )
+    }
+
+    /** [pages] are in the library again: they wait no more. Those of [out] couldn't be written: they are out as before. */
+    fun brought(pages: Collection<Waiting>, out: Collection<Waiting> = emptyList()): GameLinks = GameConsole.entries.fold(this) { acc, console ->
+        val left = leftOf(console) ?: return@fold acc
+        val waiting = left.pages.filterNot { (path, page) -> Waiting(console, path, page) in pages }
+            .mapValues { (path, page) -> if (Waiting(console, path, page) in out) page.copy(moving = false) else page }
+        acc.withConsole(console, linksOf(console), left.copy(pages = waiting))
+    }
+
+    /**
+     * [console] in the library again, its pages written back ([brought]). Its titles are linked again, to a page
+     * the owner deleted meanwhile too: it stays deleted. What the owner hid stays hidden, and a link made
+     * meanwhile stays.
+     */
+    fun back(console: GameConsole): GameLinks = withConsole(console, leftOf(console)?.links.orEmpty() + linksOf(console), left = null)
+
+    /** The page [record]'s title had when it left with its console; null for any other session. */
+    fun leftPageFor(record: GameSessionRecord): String? = record.titleId?.let { id ->
+        leftOf(if (record.source == GameSessionRecord.SOURCE_XBOX) GameConsole.XBOX else GameConsole.PSN)?.links?.get(id)
+    }
+
+    /**
+     * [path] isn't a game's (14.1's Q90): every title of it hidden from the fold, whichever console lists it or
+     * left with it (15.1), and no page comes back there. When [another] page waits for that place, that one and
+     * its titles go on waiting.
+     */
+    fun notAGame(path: String, another: Boolean = false): GameLinks = GameConsole.entries.fold(this) { acc, console ->
+        val left = leftOf(console)?.takeUnless { another }
+        val titles = consoleTitles(console, path) + left?.links.orEmpty().filterValues { it == path }.keys
+        val hidden = titles.fold(acc) { next, id -> next.hideConsole(console, id) }
+        if (left == null) hidden else hidden.withConsole(console, linksOf(console), left.copy(pages = left.pages - path))
+    }
+
+    /**
+     * Every link, every title that left and every page that waits, once a note or folder moved [from] … [to]
+     * (15.0's MV), a page that waits by [waitingAfter]'s rule.
+     */
+    fun followed(from: String, to: String): GameLinks = GameConsole.entries.fold(this) { acc, console ->
+        fun left(path: String): String = waitingAfter(path, from, to, console) ?: MovedPaths.follow(path, from, to)
+        val gone = leftOf(console)
+        acc.withConsole(
+            console,
+            linksOf(console).mapValues { MovedPaths.follow(it.value, from, to) },
+            gone?.copy(links = gone.links.mapValues { left(it.value) }, pages = gone.pages.mapKeys { left(it.key) })
+        )
+    }
+
+    /**
+     * Where the page that waits for [path] waits once a note or folder moved [from] … [to]; null when none waits
+     * there. It isn't there: a note moved from its place is another one, so only its folder takes it along (one on
+     * its way may be there still), and never onto a path another one waits for.
+     */
+    fun waitingAfter(path: String, from: String, to: String, console: GameConsole? = null): String? {
+        val waits = waitingAt(path, console) ?: return null
+        val there = MovedPaths.follow(path, from, to)
+        return if (there in waiting || (path == from && !waits.page.moving)) path else there
+    }
+
+    private fun withConsole(console: GameConsole, links: Map<String, String>, left: LeftPlatform?): GameLinks = when (console) {
+        GameConsole.PSN -> copy(links = links, left = left)
+        GameConsole.XBOX -> copy(xbox = xbox.copy(links = links, left = left))
+    }
 }
 
 /** One month of sessions. */

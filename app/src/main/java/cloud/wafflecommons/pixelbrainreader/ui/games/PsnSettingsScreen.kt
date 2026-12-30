@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.SportsEsports
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearWavyProgressIndicator
@@ -20,7 +19,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -44,19 +42,22 @@ import cloud.wafflecommons.pixelbrainreader.ui.components.ReadOnlyNotice
 import cloud.wafflecommons.pixelbrainreader.ui.components.SectionCard
 import cloud.wafflecommons.pixelbrainreader.ui.settings.SettingsPage
 import cloud.wafflecommons.pixelbrainreader.ui.settings.SettingsPageScaffold
+import cloud.wafflecommons.pixelbrainreader.ui.utils.rememberSay
 
 /**
  * PlayStation Network (RFC-009 §7): connect with an NPSSO (used once, never kept), see the last sync
  * and when the sign-in expires, sync now, disconnect. 13.4: the last sync says its day, and Connect
  * clears the clipboard when it still holds the NPSSO; the page is Settings › Games › PlayStation, and
- * the Do Not Disturb access a game night needs is on the Games page (S8).
+ * the Do Not Disturb access a game night needs is on the Games page (S8). 15.1 (PL): disconnected, its
+ * games leave the library, and the dialog says which first.
  */
 @Composable
 fun PsnSettingsScreen(onBack: () -> Unit, viewModel: PsnSettingsViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    var confirmDisconnect by remember { mutableStateOf(false) }
+    var confirmLeave by remember { mutableStateOf(false) }
+    val say = rememberSay()
     // Back from the browser's sign-in: read the sign-in again.
     LaunchedEffect(lifecycle) { lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { viewModel.refresh() } }
 
@@ -92,7 +93,7 @@ fun PsnSettingsScreen(onBack: () -> Unit, viewModel: PsnSettingsViewModel = hilt
                 if (!state.readOnly) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = viewModel::syncNow, shapes = ButtonDefaults.shapes(), enabled = !state.busy) { Text("Sync now") }
-                        OutlinedButton(onClick = { confirmDisconnect = true }, shapes = ButtonDefaults.shapes(), enabled = !state.busy) { Text("Disconnect") }
+                        OutlinedButton(onClick = { confirmLeave = true }, shapes = ButtonDefaults.shapes(), enabled = !state.busy) { Text("Disconnect") }
                     }
                 }
             }
@@ -131,20 +132,22 @@ fun PsnSettingsScreen(onBack: () -> Unit, viewModel: PsnSettingsViewModel = hilt
                 ) { Text("Connect") }
             }
         }
+        if (!state.readOnly && !state.connected) {
+            PlatformLeftBehind("PlayStation", state.games, enabled = !state.busy, onRemove = { confirmLeave = true })
+        }
     }
 
-    if (confirmDisconnect) {
-        AlertDialog(
-            onDismissRequest = { confirmDisconnect = false },
-            title = { Text("Disconnect PlayStation?") },
-            text = { Text("The sign-in is forgotten and the nightly sync stops. Your games, sessions and trophies stay in the vault.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmDisconnect = false
-                    viewModel.disconnect()
-                }, shapes = ButtonDefaults.shapes()) { Text("Disconnect") }
+    if (confirmLeave) {
+        val disconnects = state.connected
+        PlatformLeaveDialog(
+            platform = "PlayStation",
+            games = state.games,
+            disconnects = disconnects,
+            onConfirm = {
+                confirmLeave = false
+                if (disconnects) viewModel.disconnect(say) else viewModel.removeGames(say)
             },
-            dismissButton = { TextButton(onClick = { confirmDisconnect = false }, shapes = ButtonDefaults.shapes()) { Text("Cancel") } }
+            onDismiss = { confirmLeave = false }
         )
     }
 }

@@ -1,6 +1,8 @@
 package cloud.wafflecommons.pixelbrainreader.data.games.psn
 
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
+import cloud.wafflecommons.pixelbrainreader.data.games.ComeBack
+import cloud.wafflecommons.pixelbrainreader.data.games.GameConsole
 import cloud.wafflecommons.pixelbrainreader.data.games.GameLinks
 import cloud.wafflecommons.pixelbrainreader.data.games.GamePage
 import cloud.wafflecommons.pixelbrainreader.data.games.GamePages
@@ -10,6 +12,8 @@ import cloud.wafflecommons.pixelbrainreader.data.games.GameTemplate
 import cloud.wafflecommons.pixelbrainreader.data.games.GamesRepository
 import cloud.wafflecommons.pixelbrainreader.data.games.LinksRead
 import cloud.wafflecommons.pixelbrainreader.data.games.NewGamePage
+import cloud.wafflecommons.pixelbrainreader.data.games.PageCandidate
+import cloud.wafflecommons.pixelbrainreader.data.games.PlatformLibrary
 import cloud.wafflecommons.pixelbrainreader.data.games.PsnSnapshot
 import cloud.wafflecommons.pixelbrainreader.data.games.PsnTitleState
 import cloud.wafflecommons.pixelbrainreader.data.sync.GitSyncCoordinator
@@ -18,6 +22,10 @@ import io.mockk.coVerify
 import io.mockk.coVerifyOrder
 import io.mockk.mockk
 import io.mockk.slot
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -66,7 +74,9 @@ class PsnSyncTest {
         coEvery { createPages(any()) } answers { firstArg<List<NewGamePage>>().mapNotNull { GamePages.parse(it.plan.path, it.content) } }
     }
     private val dashboard: cloud.wafflecommons.pixelbrainreader.data.repository.DailyDashboardRepository = mockk(relaxed = true)
-    private val sync = PsnSync(account, client, games, GitSyncCoordinator(), dashboard)
+    private val library: PlatformLibrary = mockk { coEvery { comeBack(any(), any()) } returns ComeBack.Done(0) }
+    private val git = GitSyncCoordinator()
+    private val sync = PsnSync(account, client, games, git, dashboard, library)
 
     @Before
     fun setUp() {
@@ -507,6 +517,87 @@ class PsnSyncTest {
         // A failed sync takes it down too.
         coEvery { client.playedGames("ACCESS") } throws PsnException(PsnException.Kind.NETWORK, "No network.")
         assertTrue(sync.sync(now, zone, writeClock = clock).isFailure)
+        assertFalse(sync.syncing.value)
+    }
+
+    // --- A platform that left with its games (15.1, PL) ------------------------------------------------
+
+    @Test
+    fun `connected again, the pages come back before a page is looked at, and are counted`() = runTest {
+        coEvery { games.snapshot() } returns null
+        val played = slot<(GameLinks) -> List<PageCandidate>>()
+        coEvery { library.comeBack(GameConsole.PSN, capture(played)) } answers {
+            assertFalse("it takes the git lock itself", git.mutex.isLocked)
+            ComeBack.Done(3)
+        }
+
+        val summary = sync.sync(now, zone, writeClock = clock).getOrThrow()
+
+        assertEquals(3, summary.pagesBack)
+        // A page another platform took along may answer to these: its games without a page.
+        assertEquals(listOf("RING OF ASH"), played.captured(GameLinks()).map { it.name })
+        assertTrue(played.captured(GameLinks().link("PPSA1", page.path)).isEmpty())
+        coVerifyOrder {
+            library.comeBack(GameConsole.PSN, any())
+            games.pages()
+            games.linksRead()
+            games.createPages(any())
+        }
+    }
+
+    @Test
+    fun `pages that can't come back yet stop the sync before it writes, and the next one tries again`() = runTest {
+        coEvery { games.snapshot() } returns null
+        listOf(
+            ComeBack.Failed to PlatformLibrary.NOT_BACK_MESSAGE
+        ).forEach { (result, message) ->
+            coEvery { library.comeBack(GameConsole.PSN, any()) } returns result
+            assertEquals(message, sync.sync(now, zone, baseline = true, writeClock = clock).exceptionOrNull()?.message)
+            coVerify { account.setStatus(match { !it.ok && !it.needsNpsso && it.message == message }) }
+        }
+        // No page in a game's place, no session, and the new sign-in's count hasn't started.
+        coVerify(exactly = 0) { games.createPages(any()) }
+        coVerify(exactly = 0) { games.updateLinks(any()) }
+        coVerify(exactly = 0) { games.addSessions(any()) }
+        coVerify(exactly = 0) { games.saveSnapshot(any()) }
+        coVerify(exactly = 0) { account.baselineSaved() }
+    }
+
+    @Test
+    fun `a sync never takes a game out, whatever goes wrong`() = runTest {
+        coEvery { games.snapshot() } returns null
+        PsnException.Kind.entries.forEach { kind ->
+            coEvery { client.playedGames("ACCESS") } throws PsnException(kind, "no")
+            assertTrue(sync.sync(now, zone, writeClock = clock).isFailure)
+        }
+        coEvery { client.playedGames("ACCESS") } returns emptyList()
+        sync.sync(now, zone, writeClock = clock)
+        coVerify(exactly = 0) { library.leave(any()) }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `disconnected while it ran, a sync leaves no status behind, and one that waited for it does nothing`() = runTest {
+        coEvery { games.snapshot() } returns null
+        val answer = CompletableDeferred<List<PsnPlayedTitle>>()
+        coEvery { client.playedGames("ACCESS") } coAnswers { answer.await() }
+        val first = async { sync.sync(now, zone, writeClock = clock) }
+        runCurrent()
+        val second = async { sync.sync(now, zone, writeClock = clock) }
+        val waited = async { sync.idle() }
+        runCurrent()
+        assertFalse("a disconnect waits for the sync under way", waited.isCompleted)
+
+        // Disconnect forgets the sign-in; the sync under way then fails on it.
+        coEvery { account.isConnected() } returns false
+        answer.completeExceptionally(PsnException(PsnException.Kind.NOT_CONFIGURED, "PlayStation isn't connected."))
+
+        assertTrue(first.await().isFailure)
+        assertTrue(second.await().isFailure)
+        waited.await()
+        coVerify(exactly = 1) { client.playedGames(any()) }
+        // "Paused: PlayStation isn't connected" would stay on the page of a console nobody connected.
+        coVerify(exactly = 0) { account.setStatus(any()) }
         assertFalse(sync.syncing.value)
     }
 }

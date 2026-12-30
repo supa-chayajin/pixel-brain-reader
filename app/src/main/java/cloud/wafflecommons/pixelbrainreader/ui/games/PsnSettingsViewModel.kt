@@ -1,11 +1,15 @@
 package cloud.wafflecommons.pixelbrainreader.ui.games
 
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
+import cloud.wafflecommons.pixelbrainreader.data.games.GameConsole
+import cloud.wafflecommons.pixelbrainreader.data.games.PlatformGames
+import cloud.wafflecommons.pixelbrainreader.data.games.PlatformLibrary
 import cloud.wafflecommons.pixelbrainreader.data.games.psn.PsnAccount
 import cloud.wafflecommons.pixelbrainreader.data.games.psn.PsnStatus
 import cloud.wafflecommons.pixelbrainreader.data.games.psn.PsnSync
@@ -13,8 +17,12 @@ import cloud.wafflecommons.pixelbrainreader.data.games.psn.PsnSyncSummary
 import cloud.wafflecommons.pixelbrainreader.data.system.AppClock
 import cloud.wafflecommons.pixelbrainreader.data.workers.GamesSyncScheduler
 import cloud.wafflecommons.pixelbrainreader.di.ApplicationScope
+import cloud.wafflecommons.pixelbrainreader.ui.utils.launchToTheEnd
+import cloud.wafflecommons.pixelbrainreader.ui.utils.pageOpen
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -29,12 +37,14 @@ data class PsnSettingsUiState(
     val connected: Boolean = false,
     val status: PsnStatus? = null,
     val expiresInDays: Long? = null,
-    /** The page's own action runs: a sign-in, its first sync, Sync now. */
+    /** The page's own action runs: a sign-in, its first sync, Sync now, Disconnect. */
     val working: Boolean = false,
     /** A PlayStation sync runs, wherever it started (13.4: the nightly one, or one this page started before Back). */
     val syncing: Boolean = false,
     /** The last action's result, in words. */
     val message: String? = null,
+    /** What PlayStation has in the library (15.1, PL); null until it's counted, and on a read-only device. */
+    val games: PlatformGames? = null,
     val readOnly: Boolean = VaultWriteGate.readOnly,
     /** AppClock's day (13.4): "Last sync" says its day from it, and follows midnight. */
     val today: LocalDate
@@ -49,7 +59,9 @@ data class PsnSettingsUiState(
  * 13.4 (the audit's settings-sync-cancelled-by-back): the first sync and Sync now run in the app's
  * scope, so Back only stops this page waiting for them; the sync itself (and the schedule set
  * before it) runs to its end, and the page shows it while it runs ([PsnSync.syncing]). Game night
- * and its Do Not Disturb access are on the Games page since 13.4 (S8).
+ * and its Do Not Disturb access are on the Games page since 13.4 (S8). 15.1 (PL): Disconnect takes
+ * PlayStation's games out of the library the same way, and Remove its games does it for one
+ * disconnected before ([PlatformLibrary]).
  */
 @HiltViewModel
 class PsnSettingsViewModel @Inject constructor(
@@ -57,6 +69,7 @@ class PsnSettingsViewModel @Inject constructor(
     private val psnSync: PsnSync,
     private val scheduler: GamesSyncScheduler,
     private val clock: AppClock,
+    private val library: PlatformLibrary,
     @param:ApplicationScope private val appScope: CoroutineScope
 ) : ViewModel() {
 
@@ -65,6 +78,9 @@ class PsnSettingsViewModel @Inject constructor(
 
     /** What the owner pastes: kept in the screen only until Connect, never saved. */
     var pasted by mutableStateOf("")
+
+    /** The last count of its games: a newer one replaces it. */
+    private var counting: Job? = null
 
     init {
         viewModelScope.launch { account.status.collect { status -> _state.update { it.copy(status = status) } } }
@@ -90,6 +106,23 @@ class PsnSettingsViewModel @Inject constructor(
                     expiresInDays = tokens?.let { t -> (t.refreshExpiresAt - System.currentTimeMillis()).coerceAtLeast(0) / 86_400_000L },
                     readOnly = VaultWriteGate.readOnly
                 )
+            }
+        }
+        countGames()
+    }
+
+    /** What PlayStation has in the library, on its own: its pages are read from the disk. */
+    private fun countGames() {
+        if (!account.configured || VaultWriteGate.readOnly) return
+        counting?.cancel()
+        counting = viewModelScope.launch {
+            try {
+                val games = library.gamesOf(GameConsole.PSN)
+                _state.update { it.copy(games = games) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "PlayStation settings: its games couldn't be counted (${e.javaClass.simpleName})")
             }
         }
     }
@@ -122,7 +155,7 @@ class PsnSettingsViewModel @Inject constructor(
                         message = first.fold(
                             { s ->
                                 if (baseline) {
-                                    "Connected: ${s.titles} games found. Play time counts from now on." + createdPagesNote(s.pagesCreated)
+                                    "Connected: ${s.titles} games found. Play time counts from now on." + pagesNote(s)
                                 } else {
                                     "Signed in again. " + syncedLine(s)
                                 }
@@ -147,16 +180,45 @@ class PsnSettingsViewModel @Inject constructor(
         }
     }
 
-    fun disconnect() {
-        viewModelScope.launch {
-            account.disconnect()
-            // The slots stay while Xbox is connected; they go once neither console is.
-            scheduler.update()
-            _state.update { it.copy(message = "Disconnected: PlayStation no longer syncs.") }
-            refresh()
+    /** Forgets the sign-in, then takes its games out (15.1, PL). [say] tells what came of it once this page has closed. */
+    fun disconnect(say: (String) -> Unit) = leave(disconnects = true, say)
+
+    /** Takes out the games of a PlayStation already disconnected (15.1, PL), or finishes a removal that stopped. */
+    fun removeGames(say: (String) -> Unit) = leave(disconnects = false, say)
+
+    private fun leave(disconnects: Boolean, say: (String) -> Unit) {
+        if (_state.value.busy) return
+        launchToTheEnd {
+            // Counted again at the end: what it has is changing.
+            _state.update { it.copy(working = true, games = null, message = if (disconnects) null else "PlayStation's games are leaving your library…") }
+            val said = try {
+                if (disconnects) {
+                    account.disconnect()
+                    // The slots stay while Xbox is connected; they go once neither console is.
+                    scheduler.update()
+                    _state.update { it.copy(connected = false, message = "Disconnected. Its games are leaving your library…") }
+                }
+                // A sync under way ends first.
+                psnSync.idle()
+                PlatformWords.after("PlayStation", library.leave(GameConsole.PSN), disconnects)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // The type only: a message could carry an address.
+                Log.w(TAG, "PlayStation settings: ${e.javaClass.simpleName}")
+                "Something went wrong (${e.javaClass.simpleName}): try again."
+            }
+            _state.update { it.copy(working = false, message = said) }
+            if (pageOpen) refresh() else say(said)
         }
     }
 
     private fun syncedLine(s: PsnSyncSummary): String =
-        "Synced ${s.titles} games: ${s.sessions} new sessions, ${s.trophySets} trophy lists updated." + createdPagesNote(s.pagesCreated)
+        "Synced ${s.titles} games: ${s.sessions} new sessions, ${s.trophySets} trophy lists updated." + pagesNote(s)
+
+    private fun pagesNote(s: PsnSyncSummary): String = PlatformWords.back(s.pagesBack) + createdPagesNote(s.pagesCreated)
+
+    private companion object {
+        const val TAG = "PsnSettings"
+    }
 }

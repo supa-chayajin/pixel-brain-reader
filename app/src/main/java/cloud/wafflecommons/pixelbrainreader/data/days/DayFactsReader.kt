@@ -247,11 +247,11 @@ class DayFactsReader @Inject constructor(
     private suspend fun games(first: LocalDate, last: LocalDate): Map<LocalDate, List<DayGame>> = guarded(emptyMap()) {
         val sessions = gamesRepository.sessionsBetween(first, last)
         if (sessions.isEmpty()) return@guarded emptyMap()
-        val pages = gamesRepository.pages()
-        val titles = pages.associate { it.path to it.title }
-        val perDay = GamingStats.minutesByDay(sessions, gamesRepository.resolver(pages, gamesRepository.links()))
+        // A game that left with its console was played that day all the same (15.1, PL).
+        val past = gamesRepository.past(gamesRepository.pages(), gamesRepository.links())
+        val perDay = GamingStats.minutesByDay(sessions, past.pageOf)
         perDay.mapValues { (_, perPage) ->
-            perPage.mapNotNull { (path, minutes) -> titles[path]?.let { DayGame(it, minutes) } }
+            perPage.mapNotNull { (path, minutes) -> past.titles[path]?.let { DayGame(it, minutes) } }
                 .sortedWith(compareByDescending<DayGame> { it.minutes }.thenBy { it.title })
         }
     }

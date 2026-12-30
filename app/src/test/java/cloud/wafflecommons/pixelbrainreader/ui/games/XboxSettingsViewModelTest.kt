@@ -1,6 +1,11 @@
 package cloud.wafflecommons.pixelbrainreader.ui.games
 
+import androidx.lifecycle.viewModelScope
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
+import cloud.wafflecommons.pixelbrainreader.data.games.GameConsole
+import cloud.wafflecommons.pixelbrainreader.data.games.LeaveResult
+import cloud.wafflecommons.pixelbrainreader.data.games.PlatformGames
+import cloud.wafflecommons.pixelbrainreader.data.games.PlatformLibrary
 import cloud.wafflecommons.pixelbrainreader.data.games.xbox.XboxAccount
 import cloud.wafflecommons.pixelbrainreader.data.games.xbox.XboxDeviceCode
 import cloud.wafflecommons.pixelbrainreader.data.games.xbox.XboxException
@@ -38,6 +43,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.IOException
 import java.time.LocalDate
 
 /** Settings › Xbox (13.3, XB-E): Connect by device code, the first sync, Cancel and Disconnect, over a mocked account. */
@@ -52,6 +58,7 @@ class XboxSettingsViewModelTest {
     private val xboxSync: XboxSync = mockk()
     private val scheduler: GamesSyncScheduler = mockk()
     private val clock: AppClock = mockk()
+    private val library: PlatformLibrary = mockk()
 
     /** The application's scope (13.4): what the page starts there outlives the page. */
     private val appScope = CoroutineScope(SupervisorJob() + testDispatcher)
@@ -72,7 +79,10 @@ class XboxSettingsViewModelTest {
         coEvery { account.disconnect() } just runs
         coEvery { scheduler.update() } just runs
         every { xboxSync.syncing } returns syncing
+        coEvery { xboxSync.idle() } just runs
         every { clock.today } returns today
+        coEvery { library.gamesOf(GameConsole.XBOX) } returns PlatformGames()
+        coEvery { library.leave(GameConsole.XBOX) } returns LeaveResult.Done(removed = 0, stayed = 0)
     }
 
     @After
@@ -83,7 +93,11 @@ class XboxSettingsViewModelTest {
         VaultWriteGate.readOnly = false
     }
 
-    private fun viewModel() = XboxSettingsViewModel(account, xboxSync, scheduler, clock, appScope).also { viewModel = it }
+    /** What is said over whatever shows, once the page has closed. */
+    private val said = mutableListOf<String>()
+    private val say: (String) -> Unit = { said += it }
+
+    private fun viewModel() = XboxSettingsViewModel(account, xboxSync, scheduler, clock, library, appScope).also { viewModel = it }
 
     @Test
     fun `connect shows the code, then runs the first sync and schedules`() = runTest(testDispatcher) {
@@ -305,7 +319,7 @@ class XboxSettingsViewModelTest {
         assertTrue(vm.state.value.connected)
 
         coEvery { account.tokens() } returns null
-        vm.disconnect()
+        vm.disconnect(say)
         advanceUntilIdle()
 
         // The sign-in goes first; the scheduler then keeps the slots only while PlayStation is connected.
@@ -316,6 +330,124 @@ class XboxSettingsViewModelTest {
         assertFalse(vm.state.value.connected)
         assertNull(vm.state.value.validUntil)
         assertEquals("Disconnected: Xbox no longer syncs.", vm.state.value.message)
+    }
+
+    @Test
+    fun `disconnect takes the games out once the sync under way has ended, and says what went`() = runTest(testDispatcher) {
+        coEvery { account.tokens() } returns tokens
+        val counted = PlatformGames(leaving = 157, staying = 17, ownWork = listOf("Ring of Ash"), listed = 194)
+        coEvery { library.gamesOf(GameConsole.XBOX) } returns counted
+        val syncEnded = CompletableDeferred<Unit>()
+        coEvery { xboxSync.idle() } coAnswers { syncEnded.await() }
+        val vm = viewModel()
+        advanceUntilIdle()
+        // Counted before the dialog opens: it says what goes.
+        assertEquals(counted, vm.state.value.games)
+
+        coEvery { account.tokens() } returns null
+        coEvery { library.leave(GameConsole.XBOX) } returns LeaveResult.Done(removed = 157, stayed = 17)
+        coEvery { library.gamesOf(GameConsole.XBOX) } returns PlatformGames(left = true)
+        vm.disconnect(say)
+        advanceUntilIdle()
+
+        // The sign-in is gone; the games wait for the sync that was running.
+        assertFalse(vm.state.value.connected)
+        assertTrue(vm.state.value.busy)
+        assertNull(vm.state.value.games)
+        coVerify(exactly = 0) { library.leave(any()) }
+
+        syncEnded.complete(Unit)
+        advanceUntilIdle()
+
+        coVerifyOrder {
+            account.disconnect()
+            scheduler.update()
+            xboxSync.idle()
+            library.leave(GameConsole.XBOX)
+        }
+        assertFalse(vm.state.value.busy)
+        assertEquals("Disconnected: Xbox no longer syncs. 157 game pages left your library, 17 stay, without Xbox's part.", vm.state.value.message)
+        assertTrue(vm.state.value.games!!.left)
+        // On the page, never over it as well.
+        assertTrue(said.isEmpty())
+    }
+
+    @Test
+    fun `the games leave whole even when the page closes meanwhile, and what went is said`() = runTest(testDispatcher) {
+        coEvery { account.tokens() } returns tokens
+        coEvery { library.leave(GameConsole.XBOX) } returns LeaveResult.Done(removed = 157, stayed = 17)
+        val syncEnded = CompletableDeferred<Unit>()
+        coEvery { xboxSync.idle() } coAnswers { syncEnded.await() }
+        val vm = viewModel()
+        advanceUntilIdle()
+        vm.disconnect(say)
+        advanceUntilIdle()
+
+        vm.viewModelScope.cancel()
+        advanceUntilIdle()
+        assertTrue(said.isEmpty())
+        syncEnded.complete(Unit)
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { library.leave(GameConsole.XBOX) }
+        assertEquals(listOf("Disconnected: Xbox no longer syncs. 157 game pages left your library, 17 stay, without Xbox's part."), said)
+    }
+
+    @Test
+    fun `a sign-in that can't be forgotten removes nothing`() = runTest(testDispatcher) {
+        coEvery { account.tokens() } returns tokens
+        coEvery { account.disconnect() } throws IOException("key store")
+        val vm = viewModel()
+        advanceUntilIdle()
+
+        vm.disconnect(say)
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { library.leave(any()) }
+        assertEquals("Something went wrong (IOException): try again.", vm.state.value.message)
+        assertTrue(vm.state.value.connected)
+        assertFalse(vm.state.value.busy)
+    }
+
+    @Test
+    fun `an Xbox disconnected before can still have its games removed`() = runTest(testDispatcher) {
+        coEvery { library.gamesOf(GameConsole.XBOX) } returns PlatformGames(leaving = 2, listed = 2)
+        coEvery { library.leave(GameConsole.XBOX) } returns LeaveResult.Failed
+        val vm = viewModel()
+        advanceUntilIdle()
+
+        vm.removeGames(say)
+        advanceUntilIdle()
+
+        // Refused: said, and still offered.
+        assertEquals(
+            "Xbox's games stay for now: a file couldn't be read or written. Tap Remove its games to try again.",
+            vm.state.value.message
+        )
+        assertTrue(vm.state.value.games!!.inLibrary)
+        // Nothing to sign out of, and the nightly slots don't move.
+        coVerify(exactly = 0) { account.disconnect() }
+        coVerify(exactly = 0) { scheduler.update() }
+
+        coEvery { library.leave(GameConsole.XBOX) } returns LeaveResult.Done(removed = 2, stayed = 0)
+        vm.removeGames(say)
+        advanceUntilIdle()
+        assertEquals("2 game pages left your library.", vm.state.value.message)
+    }
+
+    @Test
+    fun `a sync that brought the pages back says so`() = runTest(testDispatcher) {
+        coEvery { account.tokens() } returns tokens
+        val summary = XboxSyncSummary(titles = 194, sessions = 0, achievementSets = 25, pages = 174, pagesCreated = 1, pagesBack = 157)
+        coEvery { xboxSync.sync(any(), any(), any(), any()) } returns Result.success(summary)
+        val vm = viewModel()
+        advanceUntilIdle()
+        vm.syncNow()
+        advanceUntilIdle()
+        assertEquals(
+            "Synced 194 games: 0 new sessions, 25 achievement lists updated. 157 game pages are back. 1 game page created.",
+            vm.state.value.message
+        )
     }
 
     @Test
@@ -333,6 +465,9 @@ class XboxSettingsViewModelTest {
         coVerify(exactly = 0) { account.startSignIn(any()) }
         coVerify(exactly = 0) { account.awaitSignIn(any(), any()) }
         coVerify(exactly = 0) { scheduler.update() }
+        // Nor what it would remove: the library is the phone's.
+        assertNull(vm.state.value.games)
+        coVerify(exactly = 0) { library.gamesOf(any()) }
     }
 
     @Test

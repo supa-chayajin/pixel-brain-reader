@@ -136,6 +136,46 @@ class GameNamesTest {
         assertNull(GameNames.lookalike("Glass Tower", listOf(tower, tower.copy(path = "other.md"), sequel)))
     }
 
+    // --- A page that waits for its game (15.1, PL) ---------------------------------------------------
+
+    private fun waitingFor(title: String, waiting: List<GamePage>, there: List<GamePage> = emptyList()) =
+        GameNames.waitingFor(title, waiting, there)
+
+    @Test
+    fun `a page that waits answers to its own game alone, whatever the platform's mark`() {
+        assertEquals(bricks, waitingFor("BRICK® Wars™", pages))
+        assertEquals(bricks, waitingFor("Brick Wars (PS4 & PS5)", pages))
+        assertEquals("an alias is its name too", outlaw, waitingFor("Outlaw Trail Online", pages))
+        listOf("Brick Wars 2", "Brick Wars: The Saga", "Paper Boats", "™").forEach { assertNull(it, waitingFor(it, pages)) }
+        // The game in VR is another one.
+        assertNull(waitingFor("Brick Wars VR", pages))
+        val vr = page("Brick Wars PS VR2")
+        assertNull(waitingFor("Brick Wars", listOf(vr)))
+        assertEquals(vr, waitingFor("Brick Wars VR", listOf(vr)))
+        // A page the sync made answers to its exact names.
+        assertNull(waitingFor("Brick Wars (PC)", listOf(bricks.copy(exactName = true))))
+    }
+
+    @Test
+    fun `a page whose title was changed is found by its file's name`() {
+        val retitled = page("Brick Wars").copy(title = "Brick Wars, second run", exactName = true)
+        assertEquals(retitled, waitingFor("BRICK WARS", listOf(retitled)))
+    }
+
+    @Test
+    fun `the closest name wins, and a page that is there as close needs none back`() {
+        val onPc = page("Brick Wars (PC)")
+        assertEquals(bricks, waitingFor("Brick Wars", listOf(onPc, bricks)))
+        assertEquals(onPc, waitingFor("Brick Wars (PC)", listOf(onPc, bricks)))
+        // The one there only looks like it: its own comes back.
+        assertEquals(bricks, waitingFor("Brick Wars", listOf(bricks), there = listOf(onPc, ring)))
+        assertNull(waitingFor("Brick Wars", listOf(onPc), there = listOf(bricks)))
+        assertNull(waitingFor("Brick Wars", listOf(bricks), there = listOf(bricks.copy(path = "40_Archives/Brick_Wars.md"))))
+        // A sequel isn't its first game, though that page answers it by its first words.
+        val second = page("Brick Wars 2")
+        assertEquals(second, waitingFor("Brick Wars 2", listOf(second), there = listOf(bricks)))
+    }
+
     @Test
     fun `a sequel still links by the prefix rule`() {
         val tower = page("Glass Tower")

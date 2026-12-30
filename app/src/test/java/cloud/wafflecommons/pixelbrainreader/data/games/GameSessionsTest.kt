@@ -375,6 +375,20 @@ class GameSessionsTest {
     }
 
     @Test
+    fun `typed sessions of a page that waits aren't orphaned, by the path it had before a move neither`() {
+        val tower = GamePage(glass, "Glass Tower", emptyList(), GameTemplate.OTHER, GameState.PLAYING, null, null)
+        val waits = "30_Areas/Done/Tin_Orchard/Tin_Orchard.md"
+        fun manual(page: String) = GameSessionRecord("manual:$page", "2026-11-02", "20:00", 40, GameSessionRecord.SOURCE_MANUAL, page = page)
+        val sessions = listOf(manual(waits), manual(orchard), manual("30_Areas/Games/Old_Name/Old_Name.md"))
+
+        assertEquals(listOf("Old Name"), OrphanedSessions.of(sessions, listOf(tower), waiting = setOf(waits)).map { it.name })
+        assertEquals("it isn't waiting any more", 3, OrphanedSessions.of(sessions, listOf(tower)).size)
+        // A page in the library that they find as they always did keeps them, one of its name waiting or not.
+        val there = GamePage("40_Archives/Tin_Orchard.md", "Tin Orchard", emptyList(), GameTemplate.OTHER, GameState.DONE, null, null)
+        assertEquals(listOf("Old Name"), OrphanedSessions.of(sessions, listOf(tower, there), waiting = setOf(waits)).map { it.name })
+    }
+
+    @Test
     fun `last played picks the latest of sessions and both consoles`() {
         val a = GamePage("A.md", "Game A", emptyList(), GameTemplate.OTHER, GameState.BACKLOG, null, null)
         val b = GamePage("B.md", "Game B", emptyList(), GameTemplate.OTHER, GameState.PLAYING, null, null)

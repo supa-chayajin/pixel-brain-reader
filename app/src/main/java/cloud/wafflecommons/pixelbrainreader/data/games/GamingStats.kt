@@ -7,8 +7,8 @@ import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 
-/** One game's play over a period (13.6, GV3). [path]: its page. */
-data class GameMinutes(val path: String, val title: String, val minutes: Int)
+/** One game's play over a period (13.6, GV3). [path]: its page; [gone] (15.1, PL): that page left with its console, so nothing links to it. */
+data class GameMinutes(val path: String, val title: String, val minutes: Int, val gone: Boolean = false)
 
 /** One ISO week's play (13.6, GV3): from its [monday]. */
 data class WeekMinutes(val monday: LocalDate, val minutes: Int)

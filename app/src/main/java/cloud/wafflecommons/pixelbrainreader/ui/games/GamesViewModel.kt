@@ -685,7 +685,7 @@ internal object GamesLibrary {
             favorites = sections.favorites,
             unlinked = unlinked,
             hidden = hidden,
-            orphans = OrphanedSessions.of(sessions, library),
+            orphans = OrphanedSessions.of(sessions, library, links.links.waiting.keys),
             lastPlayedPath = lastPlayed?.path,
             runningTitle = runningTitle,
             runningArt = runningArt
@@ -734,7 +734,7 @@ internal object GamesLibrary {
      * that isn't in [pagePaths] any more (the owner deleted it: no new page comes, the fold offers it
      * again). Each console's hidden titles stay out; a PSN title needs play time, an Xbox one is
      * listed whatever its minutes (null hours while Xbox doesn't say). Each carries its picture, and
-     * the page of [pages] it looks like ([GameNames.lookalike]).
+     * the page of [pages] it looks like ([GameNames.lookalike]). None of a console that left (15.1, PL).
      */
     fun unlinked(
         psn: PsnSnapshot?,
@@ -746,10 +746,10 @@ internal object GamesLibrary {
     ): List<UnlinkedTitle> {
         fun claimed(console: GameConsole, titleId: String): Boolean = links.consolePage(console, titleId)?.let { it in pagePaths } ?: false
         val lookalikes = Lookalikes(pages)
-        val fromPsn = psn?.titles.orEmpty().distinctBy { it.titleId }
+        val fromPsn = psn?.titles.takeIf { links.leftOf(GameConsole.PSN) == null }.orEmpty().distinctBy { it.titleId }
             .filter { it.playSeconds > 0 && !claimed(GameConsole.PSN, it.titleId) && !links.isHidden(GameConsole.PSN, it.titleId) }
             .map { t -> instant(t.lastPlayed) to psnTitle(t, zone).copy(looksLike = lookalikes.of(t.name)) }
-        val fromXbox = xbox?.titles.orEmpty().distinctBy { it.titleId }
+        val fromXbox = xbox?.titles.takeIf { links.leftOf(GameConsole.XBOX) == null }.orEmpty().distinctBy { it.titleId }
             .filter { !claimed(GameConsole.XBOX, it.titleId) && !links.isHidden(GameConsole.XBOX, it.titleId) }
             .map { t -> instant(t.lastPlayed) to xboxTitle(t, zone).copy(looksLike = lookalikes.of(t.name)) }
         return newestFirst(fromPsn + fromXbox)
@@ -757,13 +757,14 @@ internal object GamesLibrary {
 
     /**
      * The titles the owner hid (13.4: the Hidden folds, where Unhide brings one back), both consoles,
-     * the latest played first. Only the titles a snapshot holds: a hidden id without one has no name.
+     * the latest played first. Only the titles a snapshot holds: a hidden id without one has no name; none
+     * of a console that left (15.1, PL): hidden, they wait for it.
      */
     fun hidden(psn: PsnSnapshot?, xbox: XboxSnapshot?, links: GameLinks, zone: ZoneId): List<UnlinkedTitle> {
-        val fromPsn = psn?.titles.orEmpty().distinctBy { it.titleId }
+        val fromPsn = psn?.titles.takeIf { links.leftOf(GameConsole.PSN) == null }.orEmpty().distinctBy { it.titleId }
             .filter { links.isHidden(GameConsole.PSN, it.titleId) }
             .map { t -> instant(t.lastPlayed) to psnTitle(t, zone) }
-        val fromXbox = xbox?.titles.orEmpty().distinctBy { it.titleId }
+        val fromXbox = xbox?.titles.takeIf { links.leftOf(GameConsole.XBOX) == null }.orEmpty().distinctBy { it.titleId }
             .filter { links.isHidden(GameConsole.XBOX, it.titleId) }
             .map { t -> instant(t.lastPlayed) to xboxTitle(t, zone) }
         return newestFirst(fromPsn + fromXbox)

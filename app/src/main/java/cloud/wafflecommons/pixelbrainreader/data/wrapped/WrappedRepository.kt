@@ -63,9 +63,10 @@ class WrappedRepository @Inject constructor(
         val health = if (today == from) emptyList() else fact("health") { healthInsightsRepository.days(from, today.minusDays(1)) }.orEmpty()
         val games = fact("games") {
             val links = gamesRepository.links()
-            // A console session's page through that console's links (13.3: PSN's or Xbox's).
+            // A console session's page through that console's links (13.3: PSN's or Xbox's), or the one it had
+            // before its console left (15.1, PL).
             gamesRepository.sessionsBetween(from, today).map { session ->
-                if (session.page != null) session else session.copy(page = links.pageFor(session))
+                if (session.page != null) session else session.copy(page = links.pageFor(session) ?: links.leftPageFor(session))
             }
         }.orEmpty()
         val profile = fact("xp") { gamificationRepository.gamificationState.first().profile }

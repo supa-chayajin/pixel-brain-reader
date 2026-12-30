@@ -1332,8 +1332,9 @@ class JGitProvider @Inject constructor(
     }
 
     /**
-     * What changed between two commits (a pull's before and after), renames paired. A failure reads as no
-     * change, unless [strict] (the vault pings: an unread diff must never clear their notice).
+     * What changed between two commits (a pull's before and after), renames paired, a note with a note only: a
+     * game's page kept aside as text (15.1's PL) is a note gone, and a new one when it's back. A failure reads as
+     * no change, unless [strict] (the vault pings: an unread diff must never clear their notice).
      */
     suspend fun changesBetween(fromId: String, toId: String, strict: Boolean = false): List<ChangedPath> = withContext(Dispatchers.IO) {
         if (fromId == toId) return@withContext emptyList()
@@ -1348,14 +1349,18 @@ class JGitProvider @Inject constructor(
                         org.eclipse.jgit.diff.DiffFormatter(org.eclipse.jgit.util.io.DisabledOutputStream.INSTANCE).use { diff ->
                             diff.setRepository(repo)
                             diff.isDetectRenames = true
-                            diff.scan(tree(fromId), tree(toId)).map { entry ->
+                            diff.scan(tree(fromId), tree(toId)).flatMap { entry ->
+                                val new = entry.newPath
+                                val old = entry.oldPath
                                 when (entry.changeType) {
-                                    org.eclipse.jgit.diff.DiffEntry.ChangeType.ADD -> ChangedPath(entry.newPath, "add")
-                                    org.eclipse.jgit.diff.DiffEntry.ChangeType.DELETE -> ChangedPath(entry.oldPath, "delete")
-                                    org.eclipse.jgit.diff.DiffEntry.ChangeType.MODIFY -> ChangedPath(entry.newPath, "modify")
-                                    org.eclipse.jgit.diff.DiffEntry.ChangeType.RENAME -> ChangedPath(entry.newPath, "rename", entry.oldPath)
+                                    org.eclipse.jgit.diff.DiffEntry.ChangeType.ADD -> listOf(ChangedPath(new, "add"))
+                                    org.eclipse.jgit.diff.DiffEntry.ChangeType.DELETE -> listOf(ChangedPath(old, "delete"))
+                                    org.eclipse.jgit.diff.DiffEntry.ChangeType.MODIFY -> listOf(ChangedPath(new, "modify"))
+                                    org.eclipse.jgit.diff.DiffEntry.ChangeType.RENAME ->
+                                        if (new.endsWith(".md") == old.endsWith(".md")) listOf(ChangedPath(new, "rename", old))
+                                        else listOf(ChangedPath(old, "delete"), ChangedPath(new, "add"))
                                     // JGit reports a copy when one deleted file matched several new ones; its rename entry carries the source, so the copy is a new file.
-                                    org.eclipse.jgit.diff.DiffEntry.ChangeType.COPY -> ChangedPath(entry.newPath, "add")
+                                    org.eclipse.jgit.diff.DiffEntry.ChangeType.COPY -> listOf(ChangedPath(new, "add"))
                                 }
                             }
                         }

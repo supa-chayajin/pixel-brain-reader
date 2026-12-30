@@ -5,6 +5,7 @@ import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
 import cloud.wafflecommons.pixelbrainreader.data.games.AchievementMarkers
 import cloud.wafflecommons.pixelbrainreader.data.games.AchievementSection
 import cloud.wafflecommons.pixelbrainreader.data.games.AchievementSetFile
+import cloud.wafflecommons.pixelbrainreader.data.games.ComeBack
 import cloud.wafflecommons.pixelbrainreader.data.games.GameConsole
 import cloud.wafflecommons.pixelbrainreader.data.games.GameLinks
 import cloud.wafflecommons.pixelbrainreader.data.games.GamePage
@@ -12,6 +13,7 @@ import cloud.wafflecommons.pixelbrainreader.data.games.GamePageCreation
 import cloud.wafflecommons.pixelbrainreader.data.games.GamePages
 import cloud.wafflecommons.pixelbrainreader.data.games.GamesRepository
 import cloud.wafflecommons.pixelbrainreader.data.games.PagePlan
+import cloud.wafflecommons.pixelbrainreader.data.games.PlatformLibrary
 import cloud.wafflecommons.pixelbrainreader.data.games.XboxSnapshot
 import cloud.wafflecommons.pixelbrainreader.data.games.XboxTitleState
 import cloud.wafflecommons.pixelbrainreader.data.games.oneLine
@@ -30,8 +32,18 @@ import java.time.ZoneId
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** What one Xbox sync did, for the settings page's line. [pagesCreated]: pages made for played games (XB4). */
-data class XboxSyncSummary(val titles: Int, val sessions: Int, val achievementSets: Int, val pages: Int, val pagesCreated: Int)
+/**
+ * What one Xbox sync did, for the settings page's line. [pagesCreated]: pages made for played games (XB4);
+ * [pagesBack]: pages read back from the vault's history, for a platform connected again (15.1, PL).
+ */
+data class XboxSyncSummary(
+    val titles: Int,
+    val sessions: Int,
+    val achievementSets: Int,
+    val pages: Int,
+    val pagesCreated: Int,
+    val pagesBack: Int = 0
+)
 
 /**
  * One Xbox sync (13.3, XB-D), PsnSync's frame: read the title history, the minutes played and the
@@ -41,7 +53,8 @@ data class XboxSyncSummary(val titles: Int, val sessions: Int, val achievementSe
  * never touches the vault sync. A played title no page claims gets a page (XB4), linked and given
  * its achievements in the same sync. Nothing runs on a read-only device. Since 13.4 an unreadable
  * links.json links, hides and creates nothing (the play is still kept), the day is the one the writes
- * happen on, and a created page's `started` waits for its achievements.
+ * happen on, and a created page's `started` waits for its achievements. Connected again after its games
+ * left (15.1, PL), their pages come back before anything else is written, or nothing is.
  */
 @Singleton
 class XboxSync @Inject constructor(
@@ -49,7 +62,8 @@ class XboxSync @Inject constructor(
     private val client: XboxClient,
     private val games: GamesRepository,
     private val gitSyncCoordinator: GitSyncCoordinator,
-    private val dashboardRepository: DailyDashboardRepository
+    private val dashboardRepository: DailyDashboardRepository,
+    private val library: PlatformLibrary
 ) {
     private val running = Mutex()
 
@@ -76,32 +90,42 @@ class XboxSync @Inject constructor(
         if (VaultWriteGate.readOnly) {
             return Result.failure(XboxException(XboxException.Kind.NOT_CONFIGURED, VaultWriteGate.onYourPhone("Xbox syncs on your phone.")))
         }
-        if (!account.configured || !account.isConnected()) {
-            return Result.failure(XboxException(XboxException.Kind.NOT_CONFIGURED, "Xbox isn't connected."))
-        }
+        if (!account.configured || !account.isConnected()) return Result.failure(notConnected())
         return running.withLock {
+            // Disconnected while this run waited for the one before (15.1, PL): its games may be gone already.
+            if (!account.isConnected()) return@withLock Result.failure(notConnected())
             _syncing.value = true
             try {
                 val summary = run(now, zone, baseline || account.baselinePending(), writeClock)
-                account.setStatus(XboxStatus(true, now))
+                tell(XboxStatus(true, now))
                 Result.success(summary)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: XboxException) {
                 Log.w(TAG, "Xbox sync stopped: ${e.kind}")
-                account.setStatus(XboxStatus(false, now, e.kind, e.message.orEmpty()))
+                tell(XboxStatus(false, now, e.kind, e.message.orEmpty()))
                 Result.failure(e)
             } catch (e: Exception) {
                 // The type and stack only: a message could hold an address with the account's id in it.
                 Log.e(TAG, "Xbox sync failed: " + AppScopeErrors.describe(e))
                 val failure = XboxException(XboxException.Kind.API, "The Xbox sync failed: ${e.javaClass.simpleName}.")
-                account.setStatus(XboxStatus(false, now, failure.kind, failure.message.orEmpty()))
+                tell(XboxStatus(false, now, failure.kind, failure.message.orEmpty()))
                 Result.failure(failure)
             } finally {
                 _syncing.value = false
             }
         }
     }
+
+    /** Returns once no sync runs (15.1, PL): a disconnect takes the games out after the one under way, never under it. */
+    suspend fun idle() = running.withLock { }
+
+    /** The status line, unless Xbox was disconnected during the run: the line went with the sign-in. */
+    private suspend fun tell(status: XboxStatus) {
+        if (account.isConnected()) account.setStatus(status)
+    }
+
+    private fun notConnected() = XboxException(XboxException.Kind.NOT_CONFIGURED, "Xbox isn't connected.")
 
     private suspend fun run(now: Long, zone: ZoneId, baseline: Boolean, writeClock: () -> Long): XboxSyncSummary {
         // The new pages' own dates are the sync's start day; the writes below use the day they happen on.
@@ -122,6 +146,12 @@ class XboxSync @Inject constructor(
         )
         // A new sign-in's baseline writes no session: the snapshot saved below is where the count starts.
         val sessions = if (baseline) emptyList() else XboxSessionDiff.sessions(previous, seen, zone, LAST_PLAYED_IS_START)
+
+        // 15.1, PL: first the pages that wait for Xbox, connected again, or for a game it has too.
+        val pagesBack = when (val back = library.comeBack(GameConsole.XBOX) { links -> XboxLinking.candidates(links, seen) }) {
+            is ComeBack.Done -> back.pages
+            ComeBack.Failed -> throw XboxException(XboxException.Kind.API, PlatformLibrary.NOT_BACK_MESSAGE)
+        }
 
         // A played title no page claims gets one (XB4): where the owner's game pages already are.
         val pages = games.pages()
@@ -254,7 +284,7 @@ class XboxSync @Inject constructor(
             if (games.saveXboxSnapshot(current) && baseline) account.baselineSaved()
         }
         if (linksUnreadable) throw XboxException(XboxException.Kind.LINKS_UNREADABLE, GamesRepository.LINKS_UNREADABLE_MESSAGE)
-        return XboxSyncSummary(current.titles.size, sessions.size, files.size, pagesTouched, created.size)
+        return XboxSyncSummary(current.titles.size, sessions.size, files.size, pagesTouched, created.size, pagesBack)
     }
 
     /**

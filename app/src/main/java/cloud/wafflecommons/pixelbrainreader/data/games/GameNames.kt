@@ -38,6 +38,38 @@ object GameNames {
     }
 
     /**
+     * The page that waits ([waiting]) for the game called [title] (15.1, PL): its own ([ownBy]), the closest by
+     * name; null when none is, or when one of the pages [there] is it as closely.
+     */
+    fun waitingFor(title: String, waiting: List<GamePage>, there: List<GamePage>): GamePage? {
+        val closest = waiting.maxOfOrNull { ownBy(title, it) }?.takeIf { it > 0 } ?: return null
+        if (there.any { ownBy(title, it) >= closest }) return null
+        return waiting.filter { ownBy(title, it) == closest }.minByOrNull { it.path }
+    }
+
+    /**
+     * How surely [page] is [title]'s own: 2 when one of its names, or its file's, is the same; 1 when they are
+     * once the platform marks at their ends are left out ([platformFree]; never a page marked `game_match:
+     * exact`, nor a game's VR version for the game); else 0. Stricter than [pageForTitle], which takes a sequel
+     * by its first words.
+     */
+    private fun ownBy(title: String, page: GamePage): Int {
+        val wanted = normalize(title)
+        if (wanted.isEmpty()) return 0
+        val names = (page.names + page.key).map(::normalize)
+        return when {
+            wanted in names -> 2
+            page.exactName -> 0
+            names.any { platformFree(it) == platformFree(wanted) && inVr(it) == inVr(wanted) } -> 1
+            else -> 0
+        }
+    }
+
+    private fun inVr(normalized: String): Boolean = normalized.split(' ').any { it in VR }
+
+    private val VR = setOf("vr", "vr2", "psvr", "psvr2")
+
+    /**
      * True when some page answers to [title] by its names: [pageForTitle], or a name equal to it or
      * (on a page not marked exact) the first words of it, a tie between two pages included. What a
      * title needs to get no page of its own (XB4).

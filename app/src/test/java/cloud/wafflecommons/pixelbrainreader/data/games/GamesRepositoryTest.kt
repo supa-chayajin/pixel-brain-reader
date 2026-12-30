@@ -26,6 +26,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import java.time.LocalDate
 import java.time.LocalTime
@@ -976,5 +977,210 @@ class GamesRepositoryTest {
 
         assertNull(disk[GameFiles.LINKS])
         coVerify(exactly = 0) { files.saveFileLocally(any(), any()) }
+    }
+
+    // --- A console that left with its games (15.1, PL) ------------------------------------------------
+
+    private val left = "30_Areas/Games/Bricks/Bricks.md"
+
+    /** Xbox left with Bricks, whose page is gone, and with Ring, whose page PlayStation kept. */
+    private suspend fun withoutXbox() {
+        disk[waits.text] = leftText
+        pictures[waits.text] = leftText.toByteArray()
+        assertNotNull(
+            repository.updateLinks {
+                it.link("PPSA1", pagePath).copy(xbox = ConsoleLinks(left = LeftPlatform(mapOf("22" to left, "11" to pagePath), mapOf(left to waits))))
+            }
+        )
+        coEvery { assets.deleteFolderIfEmpty(any()) } returns true
+    }
+
+    private val leftText = "---\ntitle: Bricks\ngame_template: other\ngame_state: playing\n---\nHalf the castle is up.\n"
+    private val waits = WaitingPage("Bricks", GameFiles.waiting(left, leftText.toByteArray(), "txt"))
+
+    private fun xbox(id: String, title: String, start: String, minutes: Int) =
+        GameSessionRecord(id, "2026-11-13", start, minutes, GameSessionRecord.SOURCE_XBOX, titleId = title)
+
+    @Test
+    fun `past play counts a game that left, the library doesn't`() = runTest {
+        withoutXbox()
+        val typed = GameSessionRecord("m1", "2026-11-13", "18:00", 25, GameSessionRecord.SOURCE_MANUAL, page = left)
+        val old = typed.copy(id = "m2", date = "2026-11-12", page = "00_Inbox/Bricks.md")
+        repository.addSessions(listOf(xbox("x1", "22", "20:00", 60), xbox("x2", "11", "21:30", 20), xbox("x3", "77", "22:00", 10), typed))
+        val pages = repository.pages()
+        val links = repository.links()
+
+        val past = repository.past(pages, links)
+        assertEquals("Bricks", past.pageOf(xbox("x", "22", "20:00", 60))!!.title)
+        assertEquals("a session typed on the page that left", "Bricks", past.pageOf(typed)!!.title)
+        assertEquals("one typed before that page was moved", left, past.pageOf(old)!!.path)
+        assertEquals("the page that stayed is itself", pages.single(), past.pageOf(xbox("x", "11", "20:00", 60)))
+        assertNull("a title that never had a page", past.pageOf(xbox("x", "77", "20:00", 60)))
+        assertEquals(mapOf(pagePath to "Ring of Ash", left to "Bricks"), past.titles)
+        assertEquals(setOf(left), past.gone)
+
+        val library = repository.resolver(pages, links)
+        assertNull(library(xbox("x", "22", "20:00", 60)))
+        assertNull(library(xbox("x", "11", "20:00", 60)))
+
+        // The day's lines are past play (a game started on the phone gets its own session, not Xbox's day).
+        assertEquals(
+            listOf("18:00 🎮 Bricks · 25 min <!--game:Bricks-->", "21:30 🎮 Ring of Ash · 20 min <!--game:Ring-->"),
+            repository.linesFor(LocalDate.of(2026, 11, 13)).map { "${it.time} ${it.text}" }
+        )
+    }
+
+    @Test
+    fun `without a console that left, past play is the library's`() = runTest {
+        repository.updateLinks { it.link("PPSA1", pagePath) }
+        val past = repository.past(repository.pages(), repository.links())
+        assertTrue(past.gone.isEmpty())
+        assertEquals(mapOf(pagePath to "Ring of Ash"), past.titles)
+        assertNull(past.pageOf(GameSessionRecord("m1", "2026-11-13", "18:00", 25, GameSessionRecord.SOURCE_MANUAL, page = left)))
+    }
+
+    @Test
+    fun `a past day edited again keeps the line of a game that left`() = runTest {
+        withoutXbox()
+        repository.addSessions(listOf(xbox("x1", "22", "20:00", 60)))
+        val note = GamesRepository.journalPath(LocalDate.of(2026, 11, 13))
+        disk[note] = "# 2026-11-13\n\n## 🗓️ Timeline\n\n- 20:00 🎮 Bricks · 45 min <!--game:Bricks-->\n\n## 📝 Journal\n\n*No tasks*\n"
+
+        assertTrue(repository.applyPastDay(LocalDate.of(2026, 11, 13), today = LocalDate.of(2026, 11, 14)))
+
+        // One line, with the day's whole play: the old one is known as this game's.
+        assertEquals(1, Regex("game:Bricks").findAll(disk.getValue(note)).count())
+        assertTrue(disk.getValue(note), disk.getValue(note).contains("- 20:00 🎮 Bricks · 1 h <!--game:Bricks-->\n"))
+    }
+
+    @Test
+    fun `a title of a console that left gets no page from an old list`() = runTest {
+        withoutXbox()
+        repository.saveXboxSnapshot(XboxSnapshot("2026-11-13T22:40:00Z", titles = listOf(XboxTitleState("77", "Glass Tower"))))
+        assertNull(repository.createPageFor(GameConsole.XBOX, "77"))
+        assertEquals(setOf(pagePath), disk.keys.filter { it.endsWith(".md") }.toSet())
+    }
+
+    @Test
+    fun `an ordinary note where a page waited takes none of its hours`() = runTest {
+        withoutXbox()
+        disk[left] = "Just a note.\n"
+        val past = repository.past(repository.pages(), repository.links())
+        assertEquals("Bricks", past.pageOf(xbox("x", "22", "20:00", 60))!!.title)
+        assertEquals(setOf(left), past.gone)
+    }
+
+    @Test
+    fun `a page made for a game that waits is the one it had`() = runTest {
+        withoutXbox()
+        repository.saveSnapshot(PsnSnapshot("2026-11-13T22:40:00Z", listOf(PsnTitleState("PPSA7", "BRICKS™", playSeconds = 0))))
+
+        assertEquals(left, repository.createPageFor(GameConsole.PSN, "PPSA7")!!.path)
+
+        assertEquals(leftText, disk[left])
+        val links = repository.links()
+        assertEquals(left, links.pageOf("PPSA7"))
+        assertTrue("it waits no more", links.waiting.isEmpty())
+        assertFalse("nor does what was kept of it", waits.text in pictures)
+        assertEquals("Xbox finds it when it is back", left, links.back(GameConsole.XBOX).consolePage(GameConsole.XBOX, "22"))
+    }
+
+    @Test
+    fun `a page that can't come back yet waits on, and no blank one takes its place`() = runTest {
+        withoutXbox()
+        repository.saveSnapshot(PsnSnapshot("2026-11-13T22:40:00Z", listOf(PsnTitleState("PPSA7", "BRICKS™", playSeconds = 0))))
+        coEvery { files.saveFileLocally(left, any()) } throws IOException("no space")
+
+        assertNull(repository.createPageFor(GameConsole.PSN, "PPSA7"))
+        assertEquals(NewGameResult.Failed, repository.createGame("Bricks", GameTemplate.OTHER, GameState.BACKLOG))
+        // Nor from a sync's own plan, whatever name it goes by.
+        val blank = NewGamePage(PagePlan(left, "Castle", emptyList(), listOf("PPSA8"), GameConsole.PSN), "---\ntitle: Castle\ngame_template: other\n---\n")
+        coEvery { files.saveFileLocally(left, any()) } answers { disk[firstArg()] = secondArg() }
+        assertTrue(repository.createPages(listOf(blank)).isEmpty())
+
+        assertNull(disk[left])
+        assertEquals(mapOf(left to waits), repository.links().waiting)
+        assertTrue(waits.text in pictures)
+        // What waited deleted by hand, its place is free again.
+        pictures.remove(waits.text)
+        assertEquals(listOf(left), repository.createPages(listOf(blank)).map { it.path })
+    }
+
+    @Test
+    fun `New game gives a game that left the page it had, in the state picked`() = runTest {
+        withoutXbox()
+        val again = repository.createGame("bricks", GameTemplate.SOULS_LIKE, GameState.BACKLOG) as NewGameResult.Created
+        assertEquals(left, again.page.path)
+        assertEquals("nothing picked, its own", GameState.PLAYING, again.page.state)
+        assertEquals(leftText, disk[left])
+
+        disk.remove(left)
+        withoutXbox()
+        val done = repository.createGame("Bricks", GameTemplate.OTHER, GameState.DONE, today = LocalDate.of(2026, 11, 14)) as NewGameResult.Created
+        assertEquals(GameState.DONE, done.page.state)
+        assertTrue(disk.getValue(left), disk.getValue(left).endsWith("Half the castle is up.\n"))
+    }
+
+    @Test
+    fun `not a game, the page that waits for that place waits on when it is another`() = runTest {
+        withoutXbox()
+        disk[left] = "---\ntitle: A launcher\ngame_template: other\n---\n"
+        coEvery { assets.deleteAt(left) } answers { disk.remove(left) != null }
+
+        assertEquals(NotAGameResult.DONE, repository.notAGame(left))
+        assertEquals(mapOf(left to waits), repository.links().waiting)
+        assertFalse(repository.links().isHidden(GameConsole.XBOX, "22"))
+
+        // The same page, there and kept: it is the one.
+        disk[left] = leftText
+        assertEquals(NotAGameResult.DONE, repository.notAGame(left))
+        assertTrue(repository.links().waiting.isEmpty())
+        assertTrue(repository.links().isHidden(GameConsole.XBOX, "22"))
+    }
+
+    @Test
+    fun `a moved folder takes the pages that wait`() = runTest {
+        withoutXbox()
+        assertTrue(repository.followMove("30_Areas/Games", "40_Archives/Games"))
+        val links = repository.links()
+        assertEquals("40_Archives/Games/Bricks/Bricks.md", links.leftOf(GameConsole.XBOX)!!.links["22"])
+        assertEquals(waits, links.waiting["40_Archives/Games/Bricks/Bricks.md"])
+        // The note that stands in its place moves alone.
+        assertTrue(repository.followMove("40_Archives/Games/Bricks/Bricks.md", "00_Inbox/Bricks.md"))
+        assertEquals(links, repository.links())
+    }
+
+    @Test
+    fun `pages are removed with their own picture and folder, what can't be deleted is named`() = runTest {
+        val deletes = notAGameVault()
+        val own = "30_Areas/Games/Ring/Ring (cover).jpg"
+        val named = "30_Areas/Games/Hubs.md"
+        val stuck = "30_Areas/Games/Stuck/Stuck.md"
+        disk[pagePath] = disk.getValue(pagePath).replace("game_state:", "game_cover: \"[[Ring (cover).jpg]]\"\ngame_state:")
+        // A picture the owner named by hand stays.
+        disk[named] = disk.getValue(pagePath).replace("Ring (cover).jpg", "Attachments/mine.jpg")
+        pictures[own] = byteArrayOf(1)
+        val pages = listOf(pagePath, named).map { GamePages.parse(it, disk.getValue(it))!! } + GamePages.parse(stuck, disk.getValue(pagePath))!!
+        val ticks = repository.changes.value
+
+        assertEquals(setOf(stuck), repository.removePages(pages))
+
+        assertEquals(listOf(pagePath, own, named, stuck), deletes.filterNot { it.startsWith("folder") }.map { it.substringBefore(" |") })
+        assertEquals(listOf("folder 30_Areas/Games/Ring"), deletes.filter { it.startsWith("folder") })
+        assertFalse(own in pictures)
+        assertTrue("an open Games tab hears of it", repository.changes.value > ticks)
+        verify { push.requestPush() }
+
+        VaultWriteGate.readOnly = true
+        assertEquals(setOf(stuck), repository.removePages(listOf(pages.last())))
+    }
+
+    @Test
+    fun `a page written in right before it goes stays`() = runTest {
+        val page = repository.page(pagePath)!!
+        val read = disk.getValue(pagePath)
+        disk[pagePath] = read + "Written right then.\n"
+        assertEquals(setOf(pagePath), repository.removePages(listOf(page), asRead = mapOf(pagePath to read)))
+        assertTrue(pagePath in disk)
     }
 }

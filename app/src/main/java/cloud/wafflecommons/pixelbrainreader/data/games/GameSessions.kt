@@ -332,18 +332,22 @@ data class OrphanedPage(val oldPath: String, val name: String, val minutes: Int,
 /**
  * The typed and phone-started sessions no page claims any more (13.4, pure): their path is no
  * page's, nor the old path of a page moved elsewhere under the same file name ([movedTo], what the
- * repository's resolver follows too).
+ * repository's resolver follows too); a page that waits counts as one (15.1, PL: it comes back).
  */
 object OrphanedSessions {
 
-    /** None while [pages] is empty (a mirror still filling); a path that resolves by its unique file name (a move) isn't orphaned. */
-    fun of(sessions: List<GameSessionRecord>, pages: List<GamePage>): List<OrphanedPage> {
+    /**
+     * None while [pages] is empty (a mirror still filling); a path that resolves by its unique file name
+     * (a move) isn't orphaned, nor one of [waiting] ([GameLinks.waiting]'s).
+     */
+    fun of(sessions: List<GameSessionRecord>, pages: List<GamePage>, waiting: Set<String> = emptySet()): List<OrphanedPage> {
         if (pages.isEmpty()) return emptyList()
-        val paths = pages.mapTo(HashSet()) { it.path }
+        val paths = pages.mapTo(HashSet(waiting)) { it.path }
+        val all = pages + (waiting - pages.mapTo(HashSet()) { it.path }).map { PastPlay.standIn(it, title = "") }
         return sessions.asSequence()
             .filter { it.source == GameSessionRecord.SOURCE_MANUAL }
             .mapNotNull { record -> record.page?.let { it to record } }
-            .filter { (path, _) -> path !in paths && movedTo(path, pages) == null }
+            .filter { (path, _) -> path !in paths && movedTo(path, pages) == null && movedTo(path, all) == null }
             .groupBy({ it.first }, { it.second })
             .map { (path, records) ->
                 OrphanedPage(

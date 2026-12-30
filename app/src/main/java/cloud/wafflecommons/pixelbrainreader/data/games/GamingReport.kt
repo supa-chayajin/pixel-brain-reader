@@ -4,7 +4,7 @@ package cloud.wafflecommons.pixelbrainreader.data.games
  * The 🎮 section of the personal monthly report (13.6, GV3, French; the weekly note's too until 14.1,
  * Q88): the month's play time and days, the games played most (a link to each page), the rest as one line,
  * and the trophies and achievements earned. A line whose value is 0 is left out; nothing at all is
- * no section.
+ * no section. A game whose page left with its console keeps its hours under its plain name (15.1, PL).
  */
 object GamingReport {
 
@@ -35,7 +35,8 @@ object GamingReport {
                     "(mois précédent : $previous)"
             }
         ) + listed.map { game ->
-            "- ${GameGuides.wikiLink(game.path, game.title) ?: oneLine(game.title)} : ${GameTimeline.duration(game.minutes)}"
+            val name = GameGuides.wikiLink(game.path, game.title).takeUnless { game.gone } ?: oneLine(game.title)
+            "- $name : ${GameTimeline.duration(game.minutes)}"
         } + listOfNotNull(
             rest.takeIf { it.isNotEmpty() }?.let { others -> "- Autres jeux (${others.size}) : ${GameTimeline.duration(others.sumOf { it.minutes })}" },
             listOfNotNull(

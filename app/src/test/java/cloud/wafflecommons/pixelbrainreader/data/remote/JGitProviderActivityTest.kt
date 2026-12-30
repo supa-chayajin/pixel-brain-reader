@@ -5,6 +5,7 @@ import cloud.wafflecommons.pixelbrainreader.data.guard.CommitGuard
 import cloud.wafflecommons.pixelbrainreader.data.local.security.SecretManager
 import cloud.wafflecommons.pixelbrainreader.data.sync.ConflictResolver
 import cloud.wafflecommons.pixelbrainreader.data.sync.MovedNote
+import cloud.wafflecommons.pixelbrainreader.data.sync.PulledMoves
 import cloud.wafflecommons.pixelbrainreader.data.sync.SyncDigest
 import io.mockk.every
 import io.mockk.mockk
@@ -105,5 +106,25 @@ class JGitProviderActivityTest {
         assertEquals(1, digest.total)
 
         assertEquals(listOf("30_Areas/a.md"), provider.commitsSince(sinceMillis = 3_000_000).single().paths)
+    }
+
+    @Test
+    fun `a note kept aside as text is a note gone, and a new one when it's back`() = runBlocking {
+        val first = commitAt(1_000, "seed") { File(it, "Bricks.md").writeText("Half the castle is up.") }
+        val away = commitAt(2_000, "away") { root ->
+            File(root, "waiting").mkdirs()
+            File(root, "Bricks.md").renameTo(File(root, "waiting/Bricks.txt"))
+        }
+        val back = commitAt(3_000, "back") { File(it, "waiting/Bricks.txt").renameTo(File(it, "Bricks.md")) }
+
+        val left = provider.changesBetween(first, away)
+        assertEquals(setOf(ChangedPath("Bricks.md", "delete"), ChangedPath("waiting/Bricks.txt", "add")), left.toSet())
+        assertEquals(listOf("Bricks.md"), SyncDigest.of(left, 0).deleted)
+        // Nothing moved: no link and no game's file follows it to a text file.
+        assertEquals(emptyList<Any>(), PulledMoves.files(left))
+
+        val again = SyncDigest.of(provider.changesBetween(away, back), 0)
+        assertEquals(listOf("Bricks.md"), again.added)
+        assertEquals(1, again.total)
     }
 }

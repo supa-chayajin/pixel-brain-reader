@@ -57,6 +57,14 @@ class GamingReportTest {
     }
 
     @Test
+    fun `a game that left with its console keeps its hours under its plain name`() {
+        // 15.1 (PL): a link to its page would lead nowhere.
+        val lines = GamingReport.monthLines(period(90, 1, listOf(game("Ring", "Ring of Ash", 60), game("Bricks", "Bricks", 30).copy(gone = true))))
+        assertEquals("- [[30_Areas/Games/Ring/Ring|Ring of Ash]] : 1 h", lines[1])
+        assertEquals("- Bricks : 30 min", lines[2])
+    }
+
+    @Test
     fun `the month's section has its heading and the month before, and nothing gives no section`() {
         val month = period(120, 2, listOf(game("Ring", "Ring of Ash", 120)), previous = 0)
         assertEquals(

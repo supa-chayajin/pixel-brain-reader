@@ -18,7 +18,8 @@ import javax.inject.Singleton
  * the monthly report's 🎮 section. Reads only: the sessions files, the game pages
  * and their links, and the trophy and achievement files a console sync wrote since the period began
  * (a sync rewrites the file after each earn, so the files changed since then hold every earn of the
- * period). Health comes through [HealthInsightsRepository], so the insights are for a screen only.
+ * period). Health comes through [HealthInsightsRepository], so the insights are for a screen only. The
+ * hours of a game that left with its console go on counting (15.1, PL: [GamesRepository.past]).
  * Logs carry counts and types only.
  */
 @Singleton
@@ -30,14 +31,13 @@ class GamingStatsRepository @Inject constructor(
     /** Ticks with every games write, so a screen reads again. */
     val changes: StateFlow<Int> get() = games.changes
 
-    /** Life Stats' card on [today]; null when there is no game page at all (the card hides). */
+    /** Life Stats' card on [today]; null when there is no game page at all, nor one that left (the card hides). */
     suspend fun card(today: LocalDate, zone: ZoneId = ZoneId.systemDefault()): GamingCard? = withContext(Dispatchers.IO) {
-        val pages = games.pages()
-        if (pages.isEmpty()) return@withContext null
-        val pageOf = games.resolver(pages, games.links())
+        val past = games.past(games.pages(), games.links())
+        if (past.titles.isEmpty()) return@withContext null
         val from = minOf(GamingStats.mondayOf(today).minusWeeks(GamingStats.WEEKS - 1L), today.withDayOfMonth(1))
-        val perDay = GamingStats.minutesByDay(games.sessionsBetween(from, today), pageOf)
-        GamingStats.card(today, perDay, pages.associate { it.path to it.title }, awardsSince(from, zone))
+        val perDay = GamingStats.minutesByDay(games.sessionsBetween(from, today), past.pageOf)
+        GamingStats.card(today, perDay, past.titles, awardsSince(from, zone))
     }
 
     /**
@@ -48,7 +48,7 @@ class GamingStatsRepository @Inject constructor(
         withContext(Dispatchers.IO) {
             val all = games.allSessions()
             val firstRecorded = GamingStats.firstRecordedDay(all) ?: return@withContext emptyList()
-            val pageOf = games.resolver(games.pages(), games.links())
+            val pageOf = games.past(games.pages(), games.links()).pageOf
             val last = today.minusDays(1)
             val first = last.minusDays(HealthInsights.WINDOW_DAYS - 1L)
             val window = all.filter { it.date >= first.toString() && it.date <= last.toString() }
@@ -67,12 +67,11 @@ class GamingStatsRepository @Inject constructor(
         previousFrom: LocalDate,
         zone: ZoneId = ZoneId.systemDefault()
     ): GamingPeriod? = withContext(Dispatchers.IO) {
-        val pages = games.pages()
-        val pageOf = games.resolver(pages, games.links())
-        val perDay = GamingStats.minutesByDay(games.sessionsBetween(minOf(previousFrom, from), to), pageOf)
+        val past = games.past(games.pages(), games.links())
+        val perDay = GamingStats.minutesByDay(games.sessionsBetween(minOf(previousFrom, from), to), past.pageOf)
         val previous = if (previousFrom.isBefore(from)) GamingStats.minutesBetween(perDay, previousFrom, from.minusDays(1)) else 0
-        GamingStats.period(from, to, perDay, pages.associate { it.path to it.title }, awardsSince(from, zone), previous)
-            .takeUnless { it.isEmpty }
+        val period = GamingStats.period(from, to, perDay, past.titles, awardsSince(from, zone), previous)
+        period.copy(games = period.games.map { if (it.path in past.gone) it.copy(gone = true) else it }).takeUnless { it.isEmpty }
     }
 
     /** The awards in the trophy and achievement files changed since the day before [from]. */

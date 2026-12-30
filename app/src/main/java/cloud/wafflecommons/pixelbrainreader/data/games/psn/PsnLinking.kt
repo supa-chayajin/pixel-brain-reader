@@ -3,7 +3,9 @@ package cloud.wafflecommons.pixelbrainreader.data.games.psn
 import cloud.wafflecommons.pixelbrainreader.data.games.GameLinks
 import cloud.wafflecommons.pixelbrainreader.data.games.GameNames
 import cloud.wafflecommons.pixelbrainreader.data.games.GamePage
+import cloud.wafflecommons.pixelbrainreader.data.games.PageCandidate
 import cloud.wafflecommons.pixelbrainreader.data.games.PsnSnapshot
+import java.time.Instant
 
 /**
  * PSN's links found by name and concept (pure, 13.4: to a fixed point). A title no page claims yet
@@ -24,6 +26,15 @@ internal object PsnLinking {
         }
         return next
     }
+
+    /** The XB4 candidates: played titles with no link (one to a deleted page counts), not hidden. */
+    fun candidates(links: GameLinks, current: PsnSnapshot): List<PageCandidate> =
+        current.titles
+            .filter { links.pageOf(it.titleId) == null && it.titleId !in links.hidden && it.playSeconds > 0 }
+            .map { title ->
+                val lastPlayed = title.lastPlayed?.let { runCatching { Instant.parse(it) }.getOrNull() }
+                PageCandidate(title.titleId, title.name, title.conceptTitleIds - title.titleId, lastPlayed)
+            }
 
     /** One pass, the titles in PSN's order (the most recently played first). */
     private fun pass(links: GameLinks, current: PsnSnapshot, pages: List<GamePage>): GameLinks {

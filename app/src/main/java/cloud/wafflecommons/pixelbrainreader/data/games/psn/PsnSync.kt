@@ -2,12 +2,13 @@ package cloud.wafflecommons.pixelbrainreader.data.games.psn
 
 import android.util.Log
 import cloud.wafflecommons.pixelbrainreader.data.device.VaultWriteGate
+import cloud.wafflecommons.pixelbrainreader.data.games.ComeBack
 import cloud.wafflecommons.pixelbrainreader.data.games.GameConsole
 import cloud.wafflecommons.pixelbrainreader.data.games.GameLinks
 import cloud.wafflecommons.pixelbrainreader.data.games.GamePage
 import cloud.wafflecommons.pixelbrainreader.data.games.GamePageCreation
 import cloud.wafflecommons.pixelbrainreader.data.games.GamesRepository
-import cloud.wafflecommons.pixelbrainreader.data.games.PageCandidate
+import cloud.wafflecommons.pixelbrainreader.data.games.PlatformLibrary
 import cloud.wafflecommons.pixelbrainreader.data.games.PsnDuration
 import cloud.wafflecommons.pixelbrainreader.data.games.PsnSnapshot
 import cloud.wafflecommons.pixelbrainreader.data.games.PsnTitleState
@@ -32,8 +33,18 @@ import java.time.ZoneId
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** What one sync did, for the settings page's line. [pagesCreated]: pages made for played games (13.3, XB4). */
-data class PsnSyncSummary(val titles: Int, val sessions: Int, val trophySets: Int, val pages: Int, val pagesCreated: Int = 0)
+/**
+ * What one sync did, for the settings page's line. [pagesCreated]: pages made for played games (13.3, XB4);
+ * [pagesBack]: pages read back from the vault's history, for a platform connected again (15.1, PL).
+ */
+data class PsnSyncSummary(
+    val titles: Int,
+    val sessions: Int,
+    val trophySets: Int,
+    val pages: Int,
+    val pagesCreated: Int = 0,
+    val pagesBack: Int = 0
+)
 
 /**
  * One PSN sync (RFC-009 §7, D3): read the played games and the trophies, then write what changed to
@@ -42,7 +53,8 @@ data class PsnSyncSummary(val titles: Int, val sessions: Int, val trophySets: In
  * the status line ("PSN paused: …"), and never touches the vault sync. Since 13.3 (XB4) a played
  * title that no page claims gets a page, linked and given its trophies in the same sync. Since 13.4
  * an unreadable links.json links, hides and creates nothing (the play is still kept), the day is the
- * one the writes happen on, and every trophy list of a title is read.
+ * one the writes happen on, and every trophy list of a title is read. Connected again after its games
+ * left (15.1, PL), their pages come back before anything else is written, or nothing is.
  */
 @Singleton
 class PsnSync @Inject constructor(
@@ -50,7 +62,8 @@ class PsnSync @Inject constructor(
     private val client: PsnClient,
     private val games: GamesRepository,
     private val gitSyncCoordinator: GitSyncCoordinator,
-    private val dashboardRepository: DailyDashboardRepository
+    private val dashboardRepository: DailyDashboardRepository,
+    private val library: PlatformLibrary
 ) {
     private val running = Mutex()
 
@@ -77,32 +90,42 @@ class PsnSync @Inject constructor(
         if (VaultWriteGate.readOnly) {
             return Result.failure(PsnException(PsnException.Kind.NOT_CONFIGURED, VaultWriteGate.onYourPhone("PlayStation syncs on your phone.")))
         }
-        if (!account.configured || !account.isConnected()) {
-            return Result.failure(PsnException(PsnException.Kind.NOT_CONFIGURED, "PlayStation isn't connected."))
-        }
+        if (!account.configured || !account.isConnected()) return Result.failure(notConnected())
         return running.withLock {
+            // Disconnected while this run waited for the one before (15.1, PL): its games may be gone already.
+            if (!account.isConnected()) return@withLock Result.failure(notConnected())
             _syncing.value = true
             try {
                 val summary = run(now, zone, baseline || account.baselinePending(), writeClock)
-                account.setStatus(PsnStatus(true, now))
+                tell(PsnStatus(true, now))
                 Result.success(summary)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: PsnException) {
                 Log.w(TAG, "PSN sync stopped: ${e.kind}")
-                account.setStatus(PsnStatus(false, now, e.kind, e.message.orEmpty()))
+                tell(PsnStatus(false, now, e.kind, e.message.orEmpty()))
                 Result.failure(e)
             } catch (e: Exception) {
                 // The type and stack only: a message could hold a game's name or an address.
                 Log.e(TAG, "PSN sync failed: " + AppScopeErrors.describe(e))
                 val failure = PsnException(PsnException.Kind.API, "The PlayStation sync failed: ${e.javaClass.simpleName}.")
-                account.setStatus(PsnStatus(false, now, failure.kind, failure.message.orEmpty()))
+                tell(PsnStatus(false, now, failure.kind, failure.message.orEmpty()))
                 Result.failure(failure)
             } finally {
                 _syncing.value = false
             }
         }
     }
+
+    /** Returns once no sync runs (15.1, PL): a disconnect takes the games out after the one under way, never under it. */
+    suspend fun idle() = running.withLock { }
+
+    /** The status line, unless PlayStation was disconnected during the run: the line went with the sign-in. */
+    private suspend fun tell(status: PsnStatus) {
+        if (account.isConnected()) account.setStatus(status)
+    }
+
+    private fun notConnected() = PsnException(PsnException.Kind.NOT_CONFIGURED, "PlayStation isn't connected.")
 
     private suspend fun run(now: Long, zone: ZoneId, baseline: Boolean, writeClock: () -> Long): PsnSyncSummary {
         // --- 1. Read (network) -------------------------------------------------------------
@@ -152,6 +175,11 @@ class PsnSync @Inject constructor(
 
         // A new sign-in's baseline writes no session: the snapshot saved below is where the count starts.
         val sessions = if (baseline) emptyList() else SessionDiff.sessions(previous, current, zone, LAST_PLAYED_IS_START)
+        // 15.1, PL: first the pages that wait for PlayStation, connected again, or for a game it has too.
+        val pagesBack = when (val back = library.comeBack(GameConsole.PSN) { links -> PsnLinking.candidates(links, current) }) {
+            is ComeBack.Done -> back.pages
+            ComeBack.Failed -> throw PsnException(PsnException.Kind.API, PlatformLibrary.NOT_BACK_MESSAGE)
+        }
         val pages = games.pages()
         // The new pages' own dates are the sync's start day; the writes below use the day they happen on.
         val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
@@ -165,9 +193,7 @@ class PsnSync @Inject constructor(
             emptyList()
         } else {
             GamePageCreation.plan(
-                candidates = current.titles
-                    .filter { claimed.pageOf(it.titleId) == null && it.titleId !in claimed.hidden && it.playSeconds > 0 }
-                    .map { PageCandidate(it.titleId, it.name, it.conceptTitleIds - it.titleId, instantOrNull(it.lastPlayed)) },
+                candidates = PsnLinking.candidates(claimed, current),
                 pages = pages,
                 takenPaths = layout?.let { games.notePathsUnder(it.root) }.orEmpty(),
                 console = GameConsole.PSN
@@ -264,7 +290,7 @@ class PsnSync @Inject constructor(
             if (games.saveSnapshot(current) && baseline) account.baselineSaved()
         }
         if (linksUnreadable) throw PsnException(PsnException.Kind.LINKS_UNREADABLE, GamesRepository.LINKS_UNREADABLE_MESSAGE)
-        return PsnSyncSummary(current.titles.size, sessions.size, setFiles.size, pagesTouched, created.size)
+        return PsnSyncSummary(current.titles.size, sessions.size, setFiles.size, pagesTouched, created.size, pagesBack)
     }
 
     /** Each linked page's 🏆 section and trophy markers, from every list of its titles. */
@@ -304,7 +330,6 @@ class PsnSync @Inject constructor(
             block(access.token)
         }
 
-    private fun instantOrNull(raw: String?): Instant? = raw?.let { runCatching { Instant.parse(it) }.getOrNull() }
 
     companion object {
         private const val TAG = "PsnSync"

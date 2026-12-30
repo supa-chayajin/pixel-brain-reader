@@ -18,7 +18,6 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Gamepad
 import androidx.compose.material.icons.rounded.SportsEsports
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearWavyProgressIndicator
@@ -49,6 +48,7 @@ import cloud.wafflecommons.pixelbrainreader.ui.components.ReadOnlyNotice
 import cloud.wafflecommons.pixelbrainreader.ui.components.SectionCard
 import cloud.wafflecommons.pixelbrainreader.ui.settings.SettingsPage
 import cloud.wafflecommons.pixelbrainreader.ui.settings.SettingsPageScaffold
+import cloud.wafflecommons.pixelbrainreader.ui.utils.rememberSay
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -59,13 +59,15 @@ import java.util.Locale
  * here, typed at microsoft.com/link on any device), the last sync and how long the sign-in lasts,
  * Sync now and Disconnect. On a read-only device the page only says so: no Connect. 13.4: the last
  * sync says its day; a sync running anywhere shows as "Syncing…"; the page is Settings › Games › Xbox.
+ * 15.1 (PL): disconnected, its games leave the library, and the dialog says which first.
  */
 @Composable
 fun XboxSettingsScreen(onBack: () -> Unit, viewModel: XboxSettingsViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    var confirmDisconnect by remember { mutableStateOf(false) }
+    var confirmLeave by remember { mutableStateOf(false) }
+    val say = rememberSay()
     // Back from microsoft.com/link in the browser: read the sign-in again.
     LaunchedEffect(lifecycle) { lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { viewModel.refresh() } }
 
@@ -103,7 +105,7 @@ fun XboxSettingsScreen(onBack: () -> Unit, viewModel: XboxSettingsViewModel = hi
                 if (!state.readOnly) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = viewModel::syncNow, shapes = ButtonDefaults.shapes(), enabled = !state.busy) { Text("Sync now") }
-                        OutlinedButton(onClick = { confirmDisconnect = true }, shapes = ButtonDefaults.shapes(), enabled = !state.busy) {
+                        OutlinedButton(onClick = { confirmLeave = true }, shapes = ButtonDefaults.shapes(), enabled = !state.busy) {
                             Text("Disconnect")
                         }
                     }
@@ -138,25 +140,22 @@ fun XboxSettingsScreen(onBack: () -> Unit, viewModel: XboxSettingsViewModel = hi
                 }
             }
         }
+        if (!state.readOnly && !state.connected) {
+            PlatformLeftBehind("Xbox", state.games, enabled = !state.busy, onRemove = { confirmLeave = true })
+        }
     }
 
-    if (confirmDisconnect) {
-        AlertDialog(
-            onDismissRequest = { confirmDisconnect = false },
-            title = { Text("Disconnect Xbox?") },
-            text = {
-                Text(
-                    "The sign-in is forgotten and the nightly sync stops for Xbox. Your games, sessions and " +
-                        "achievements stay in the vault."
-                )
+    if (confirmLeave) {
+        val disconnects = state.connected
+        PlatformLeaveDialog(
+            platform = "Xbox",
+            games = state.games,
+            disconnects = disconnects,
+            onConfirm = {
+                confirmLeave = false
+                if (disconnects) viewModel.disconnect(say) else viewModel.removeGames(say)
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmDisconnect = false
-                    viewModel.disconnect()
-                }, shapes = ButtonDefaults.shapes()) { Text("Disconnect") }
-            },
-            dismissButton = { TextButton(onClick = { confirmDisconnect = false }, shapes = ButtonDefaults.shapes()) { Text("Cancel") } }
+            onDismiss = { confirmLeave = false }
         )
     }
 }

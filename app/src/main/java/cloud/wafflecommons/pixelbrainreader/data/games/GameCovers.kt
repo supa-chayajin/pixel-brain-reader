@@ -110,6 +110,10 @@ object GameCovers {
     fun withCover(content: String, fileName: String, today: LocalDate): String =
         dated(content, FrontmatterLines.set(content, KEY, VaultSchema.doubleQuoted(link(fileName))), today)
 
+    /** [content] with `game_cover` naming the app's file of a page called [pageKey] (15.1, PL: a page that comes back beside another); every other byte kept. */
+    fun namedFor(content: String, pageKey: String): String =
+        FrontmatterLines.set(content, KEY, VaultSchema.doubleQuoted(link(fileName(pageKey))))
+
     /** [content] without `game_cover` (and `date_updated` moved when something changed). */
     fun withoutCover(content: String, today: LocalDate): String =
         dated(content, FrontmatterLines.remove(content, KEY), today)
