@@ -80,7 +80,7 @@ and you approve it then.
    No quotes, no space after it: `java.util.Properties` keeps a trailing space, and a wrong id
    only fails at the sign-in. The build warns when the value isn't a lowercase 36-character id;
    it gives the length, never the value.
-3. Build the signed APK again in Android Studio: the id is baked in at build time.
+3. Build and sign the APK again (`release-signed-build.md`, step 2): the id is baked in at build time.
 
 ## 5. Connect in the app
 

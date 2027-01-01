@@ -14,6 +14,8 @@ letting the debug-keystore fallback slip through.
   source of truth, surfaced via `BuildConfig.VERSION_NAME`).
 - Release commit tagged locally (`git tag -a vX.Y.Z`). **Do not push yet** —
   the tag only goes to origin after the signature is verified.
+- In zsh, run `setopt interactive_comments` before pasting a block of this page: without it,
+  zsh takes the remarks for commands.
 
 ## 1. Run a release candidate on the EMULATOR first (no signing needed)
 
@@ -24,21 +26,33 @@ accepts and Android rejects (`(?U)`), with every unit test green. So before
 signing, start the minified app on the emulator:
 
 ```bash
-# The Fold_Emulator has a lock-screen PIN: unlock it once after a cold boot,
+# An emulator with a lock-screen PIN: unlock it once after a cold boot,
 # or apps (and instrumented tests) can't start.
 # PHONE = the phone emulator's serial (adb devices -l: its model is sdk_gphone…), never the
 # watch emulator's: it holds the watch app, which carries the phone's application id.
-ANDROID_SERIAL=$PHONE ./gradlew :app:connectedDebugAndroidTest   # device-side tests (ICU regex…)
+./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
 ./gradlew :app:assembleRelease                        # debug-signed: keys absent from local.properties
+adb -s $PHONE install -r app/build/outputs/apk/debug/app-debug.apk
+adb -s $PHONE install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb -s $PHONE shell am instrument -w \
+    cloud.wafflecommons.pixelbrainreader.test/androidx.test.runner.AndroidJUnitRunner
 adb -s $PHONE install -r app/build/outputs/apk/release/app-release.apk
 adb -s $PHONE shell monkey -p cloud.wafflecommons.pixelbrainreader 1
 adb -s $PHONE logcat -b crash -d                      # must stay empty
 ```
 
-**`connectedDebugAndroidTest` uninstalls the app when it finishes**, which wipes the
-emulator's login and vault copy: the release candidate then installs onto an empty slot and opens
-on the login screen. Log in on the emulator again (or run the device tests last) before checking
-screens — a crash-free start on the login screen proves only that the app starts.
+The device tests end with `OK` and their number. Run this way, they keep the app, its login and its
+vault copy. **Gradle's own `connectedDebugAndroidTest` runs the same tests but uninstalls the app when it
+finishes**: the release candidate then opens on the login screen, and a crash-free start there proves
+only that the app starts.
+
+**On Windows with WSL 2**, Gradle runs in Ubuntu and the emulator on Windows: Google doesn't support an
+accelerated emulator inside a virtual machine, which Ubuntu is there. No Android Studio is needed, the
+emulator is a program of the SDK (`emulator.exe -avd <name>`). Ubuntu's adb can't reach the one on Windows,
+so a small script named `adb`, first in the PATH, calls `adb.exe` instead (the files' paths through
+`wslpath -w`, `ANDROID_SERIAL` through `WSLENV`). Gradle doesn't go through that script: its device
+tasks (`installDebug`, `connected…`, step 1a's) find no device, while the commands above work. On a
+16 GB computer, run one emulator at a time and never during a build.
 
 Then open Daily, a note, Chat, Settings and the widgets on the emulator. Since
 v10.0.0 the daily-driver device runs **release-signed** builds, so this
@@ -84,15 +98,34 @@ so it needs room for two copies, and a failed attempt leaves its copy behind
 
 ## 2. Produce the signed APKs
 
-Build them in **Android Studio** (Build → Generate Signed App Bundle / APK → APK →
-release), using `waffle-commons/keystore.jks`, once per module: `app` (the phone) and, from
-14.0, `wear` (the watch app) and `watchface` (its face), all three with the same key. The
-wizard offers only the modules of Android Studio's last Gradle sync: after a module is added,
-run File → Sync Project with Gradle Files first (14.0's watch modules were missing from the
-wizard until then). Keep the default destination: each APK lands in `<module>/release/`,
-which git ignores. (The Gradle path via `local.properties` signing keys works too, but Android
-Studio is the flow actually used; without those keys a command-line release build is signed
-with the debug key, which step 3 and the install script refuse.)
+Gradle builds them and a script signs them, with `waffle-commons/keystore.jks`, one per module:
+`app` (the phone) and, from 14.0, `wear` (the watch app) and `watchface` (its face), all three
+with the same key.
+
+```bash
+./gradlew :app:assembleRelease :wear:assembleRelease :watchface:assembleRelease
+scripts/sign-release.sh
+```
+
+Run the script in a terminal of your own: it asks for the password, once per APK.
+
+Gradle's builds carry the debug key, because the release key's passwords aren't in
+`local.properties`: step 3 and the install script refuse them as they are. The script puts the
+release key's signature in place of that one:
+
+- `apksigner` itself asks for the password; the script never sees it, and nothing keeps it;
+- each signed APK lands in `<module>/release/`, which git ignores, with the
+  `output-metadata.json` of the very same build and, for the phone and the watch app, its
+  start-up profile;
+- a wrong password, another key, or a build whose `output-metadata.json` is missing or names
+  another variant stop it, and the folder stays as it was; it warns when a source changed
+  after the build;
+- `app`, `wear` or `watchface` after it signs only those; `-o <folder>` signs elsewhere, for a
+  rehearsal; `-k` and `-a` name another keystore or key.
+
+Until 15.1.0 Android Studio's wizard did this (Build → Generate Signed App Bundle / APK → APK →
+release, one module at a time, after a File → Sync Project with Gradle Files when a module was
+added). It writes the same files in the same folders, and still works where it is installed.
 
 ## 3. Verify the signature BEFORE touching the device
 
@@ -123,15 +156,15 @@ says yes only for what it recognises, and anything else stops it or skips that d
   version; two phones or two watches need `-s <serial>` to name the one; a watch gets the
   watch build, then the face, and a device in doubt (the other build installed there, another
   key, no answer) gets nothing more;
-- the phone and watch builds go with their profile (15.0): the `.dm` Android Studio writes
-  beside each APK, in `<module>/release/baselineProfiles/`, so Android compiles the app at
-  install instead of the first night. Only the one the build's `output-metadata.json` lists for
+- the phone and watch builds go with their profile (15.0): the `.dm` the build writes
+  beside each APK, which step 2 puts in `<module>/release/baselineProfiles/`, so Android compiles
+  the app at install instead of the first night. Only the one the build's `output-metadata.json` lists for
   that very APK (its file name and version) and the device's Android version goes, a zip
   holding ART's profile and nothing else, copied with the APK; anything in doubt and the APK
   goes alone, with a line saying why. A profile Android refuses leaves nothing installed, and
   the APK then goes alone. After the install, a line says what Android compiled:
   `speed-profile (install-dm)` once it used the profile. Keep each `<module>/release/` folder
-  as Android Studio writes it;
+  as step 2 writes it;
 - it installs a copy of each APK taken before the checks, asks first (`-y` doesn't), reads
   the version back after each install, and never uninstalls: an install refused for its key
   says so and stops, and nothing after it is installed.
@@ -200,5 +233,6 @@ git push origin main --follow-tags
 gh release create vX.Y.Z <signed>.apk mapping.txt --title "vX.Y.Z" --notes "<changelog section>"
 ```
 
-Abort path: `adb uninstall` → `./gradlew installDebug` → in-app re-clone; fix,
+Abort path: `adb uninstall cloud.wafflecommons.pixelbrainreader` →
+`adb install app/build/outputs/apk/debug/app-debug.apk` (step 1 built it) → in-app re-clone; fix,
 rebuild, re-verify; move the local tag with `git tag -f` (it was never pushed).

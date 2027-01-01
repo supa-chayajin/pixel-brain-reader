@@ -29,8 +29,9 @@ release candidate can be dogfooded *in place* over the debug install: same
 signature → `adb install -r` → no uninstall, no data loss. This converts the most
 dangerous class of Android bug — code that only breaks after minification — from a
 release-day surprise into a mid-week test. Keep the signing keys **out of**
-`local.properties` until the actual signing step so `assembleRelease` stays in
-RC mode by default.
+`local.properties`, so `assembleRelease` stays in RC mode: `scripts/sign-release.sh`
+puts the release key's signature on its APKs afterwards
+(`documentation/how-to/release-signed-build.md`, step 2).
 
 ## Why minification keeps finding new victims
 

@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 The int8 encoder waits, without a date.
 
+### Changed
+
+- **A release without Android Studio:** Gradle builds the three apps and `scripts/sign-release.sh` signs
+  them with the release key, each with the details of its own build, and the phone and watch apps with their
+  start-up profile; `scripts/install-release.sh` now runs on Linux too. The how-to
+  (`documentation/how-to/release-signed-build.md`) also says how to test on an emulator that runs on Windows
+  while Gradle runs in WSL 2.
+
 ## [15.1.0] — 2026-12-30
 
 A week of use and an outside review of 15.0, from the owner's answers of 28 to 30 December
